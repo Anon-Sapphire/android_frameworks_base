@@ -11102,6 +11102,12 @@ public final class Settings {
         public static final String DOZE_PICK_UP_GESTURE = "doze_pulse_on_pick_up";
 
         /**
+         * Boolean value whether activate keyguard affordance shortcuts on short press
+         * @hide
+         */
+        public static final String KEYGUARD_AFFORDANCE_SINGLE_TAP = "keyguard_affordance_single_tap";
+
+        /**
          * Whether the device should pulse on long press gesture.
          * @hide
          */
