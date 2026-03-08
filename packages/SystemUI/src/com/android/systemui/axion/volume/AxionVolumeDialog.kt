@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.android.axion.compose.lifecycle.repeatWhenAttached
 import com.android.compose.theme.PlatformTheme
-import com.android.systemui.axion.volume.ui.composable.AxionVolumeDialogContent
+import com.android.systemui.axion.volume.ui.composable.VolumeStyleDispatcher
 import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
 import com.android.systemui.axion.volume.ui.viewmodel.VisibilityState
 import com.android.systemui.dagger.qualifiers.Application
@@ -156,7 +156,7 @@ class AxionVolumeDialog @Inject constructor(
                                     )
                                 }
                             ) {
-                                AxionVolumeDialogContent(viewModel)
+                                VolumeStyleDispatcher(viewModel)
                             }
                         }
                     }
