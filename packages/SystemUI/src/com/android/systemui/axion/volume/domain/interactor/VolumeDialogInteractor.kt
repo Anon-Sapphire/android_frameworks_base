@@ -45,6 +45,7 @@ interface AxionVolumeDialogInteractor {
     fun rescheduleTimeout()
     fun setExpanded(expanded: Boolean)
     fun setShowing(showing: Boolean)
+    val isHapticEnabled: Flow<Boolean>
     val isLeftSide: Flow<Boolean>
 }
 
@@ -189,4 +190,6 @@ class AxionVolumeDialogInteractorImpl @Inject constructor(
     override fun setShowing(showing: Boolean) {
         volumeRepository.setShowing(showing)
     }
+
+    override val isHapticEnabled: Flow<Boolean> = volumeRepository.isHapticEnabled
 }

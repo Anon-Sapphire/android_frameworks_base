@@ -198,6 +198,13 @@ class AxionVolumeDialogViewModel @Inject constructor(
         _dismissAnimationEnd.tryEmit(Unit)
     }
 
+    val isHapticEnabled: StateFlow<Boolean> = interactor.isHapticEnabled
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = true,
+        )
+    
     fun setOverscrollOffset(offset: Float) {
         _overscrollOffset.value = offset
     }

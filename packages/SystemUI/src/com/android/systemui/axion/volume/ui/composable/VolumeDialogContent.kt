@@ -172,11 +172,14 @@ fun AxionVolumeDialogContent(
         label = "overscroll"
     )
 
+    val isHapticEnabled by viewModel.isHapticEnabled.collectAsStateWithLifecycle()
     val view = LocalView.current
     val currentView by rememberUpdatedState(view)
     LaunchedEffect(Unit) {
         viewModel.volumeKeyHapticTrigger.collect {
-            currentView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (isHapticEnabled) {
+                currentView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
         }
     }
 

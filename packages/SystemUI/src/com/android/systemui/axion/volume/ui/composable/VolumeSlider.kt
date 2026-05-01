@@ -67,6 +67,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.axion.volume.domain.model.AxionAppVolumeModel
 import com.android.systemui.axion.volume.domain.model.AxionVolumeStreamModel
 import com.android.systemui.axion.volume.domain.model.VolumeSliderItem
@@ -96,6 +97,7 @@ fun SliderColumn(
 ) {
     val muted = stream.isMuted
     val valueRange = stream.minLevel.toFloat()..stream.maxLevel.toFloat()
+    val hapticsEnabled by viewModel.isHapticEnabled.collectAsStateWithLifecycle()
     val motionScheme = MaterialTheme.motionScheme
     val iconAlpha by animateFloatAsState(
         if (muted) 0.38f else 1f,
@@ -114,6 +116,7 @@ fun SliderColumn(
             stepDistance = 1f,
             modifier = modifier,
             hapticsViewModelFactory = viewModel.sliderHapticsViewModelFactory,
+            hapticsEnabled = hapticsEnabled,
             contentDescription = stream.streamInfo.label,
             icon = {
                 Icon(
@@ -155,6 +158,7 @@ fun AppVolumeSlider(
     val label = remember(appInfo) { appInfo?.loadLabel(pm)?.toString() ?: appVolume.packageName }
     val imageBitmap = remember(appInfo) { appInfo?.loadIcon(pm)?.toBitmap()?.asImageBitmap() }
     val isMutedOrZero = appVolume.isMuted || appVolume.volume == 0f
+    val hapticsEnabled by viewModel.isHapticEnabled.collectAsStateWithLifecycle()
     val motionScheme = MaterialTheme.motionScheme
     val iconAlpha by animateFloatAsState(
         if (isMutedOrZero) 0.38f else 1f,
@@ -168,6 +172,7 @@ fun AppVolumeSlider(
         onOverscroll = { viewModel.setOverscrollOffset(it) },
         touchWidth = touchWidth,
         hapticsViewModelFactory = viewModel.sliderHapticsViewModelFactory,
+        hapticsEnabled = hapticsEnabled,
         contentDescription = label,
         icon = {
             if (imageBitmap != null) {
@@ -213,6 +218,7 @@ private fun VolumeSlider(
     stepDistance: Float = 0.01f,
     modifier: Modifier = Modifier,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
+    hapticsEnabled: Boolean = true,
     contentDescription: String,
     icon: @Composable () -> Unit,
     onIconClick: () -> Unit,
@@ -294,13 +300,17 @@ private fun VolumeSlider(
             colors = colors,
             stepDistance = stepDistance,
             accessibilityParams = AccessibilityParams(contentDescription = contentDescription),
-            haptics = Haptics.Enabled(
-                hapticsViewModelFactory = hapticsViewModelFactory,
-                hapticConfigs = VolumeHapticsConfigsProvider.continuousConfigs(
-                    SliderHapticFeedbackFilter()
-                ),
-                orientation = Orientation.Vertical,
-            ),
+            haptics = if (hapticsEnabled) {
+                Haptics.Enabled(
+                    hapticsViewModelFactory = hapticsViewModelFactory,
+                    hapticConfigs = VolumeHapticsConfigsProvider.continuousConfigs(
+                        SliderHapticFeedbackFilter()
+                    ),
+                    orientation = Orientation.Vertical,
+                )
+            } else {
+                Haptics.Disabled
+            },
             track = { sliderState ->
                 SliderTrack(
                     sliderState = sliderState,
