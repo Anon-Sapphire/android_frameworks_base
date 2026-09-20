@@ -6969,6 +6969,11 @@ public final class Settings {
                 "status_bar_logo_custom_image_uri";
 
         /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_NOTIFICATIONS_ANCHOR_POSITION = "lock_screen_notifications_anchor_position";
+
+        /**
          * Keys we no longer back up under the current schema, but want to continue to
          * process when restoring historical backup datasets.
          *

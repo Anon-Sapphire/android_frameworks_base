@@ -191,15 +191,14 @@ constructor(
         shelfHeight: Float,
     ): Int {
         val isOnLockscreen = onLockscreen()
-        val bottomPadding = stack.lockscreenNotificationBottomPadding
         val availableNotifSpace =
             AxClockNotificationSpace.availableHeight(
-                notifSpace - bottomPadding,
+                stack.getLockscreenNotificationAvailableHeight(notifSpace),
                 resources.displayMetrics.density,
                 isOnLockscreen,
             )
         val shelfOverlapSpace =
-            if (bottomPadding > 0f) {
+            if (stack.areLockscreenNotificationsBottomAnchored()) {
                 0f
             } else {
                 AxQsMediaPolicy.keyguardShelfOverlapSpace(
