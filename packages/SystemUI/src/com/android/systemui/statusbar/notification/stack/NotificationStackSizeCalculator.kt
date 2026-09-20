@@ -191,17 +191,22 @@ constructor(
         shelfHeight: Float,
     ): Int {
         val isOnLockscreen = onLockscreen()
+        val bottomPadding = stack.lockscreenNotificationBottomPadding
         val availableNotifSpace =
             AxClockNotificationSpace.availableHeight(
-                notifSpace,
+                notifSpace - bottomPadding,
                 resources.displayMetrics.density,
                 isOnLockscreen,
             )
         val shelfOverlapSpace =
-            AxQsMediaPolicy.keyguardShelfOverlapSpace(
-                shelfSpace,
-                stack.showableChildren().any { it is MediaContainerView },
-            )
+            if (bottomPadding > 0f) {
+                0f
+            } else {
+                AxQsMediaPolicy.keyguardShelfOverlapSpace(
+                    shelfSpace,
+                    stack.showableChildren().any { it is MediaContainerView },
+                )
+            }
         log { "\n " }
         log {
             "computeMaxKeyguardNotifications ---" +
