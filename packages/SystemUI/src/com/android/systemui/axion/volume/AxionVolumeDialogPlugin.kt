@@ -45,6 +45,7 @@ class AxionVolumeDialogPlugin @Inject constructor(
     private var callback: VolumeDialog.Callback? = null
 
     private lateinit var dialog: AxionVolumeDialog
+    private lateinit var component: AxionVolumeComponent
     private lateinit var viewModel: AxionVolumeDialogViewModel
     private var autoDismissJob: Job? = null
     private var previousVisibilityState: VisibilityState? = null
@@ -122,7 +123,7 @@ class AxionVolumeDialogPlugin @Inject constructor(
         this.callback = callback
         pluginScope = CoroutineScope(Job() + mainDispatcher)
 
-        val component = componentFactory.create(pluginScope!!)
+        component = componentFactory.create(pluginScope!!)
         dialog = component.volumeDialog()
         viewModel = component.viewModel()
 
@@ -194,6 +195,7 @@ class AxionVolumeDialogPlugin @Inject constructor(
 
                                     controller.notifyVisible(false)
                                     runCatching { dialog.dismiss() }
+                                    recreateDialog()
 
                                     viewModel.resetState()
                                     dismissJob = null
@@ -206,6 +208,7 @@ class AxionVolumeDialogPlugin @Inject constructor(
                                 viewModel.isInteracting = false
                                 controller.notifyVisible(false)
                                 runCatching { dialog.dismiss() }
+                                recreateDialog()
                                 viewModel.resetState()
                             }
                             autoDismissJob?.cancel()
@@ -214,6 +217,11 @@ class AxionVolumeDialogPlugin @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun recreateDialog() {
+        dialog.isWakeLockAcquired = false
+        dialog = component.volumeDialog()
     }
 
     fun rescheduleAutoDismiss() {
