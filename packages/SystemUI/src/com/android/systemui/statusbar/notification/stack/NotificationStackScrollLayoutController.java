@@ -175,6 +175,9 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private final ConfigurationController mConfigurationController;
     private final MetricsLogger mMetricsLogger;
     private final ColorUpdateLogger mColorUpdateLogger;
+    private final com.android.systemui.shade.AxNotificationStackVisibility
+            mMistNotificationStackVisibility =
+                    new com.android.systemui.shade.AxNotificationStackVisibility();
 
     private final DumpManager mDumpManager;
     private final FalsingCollector mFalsingCollector;
@@ -1615,10 +1618,18 @@ public class NotificationStackScrollLayoutController implements Dumpable {
      * @param visible either the view is visible or not.
      */
     public void updateVisibility(boolean visible) {
-        mAxNotificationStackVisibility.update(mView, visible);
+        if (com.android.systemui.qs.flags.MistQsMode.isEnabled()) {
+            mMistNotificationStackVisibility.update(mView, visible);
+        } else {
+            mAxNotificationStackVisibility.update(mView, visible);
+        }
     }
 
     public void setQuickQsHidden(boolean hidden) {
+        if (com.android.systemui.qs.flags.MistQsMode.isEnabled()) {
+            mMistNotificationStackVisibility.setQuickQsHidden(mView, hidden);
+            return;
+        }
         mAxNotificationStackVisibility.setQuickQsHidden(mView, hidden);
     }
 
@@ -1627,6 +1638,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     }
 
     public void setSeparateShadeCollapsing(boolean collapsing) {
+        if (com.android.systemui.qs.flags.MistQsMode.isEnabled()) {
+            mMistNotificationStackVisibility.setSeparateShadeCollapsing(mView, collapsing);
+            return;
+        }
         mAxNotificationStackVisibility.setSeparateShadeCollapsing(
                 mView, collapsing && !mView.isMiuiShadeAnimationEnabled());
     }

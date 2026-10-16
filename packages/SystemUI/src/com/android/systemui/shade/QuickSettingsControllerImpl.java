@@ -348,6 +348,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private final QS.ScrollListener mQsScrollListener = this::onScroll;
 
     private final WindowManagerProvider mWindowManagerProvider;
+    @Inject Lazy<com.android.systemui.shade.AxQsShadePolicy> mMistQsShadePolicy;
     private final NTForbiddenSwipeDownQSController mForbiddenSwipeDownQSController;
 
     @Inject
@@ -842,7 +843,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         float region = w * 1.f / 4.f; // TODO overlay region fraction?
         boolean showQsOverride = false;
 
-        if (separateShade) {
+        if (isMistSeparateShade() && mBarState == StatusBarState.SHADE) {
+            showQsOverride = mMistQsShadePolicy.get().isSeparateQuickPanelGesture(x, w);
+        } else if (separateShade) {
             showQsOverride = action == MotionEvent.ACTION_DOWN
                     && mAxQsShadePolicy.isSeparateQuickPanelGesture(x, w);
         } else {
@@ -863,6 +866,14 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     @Override
     public boolean getExpanded() {
         return mShadeRepository.getLegacyIsQsExpanded().getValue();
+    }
+
+    private boolean isMistQsEnabled() {
+        return com.android.systemui.qs.flags.MistQsMode.isEnabled();
+    }
+
+    private boolean isMistSeparateShade() {
+        return isMistQsEnabled() && mMistQsShadePolicy.get().isSeparateShade();
     }
 
     @Override
@@ -969,6 +980,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         if (getExpanded() && yDiff < 0 && mAxQsShadePolicy.isSeparateShade()
                 && mBarState == StatusBarState.SHADE) {
+            return false;
+        }
+        if (getExpanded() && yDiff < 0 && isMistSeparateShade()) {
             return false;
         }
         int headerTop, headerBottom;
@@ -1364,6 +1378,10 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (!expandImmediate || mAxQsShadePolicy.isSeparateShade()) {
             mNotificationStackScrollLayoutController.setQuickQsHidden(expandImmediate);
         }
+        if (isMistQsEnabled()) {
+            mNotificationStackScrollLayoutController.setQuickQsHidden(
+                    expandImmediate && !mSplitShadeEnabled);
+        }
         updateNotificationStackVisibility();
     }
 
@@ -1525,6 +1543,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (mAnimatingHiddenFromCollapsed) {
             // When hiding QS from collapsed state, the expansion can sometimes temporarily
             // be larger than 0 because of the timing, leading to flickers.
+            return 0.0f;
+        }
+        if (isMistQsEnabled() && mMaxExpansionHeight - mMinExpansionHeight <= 0.001f) {
             return 0.0f;
         }
         return Math.min(
@@ -1997,6 +2018,10 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             return; // QS is always expanded in split shade
         }
         if (getExpanded() && mAxQsShadePolicy.collapseSeparateShade()) {
+            return;
+        }
+        if (getExpanded() && isMistSeparateShade()
+                && mMistQsShadePolicy.get().collapseSeparateShade()) {
             return;
         }
         onExpansionStarted();
@@ -2548,6 +2573,10 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private void maybeResetEarlyExpansion() {
+        if (isMistQsEnabled()) {
+            updateQsState();
+            return;
+        }
         if (QSComposeFragment.isEnabled() && qsComposeFragmentEarlyExpansion()) {
             updateQsState();
             if (AxQsMediaPolicy.useStockQsMediaHost) {
