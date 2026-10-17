@@ -24,4 +24,6 @@
     <string name="lunaris_qs_slider_manual_brightness">Switch to manual brightness</string>
     <string name="lunaris_qs_slider_auto_brightness">Switch to automatic brightness</string>
     <string name="lunaris_qs_slider_ringer_mode">Change ringer mode</string>
+    <string name="lunaris_qs_flashlight_slider">Flashlight slider</string>
+    <string name="lunaris_qs_flashlight_slider_hint">Tap to toggle. Hold and drag to adjust strength.</string>
 </resources>
