@@ -20,4 +20,5 @@
     <string name="lunaris_qs_slider_rotate_horizontal">Make slider horizontal</string>
     <string name="lunaris_qs_slider_rotate_vertical">Make slider vertical</string>
 
+    <string name="lunaris_qs_media_not_playing">No media playing</string>
 </resources>
