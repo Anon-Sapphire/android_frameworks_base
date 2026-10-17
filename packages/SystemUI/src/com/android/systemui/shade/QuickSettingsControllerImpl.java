@@ -2169,7 +2169,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private void prepareSeparateShade(boolean openQs) {
         mSeparateShadeGesturePending = false;
-        if (!mAxQsShadePolicy.isSeparateShade() || mBarState != StatusBarState.SHADE) {
+        if ((!mAxQsShadePolicy.isSeparateShade() && !isMistSeparateShade())
+                || mBarState != StatusBarState.SHADE) {
             return;
         }
         cancelPanelSwipe();
