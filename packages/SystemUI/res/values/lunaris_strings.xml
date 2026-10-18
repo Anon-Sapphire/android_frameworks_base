@@ -38,4 +38,12 @@
     <string name="lunaris_qs_ringer_slider_hint">Tap to change sound mode. Hold to toggle Do Not Disturb.</string>
     <string name="lunaris_qs_ringer_dnd_on">Turn on Do Not Disturb</string>
     <string name="lunaris_qs_ringer_dnd_off">Turn off Do Not Disturb</string>
+    <string name="lunaris_qs_tile_folder">Tile folder</string>
+    <string name="lunaris_qs_folder_open">Open tile folder</string>
+    <string name="lunaris_qs_folder_edit">Edit tile folder</string>
+    <string name="lunaris_qs_folder_hint">Choose up to 8 tiles. The large tiles can be used directly from the folder preview.</string>
+    <string name="lunaris_qs_folder_count">%1$d of %2$d tiles</string>
+    <string name="lunaris_qs_folder_limit">Maximum of 2 folders per panel</string>
+    <string name="lunaris_qs_folder_empty">Add tiles from the Quick Settings editor</string>
+    <string name="lunaris_qs_folder_shape_panel">Use panel shape</string>
 </resources>
