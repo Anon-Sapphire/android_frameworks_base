@@ -35,4 +35,7 @@
     <string name="lunaris_qs_stack_unavailable_tile">Unavailable tile</string>
     <string name="lunaris_qs_stack_move_up">Move %1$s earlier</string>
     <string name="lunaris_qs_stack_move_down">Move %1$s later</string>
+    <string name="lunaris_qs_ringer_slider_hint">Tap to change sound mode. Hold to toggle Do Not Disturb.</string>
+    <string name="lunaris_qs_ringer_dnd_on">Turn on Do Not Disturb</string>
+    <string name="lunaris_qs_ringer_dnd_off">Turn off Do Not Disturb</string>
 </resources>
