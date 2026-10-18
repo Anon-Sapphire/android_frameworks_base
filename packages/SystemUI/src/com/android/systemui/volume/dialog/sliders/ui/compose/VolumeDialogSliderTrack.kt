@@ -33,6 +33,13 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.android.compose.modifiers.thenIf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -63,6 +70,8 @@ fun SliderTrack(
     activeTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     inactiveTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     inactiveTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
+    activeTrackBrush: Brush? = null,
+    activeTrackAlpha: Float = 1f,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val measurePolicy =
@@ -77,25 +86,72 @@ fun SliderTrack(
     Layout(
         measurePolicy = measurePolicy,
         content = {
-            SliderDefaults.Track(
-                sliderState = sliderState,
-                colors = colors,
-                enabled = isEnabled,
-                trackCornerSize = trackCornerSize,
-                trackInsideCornerSize = trackInsideCornerSize,
-                drawStopIndicator = null,
-                thumbTrackGapSize = thumbTrackGapSize,
-                drawTick = { _, _ -> },
-                modifier =
-                    Modifier.then(
-                            if (isVertical) {
-                                Modifier.width(trackSize)
+            if (activeTrackBrush != null) {
+                Box(Modifier.layoutId(Contents.Track)) {
+                    for (activeLayer in listOf(false, true)) {
+                        val trackColors =
+                            if (activeLayer) {
+                                colors.copy(
+                                    activeTrackColor = Color.White,
+                                    disabledActiveTrackColor = Color.White.copy(alpha = 0.38f),
+                                    inactiveTrackColor = Color.Transparent,
+                                    disabledInactiveTrackColor = Color.Transparent,
+                                )
                             } else {
-                                Modifier.height(trackSize)
+                                colors.copy(
+                                    activeTrackColor = Color.Transparent,
+                                    disabledActiveTrackColor = Color.Transparent,
+                                )
                             }
+                        SliderDefaults.Track(
+                            sliderState = sliderState,
+                            colors = trackColors,
+                            enabled = isEnabled,
+                            trackCornerSize = trackCornerSize,
+                            trackInsideCornerSize = trackInsideCornerSize,
+                            drawStopIndicator = null,
+                            thumbTrackGapSize = thumbTrackGapSize,
+                            drawTick = { _, _ -> },
+                            modifier =
+                                (if (isVertical) Modifier.width(trackSize)
+                                    else Modifier.height(trackSize))
+                                    .thenIf(activeLayer) {
+                                        Modifier.graphicsLayer {
+                                                compositingStrategy = CompositingStrategy.Offscreen
+                                                alpha = if (isEnabled) activeTrackAlpha else 1f
+                                            }
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawRect(
+                                                    brush = activeTrackBrush,
+                                                    blendMode = BlendMode.SrcIn,
+                                                )
+                                            }
+                                    },
                         )
-                        .layoutId(Contents.Track),
-            )
+                    }
+                }
+            } else {
+                SliderDefaults.Track(
+                    sliderState = sliderState,
+                    colors = colors,
+                    enabled = isEnabled,
+                    trackCornerSize = trackCornerSize,
+                    trackInsideCornerSize = trackInsideCornerSize,
+                    drawStopIndicator = null,
+                    thumbTrackGapSize = thumbTrackGapSize,
+                    drawTick = { _, _ -> },
+                    modifier =
+                        Modifier.then(
+                                if (isVertical) {
+                                    Modifier.width(trackSize)
+                                } else {
+                                    Modifier.height(trackSize)
+                                }
+                            )
+                            .layoutId(Contents.Track),
+                )
+            }
 
             TrackIcon(
                 icon = activeTrackStartIcon,
