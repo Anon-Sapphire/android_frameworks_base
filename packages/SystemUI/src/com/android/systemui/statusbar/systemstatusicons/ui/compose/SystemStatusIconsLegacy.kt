@@ -43,6 +43,7 @@ fun SystemStatusIconsLegacy(
     isPrivacyChipEnabled: Boolean,
     isLocationIndicationEnabled: Boolean,
     modifier: Modifier = Modifier,
+    showMobileIcons: Boolean = isSingleCarrier || !useExpandedFormat,
     /**
      * This content should call through to [SystemStatusIconsLegacyAndroidView]. One way is to
      * provide it using [movableSystemStatusIconsLegacyAndroidView]. If remembered tied to the
@@ -64,11 +65,10 @@ fun SystemStatusIconsLegacy(
      * Use `rememberUpdatedState` to guarantee that a state will be exposed (without recomposition)
      * for all these parameters, so the update block will be called when any of them changes.
      */
-    val useExpandedFormatState = rememberUpdatedState(useExpandedFormat)
+    val showMobileIconsState = rememberUpdatedState(showMobileIcons)
     val isTransitioningState = rememberUpdatedState(isTransitioning)
     val foregroundColorState = rememberUpdatedState(foregroundColor)
     val backgroundColorState = rememberUpdatedState(backgroundColor)
-    val isSingleCarrierState = rememberUpdatedState(isSingleCarrier)
     val isMicCameraIndicationEnabledState = rememberUpdatedState(isMicCameraIndicationEnabled)
     val isPrivacyChipEnabledState = rememberUpdatedState(isPrivacyChipEnabled)
     val isLocationIndicationEnabledState = rememberUpdatedState(isLocationIndicationEnabled)
@@ -85,7 +85,7 @@ fun SystemStatusIconsLegacy(
             { container: StatusIconContainer ->
                 container.setQsExpansionTransitioning(isTransitioningState.value)
 
-                if (isSingleCarrierState.value || !useExpandedFormatState.value) {
+                if (showMobileIconsState.value) {
                     container.removeIgnoredSlots(carrierIconSlots)
                 } else {
                     container.addIgnoredSlots(carrierIconSlots)
