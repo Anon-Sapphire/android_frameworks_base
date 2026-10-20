@@ -876,6 +876,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         return isMistQsEnabled() && mMistQsShadePolicy.get().isSeparateShade();
     }
 
+    private boolean isMistSeparateNotificationShade() {
+        return isMistSeparateShade() && mBarState == StatusBarState.SHADE
+                && !getExpanded() && !isExpandImmediate();
+    }
+
     @Override
     public void setPanelExpanded(boolean panelExpanded) {
         if (mQs != null) {
@@ -975,7 +980,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         boolean keyguardShowing = mBarState == KEYGUARD;
         if (!isExpansionEnabled() || mCollapsedOnDown || (keyguardShowing
                 && mKeyguardBypassController.getBypassEnabled()) || mSplitShadeEnabled
-                || isSeparateNotificationShade()) {
+                || (isSeparateNotificationShade() || isMistSeparateNotificationShade())) {
             return false;
         }
         if (getExpanded() && yDiff < 0 && mAxQsShadePolicy.isSeparateShade()
@@ -2076,7 +2081,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 separateShadeGesturePrepared = true;
             }
         }
-        if (!isFullyCollapsed && isSeparateNotificationShade()) {
+        if (!isFullyCollapsed && (isSeparateNotificationShade() || isMistSeparateNotificationShade())) {
             return false;
         }
         boolean isSwipeDisabled = mForbiddenSwipeDownQSController.getForbiddenSwipeDownQS();
@@ -2297,7 +2302,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     /** intercepts touches on Qs panel area. */
     boolean onIntercept(MotionEvent event) {
-        if (isSeparateNotificationShade()) {
+        if ((isSeparateNotificationShade() || isMistSeparateNotificationShade())) {
             return false;
         }
         if (mExpansionAnimator != null && mAnimatorExpand && !isTracking()
@@ -2890,7 +2895,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         @Override
         public void onOverscrollTopChanged(float amount, boolean isRubberbanded) {
             // When in split shade, overscroll shouldn't carry through to QS
-            if (mSplitShadeEnabled || isSeparateNotificationShade()) {
+            if (mSplitShadeEnabled || (isSeparateNotificationShade() || isMistSeparateNotificationShade())) {
                 return;
             }
             cancelExpansionAnimation();
@@ -2908,7 +2913,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         @Override
         public void flingTopOverscroll(float velocity, boolean open) {
             // in split shade mode we want to expand/collapse QS only when touch happens within QS
-            if (isSplitShadeAndTouchXOutsideQs(mInitialTouchX) || isSeparateNotificationShade()) {
+            if (isSplitShadeAndTouchXOutsideQs(mInitialTouchX) || (isSeparateNotificationShade() || isMistSeparateNotificationShade())) {
                 return;
             }
             mLastOverscroll = 0f;
