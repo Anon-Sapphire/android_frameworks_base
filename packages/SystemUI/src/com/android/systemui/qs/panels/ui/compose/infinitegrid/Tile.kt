@@ -425,13 +425,7 @@ private fun Context.getTileIcon(icon: IconProvider): Icon {
     return icon.icon?.let {
         when (it) {
             is QSTileImpl.ResourceIcon -> {
-                val themed = com.android.systemui.statusbar.connectivity.ThemeIconController
-                    .getThemedQsIcon(this, it.resId)
-                if (themed != null) {
-                    Icon.Loaded(themed, null, it.resId)
-                } else {
-                    Icon.Resource(it.resId, null)
-                }
+                Icon.Resource(it.resId, null)
             }
             is QSTileImpl.DrawableIconWithRes -> {
                 Icon.Loaded(it.getDrawable(this), null, it.resourceId)
