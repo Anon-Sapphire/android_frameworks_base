@@ -83,6 +83,13 @@ constructor(
     val powerButtonViewModel: FooterActionsButtonViewModel =
         PowerActionViewModel(context = qsThemedContext, onClick = ::onPowerButtonClicked)
 
+    val foregroundServicesCount: Int by
+        hydrator.hydratedStateOf(
+            traceName = "foregroundServicesCount",
+            initialValue = 0,
+            source = footerActionsInteractor.foregroundServicesCount,
+        )
+
     val userSwitcherViewModel: FooterActionsButtonViewModel? by
         hydrator.hydratedStateOf(
             traceName = "userSwitcherViewModel",
@@ -199,6 +206,19 @@ constructor(
 
     private fun onUserSwitcherClicked(expandable: Expandable) {
         falsingInteractor.runIfNotFalseTap { footerActionsInteractor.showUserSwitcher(expandable) }
+    }
+
+    fun onForegroundServicesButtonClicked(expandable: Expandable) {
+        falsingInteractor.runIfNotFalseTap {
+            activityStarter.dismissKeyguardThenExecute(
+                {
+                    footerActionsInteractor.showForegroundServicesDialog(expandable)
+                    false
+                },
+                null,
+                true,
+            )
+        }
     }
 
     private fun onSettingsButtonClicked(expandable: Expandable) {
