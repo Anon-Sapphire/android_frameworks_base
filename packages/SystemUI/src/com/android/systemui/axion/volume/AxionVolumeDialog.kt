@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.android.axion.compose.lifecycle.repeatWhenAttached
 import com.android.compose.theme.PlatformTheme
+import com.android.systemui.axion.volume.ui.composable.VolumeStyle
 import com.android.systemui.axion.volume.ui.composable.VolumeStyleDispatcher
+import com.android.systemui.axion.volume.ui.composable.rememberVolumeStyle
 import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
 import com.android.systemui.axion.volume.ui.viewmodel.VisibilityState
 import com.android.systemui.dagger.qualifiers.Application
@@ -145,11 +148,19 @@ class AxionVolumeDialog @Inject constructor(
                 setContent {
                     PlatformTheme {
                         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        val style by rememberVolumeStyle()
+                        var motoExpanded by remember { mutableStateOf(false) }
+                        val centered = style == VolumeStyle.MOTO && motoExpanded
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(12.dp),
-                            contentAlignment = if (isLeftSide != isRtl) Alignment.CenterStart else Alignment.CenterEnd
+                            contentAlignment = when {
+                                // The opened Moto panel sits in the middle of the screen.
+                                centered -> Alignment.Center
+                                isLeftSide != isRtl -> Alignment.CenterStart
+                                else -> Alignment.CenterEnd
+                            }
                         ) {
                             Box(
                                 modifier = Modifier.onGloballyPositioned { coords ->
@@ -162,7 +173,7 @@ class AxionVolumeDialog @Inject constructor(
                                     )
                                 }
                             ) {
-                                VolumeStyleDispatcher(viewModel)
+                                VolumeStyleDispatcher(viewModel, style) { motoExpanded = it }
                             }
                         }
                     }

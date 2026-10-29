@@ -25,6 +25,7 @@ internal val SliderTrackWidthThick = 40.dp
 internal val SliderThumbWidth = 52.dp
 internal val SliderThumbHeight = 4.dp
 internal val SliderIconSize = 20.dp
+internal val VolumeButtonsSize = 56.dp
 
 internal val CollapsedPanelWidth = 56.dp
 internal val ExpandedPanelWidth = 288.dp
