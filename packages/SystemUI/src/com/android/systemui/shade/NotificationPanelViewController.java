@@ -1393,7 +1393,7 @@ public final class NotificationPanelViewController implements
      */
     private void cancelHeightAnimatorForTouch() {
         if (mHeightAnimator == null || mBarState != SHADE || mDozing
-                || !mQsController.isSeparateShade()
+                || (!mQsController.isSeparateShade() && !mQsController.isMistSeparateShade())
                 || (!mQsController.getExpanded() && !mQsController.isExpandImmediate())) {
             cancelHeightAnimator();
             return;
