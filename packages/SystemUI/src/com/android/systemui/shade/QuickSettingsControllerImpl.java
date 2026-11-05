@@ -612,6 +612,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private void updateNotificationStackVisibility() {
+        if (isMistQsEnabled()) {
+            boolean qsPanelOpen = mBarState == StatusBarState.SHADE
+                    && (getFullyExpanded() || (isMistSeparateShade() && getExpanded()));
+            mNotificationStackScrollLayoutController.setQuickQsHidden(
+                    !mSplitShadeEnabled && (isExpandImmediate() || qsPanelOpen));
+            return;
+        }
         if (!mAxQsShadePolicy.isSeparateShade() || mSplitShadeEnabled || mPanelSwipeInProgress) {
             return;
         }
@@ -699,6 +706,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mJavaAdapter.alwaysCollectFlow(mAxQsShadePolicy.getPanelSwipeEnabled(), enabled -> {
             if (!enabled) cancelPanelSwipe();
         });
+        if (isMistQsEnabled()) {
+            mJavaAdapter.alwaysCollectFlow(mMistQsShadePolicy.get().getPanelMode(), mode -> {
+                updateQsState();
+            });
+        }
         mJavaAdapter.alwaysCollectFlow(
                 mShadeInteractor.isExpandToQsEnabled(), this::setExpansionEnabledPolicy);
         mJavaAdapter.alwaysCollectFlow(
@@ -1384,10 +1396,6 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         if (!expandImmediate || mAxQsShadePolicy.isSeparateShade()) {
             mNotificationStackScrollLayoutController.setQuickQsHidden(expandImmediate);
-        }
-        if (isMistQsEnabled()) {
-            mNotificationStackScrollLayoutController.setQuickQsHidden(
-                    expandImmediate && !mSplitShadeEnabled);
         }
         updateNotificationStackVisibility();
     }
