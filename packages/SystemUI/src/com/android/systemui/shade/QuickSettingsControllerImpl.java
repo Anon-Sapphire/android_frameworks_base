@@ -856,7 +856,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         boolean showQsOverride = false;
 
         if (isMistSeparateShade() && mBarState == StatusBarState.SHADE) {
-            showQsOverride = mMistQsShadePolicy.get().isSeparateQuickPanelGesture(x, w);
+            showQsOverride = action == MotionEvent.ACTION_DOWN
+                    && mMistQsShadePolicy.get().isSeparateQuickPanelGesture(x, w);
         } else if (separateShade) {
             showQsOverride = action == MotionEvent.ACTION_DOWN
                     && mAxQsShadePolicy.isSeparateQuickPanelGesture(x, w);
@@ -1319,7 +1320,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         mSeparateShadeGestureDownTime = event.getDownTime();
         mSeparateShadeGesturePending = !isSynthesizedDown && !mDozing
-                && mBarState == StatusBarState.SHADE && mAxQsShadePolicy.isSeparateShade()
+                && mBarState == StatusBarState.SHADE
+                && (mAxQsShadePolicy.isSeparateShade() || isMistSeparateShade())
                 && (collapsedOnDown || (event.getY() < mStatusBarMinHeight
                         && mPanelViewControllerLazy.get().isClosing()));
         mSeparateShadeGestureOpensQs = mSeparateShadeGesturePending && isOpenQsEvent(event);
@@ -2082,7 +2084,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             final int gestureAction = event.getActionMasked();
             if (event.getDownTime() == mSeparateShadeGestureDownTime
                     && !mDozing && mBarState == StatusBarState.SHADE
-                    && mAxQsShadePolicy.isSeparateShade()
+                    && (mAxQsShadePolicy.isSeparateShade() || isMistSeparateShade())
                     && (gestureAction == MotionEvent.ACTION_DOWN
                             || gestureAction == MotionEvent.ACTION_MOVE
                             || gestureAction == MotionEvent.ACTION_POINTER_DOWN)) {
