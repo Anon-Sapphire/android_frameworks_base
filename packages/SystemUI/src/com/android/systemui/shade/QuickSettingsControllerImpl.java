@@ -710,6 +710,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             mJavaAdapter.alwaysCollectFlow(mMistQsShadePolicy.get().getPanelMode(), mode -> {
                 updateQsState();
             });
+            mJavaAdapter.alwaysCollectFlow(mMistQsShadePolicy.get().getMiuiQsAnimation(), enabled -> {
+                updateMiuiShadeExpansion();
+            });
+            mJavaAdapter.alwaysCollectFlow(
+                    mMistQsShadePolicy.get().getMiuiSplitQsAnimation(), enabled -> {
+                        updateMiuiShadeExpansion();
+                    });
         }
         mJavaAdapter.alwaysCollectFlow(
                 mShadeInteractor.isExpandToQsEnabled(), this::setExpansionEnabledPolicy);
@@ -1347,6 +1354,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private boolean useMiuiShadeAnimation() {
+        if (isMistQsEnabled()) {
+            return mBarState == StatusBarState.SHADE && !mDozing
+                    && !isCustomizing()
+                    && mTransitioningToFullShadeProgress == 0f
+                    && mMistQsShadePolicy.get().useMiuiQsAnimation(mSplitShadeEnabled);
+        }
         // HyperOS control center style: only the separate quick panel animates this way.
         return mMiuiAnimationSetting && mAxQsShadePolicy.isSeparateShade()
                 && mBarState == StatusBarState.SHADE && !mDozing
