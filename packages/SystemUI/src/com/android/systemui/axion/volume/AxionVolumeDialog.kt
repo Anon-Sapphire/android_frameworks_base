@@ -30,7 +30,10 @@ import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.android.axion.compose.lifecycle.repeatWhenAttached
 import com.android.compose.theme.PlatformTheme
+import com.android.systemui.axion.volume.ui.composable.CompactVolumePill
 import com.android.systemui.axion.volume.ui.composable.VolumeStyle
 import com.android.systemui.axion.volume.ui.composable.VolumeStyleDispatcher
 import com.android.systemui.axion.volume.ui.composable.rememberVolumeStyle
@@ -63,6 +67,11 @@ class AxionVolumeDialog @Inject constructor(
     private var wakeLock: PowerManager.WakeLock? = null
     var isExpanded: Boolean = false
     var isLeftSide: Boolean by mutableStateOf(false)
+    private var compactSession by mutableIntStateOf(0)
+
+    fun startVolumeSession(compact: Boolean) {
+        compactSession = if (compact) compactSession + 1 else 0
+    }
 
     init {
         with(window!!) {
@@ -173,7 +182,16 @@ class AxionVolumeDialog @Inject constructor(
                                     )
                                 }
                             ) {
-                                VolumeStyleDispatcher(viewModel, style) { motoExpanded = it }
+                                val panel = @Composable {
+                                    VolumeStyleDispatcher(viewModel, style) { motoExpanded = it }
+                                }
+                                if (compactSession == 0) {
+                                    panel()
+                                } else {
+                                    key(compactSession) {
+                                        CompactVolumePill(viewModel, style, panel)
+                                    }
+                                }
                             }
                         }
                     }
