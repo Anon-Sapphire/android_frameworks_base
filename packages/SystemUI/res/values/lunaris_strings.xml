@@ -50,4 +50,6 @@
     <string name="lunaris_qs_folder_shape_panel">Use panel shape</string>
     <string name="lunaris_qs_folder_resize_hint">Select a tile, then drag its corner to resize. Tap the corner to change its width.</string>
     <string name="lunaris_qs_media_no_history">No playback history</string>
+    <string name="lunaris_qs_brightness_tile">Brightness controls (2×2)</string>
+    <string name="lunaris_qs_volume_tile">Volume controls (2×2)</string>
 </resources>
