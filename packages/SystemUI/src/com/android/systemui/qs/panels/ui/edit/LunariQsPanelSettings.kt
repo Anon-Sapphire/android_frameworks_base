@@ -61,7 +61,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -105,6 +104,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.AlertDialog
 import com.android.systemui.qs.panels.shared.model.AxQsControl
 import com.android.systemui.qs.panels.shared.model.AxQsGridLayout
 import com.android.systemui.qs.panels.shared.model.AxQsLayout
@@ -119,6 +120,7 @@ import com.android.systemui.qs.panels.shared.model.LunarisQsStrokeWidths
 import com.android.systemui.qs.panels.ui.compose.AxTileDefaults
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsGradient
 import com.android.systemui.qs.panels.ui.viewmodel.AxQsViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.LocalLunarisFlashlightSliderViewModel
 import com.android.systemui.res.R
 import kotlin.math.roundToInt
 
@@ -142,6 +144,8 @@ fun LunariQsPanelSettings(
         }
     val title = stringResource(R.string.ax_qs_panel_settings)
     val defaults = remember { LunarisQsSpacing() }
+    val flashlightState by
+        LocalLunarisFlashlightSliderViewModel.current.state.collectAsStateWithLifecycle()
     val gradientSettings = viewModel.gradientSettings
     val gradientEnabled = gradientSettings.enabled
     val gradientScope =
@@ -272,6 +276,19 @@ fun LunariQsPanelSettings(
                         checked = viewModel.fluidSliderAnimation,
                         onCheckedChange = viewModel::setFluidSliderAnimation,
                     )
+                }
+                if (flashlightState.supportsStrength) {
+                    item("arc_flashlight") {
+                        SettingsSwitch(
+                            title = stringResource(R.string.lunaris_qs_settings_arc_flashlight),
+                            summary =
+                                stringResource(
+                                    R.string.lunaris_qs_settings_arc_flashlight_summary
+                                ),
+                            checked = viewModel.arcFlashlight,
+                            onCheckedChange = viewModel::setArcFlashlight,
+                        )
+                    }
                 }
                 item("auto_hide_tile_page_indicator") {
                     SettingsSwitch(
