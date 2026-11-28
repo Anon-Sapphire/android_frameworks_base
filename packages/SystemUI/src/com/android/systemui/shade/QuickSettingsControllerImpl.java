@@ -312,6 +312,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private boolean mMiuiAnimationSetting;
     private boolean mQsExpansionFromLeft;
     private long mQsExpansionOriginDownTime = -1L;
+    private float mLastMiuiShadeExpansion = -1f;
+    private boolean mLastMiuiShadeEnabled;
+    private boolean mLastMiuiShadeFromLeft;
     private final int[] mQsExpansionOriginLocation = new int[2];
     private final AxQsShadePolicy mAxQsShadePolicy;
     private final AxQsPanelSwipeController mPanelSwipeController;
@@ -1348,6 +1351,14 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private void updateMiuiShadeExpansion() {
         boolean enabled = useMiuiShadeAnimation();
+        if (mLastMiuiShadeExpansion == mShadeExpandedFraction
+                && mLastMiuiShadeEnabled == enabled
+                && mLastMiuiShadeFromLeft == mQsExpansionFromLeft) {
+            return;
+        }
+        mLastMiuiShadeExpansion = mShadeExpandedFraction;
+        mLastMiuiShadeEnabled = enabled;
+        mLastMiuiShadeFromLeft = mQsExpansionFromLeft;
         mNotificationStackScrollLayoutController.setMiuiShadeExpansion(
                 mShadeExpandedFraction, enabled, mQsExpansionFromLeft);
         if (mQs != null) mQs.setMiuiAnimationEnabled(enabled);
