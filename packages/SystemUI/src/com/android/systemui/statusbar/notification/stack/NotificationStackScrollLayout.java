@@ -601,9 +601,7 @@ public class NotificationStackScrollLayout
     private final ColorOsLockscreenRevealAnimator mColorOsRevealAnimator =
             new ColorOsLockscreenRevealAnimator(this);
     private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.Listener
-            mColorOsRevealListener = (active, revealed, hideNotificationsOnly) -> {
-                mColorOsRevealAnimator.updateState(active, revealed, hideNotificationsOnly);
-            };
+            mColorOsRevealListener = this::onColorOsRevealStateChanged;
     private boolean mColorOsOutsideTapPending;
     private float mColorOsOutsideDownX;
     private float mColorOsOutsideDownY;
@@ -4472,6 +4470,16 @@ public class NotificationStackScrollLayout
         }
     }
 
+    private void onColorOsRevealStateChanged(boolean active, boolean revealed,
+            boolean hideNotificationsOnly) {
+        mColorOsRevealAnimator.updateState(active, revealed, hideNotificationsOnly);
+        if (mStackScrollAlgorithm != null
+                && mStackScrollAlgorithm.getLockscreenNotificationStack()
+                        .setHideNotificationsOnly(!active && hideNotificationsOnly)) {
+            requestChildrenUpdate();
+        }
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -4484,6 +4492,9 @@ public class NotificationStackScrollLayout
         com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.unregisterListener(
                 mColorOsRevealListener);
         mColorOsRevealAnimator.cancel();
+        if (mStackScrollAlgorithm != null) {
+            mStackScrollAlgorithm.getLockscreenNotificationStack().setHideNotificationsOnly(false);
+        }
         mColorOsOutsideTapPending = false;
         mDynamicBarMediaTouchActive = false;
         mMiuiShadeAnimator.cancel();
