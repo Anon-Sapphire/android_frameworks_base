@@ -379,6 +379,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private float mMaxAlphaForUnhide = 1.0f;
     private float mMaxAlphaForRebind = 1.0f;
     private float mMaxAlphaFromView = 1.0f;
+    private float mLastAppliedBlurRadius = 0.0f;
 
     /**
      * Maximum alpha when to and from or sitting idle on the glanceable hub. Will be 1.0f when the
@@ -1583,6 +1584,13 @@ public class NotificationStackScrollLayoutController implements Dumpable {
      * @param blurRadius Radius of blur
      */
     public void setBlurRadius(float blurRadius) {
+        blurRadius = Math.max(0.0f, blurRadius);
+        if (blurRadius == mLastAppliedBlurRadius
+                || (blurRadius > 0.0f && mLastAppliedBlurRadius > 0.0f
+                        && Math.abs(blurRadius - mLastAppliedBlurRadius) < 1f)) {
+            return;
+        }
+        mLastAppliedBlurRadius = blurRadius;
         if (blurRadius > 0.0f) {
             debugLog(
                     "Setting blur RenderEffect for NotificationStackScrollLayoutController with "
