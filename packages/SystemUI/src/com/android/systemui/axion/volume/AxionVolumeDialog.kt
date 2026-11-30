@@ -27,10 +27,14 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentDialog
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,10 +42,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.LayoutDirection
@@ -57,6 +63,8 @@ import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
 import com.android.systemui.axion.volume.ui.viewmodel.VisibilityState
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.res.R
+import com.android.systemui.volume.readVolumePanelVerticalBias
+import com.android.systemui.volume.volumePanelVerticalBias
 import javax.inject.Inject
 
 class AxionVolumeDialog @Inject constructor(
@@ -160,6 +168,25 @@ class AxionVolumeDialog @Inject constructor(
                         val style by rememberVolumeStyle()
                         var motoExpanded by remember { mutableStateOf(false) }
                         val centered = style == VolumeStyle.MOTO && motoExpanded
+                        // Axion: the window fills the screen, so the panel height setting moves the content.
+                        val positionContext = LocalContext.current
+                        val positionFlow = remember(positionContext) {
+                            positionContext.volumePanelVerticalBias()
+                        }
+                        val targetBias by positionFlow.collectAsState(
+                            initial = remember(positionContext) {
+                                positionContext.readVolumePanelVerticalBias()
+                            }
+                        )
+                        val verticalBias by animateFloatAsState(
+                            targetValue = targetBias,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                            label = "volume_panel_position",
+                        )
+                        val vertical = verticalBias * 2f - 1f
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -167,8 +194,8 @@ class AxionVolumeDialog @Inject constructor(
                             contentAlignment = when {
                                 // The opened Moto panel sits in the middle of the screen.
                                 centered -> Alignment.Center
-                                isLeftSide != isRtl -> Alignment.CenterStart
-                                else -> Alignment.CenterEnd
+                                isLeftSide != isRtl -> BiasAlignment(-1f, vertical)
+                                else -> BiasAlignment(1f, vertical)
                             }
                         ) {
                             Box(
