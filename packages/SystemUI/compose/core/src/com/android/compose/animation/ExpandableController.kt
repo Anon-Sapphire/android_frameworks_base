@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -96,6 +97,7 @@ fun rememberExpandableController(
     contentColor: Color = Color.Unspecified,
     borderStroke: BorderStroke? = null,
     transitionControllerFactory: ComposableControllerFactory? = null,
+    backgroundBrush: Brush? = null,
 ): ExpandableController {
     val composeViewRoot = LocalView.current
     val density = LocalDensity.current
@@ -111,6 +113,7 @@ fun rememberExpandableController(
             contentColor,
             shape,
             borderStroke,
+            backgroundBrush,
             composeViewRoot,
             density,
             layoutDirection,
@@ -121,6 +124,7 @@ fun rememberExpandableController(
                 contentColor,
                 shape,
                 borderStroke,
+                backgroundBrush,
                 composeViewRoot,
                 density,
                 transitionControllerFactory,
@@ -144,6 +148,7 @@ internal class ExpandableControllerImpl(
     internal val contentColor: Color,
     internal val shape: Shape,
     internal val borderStroke: BorderStroke?,
+    internal val backgroundBrush: Brush?,
     internal val composeViewRoot: View,
     internal val density: Density,
     internal val transitionControllerFactory: ComposableControllerFactory?,
