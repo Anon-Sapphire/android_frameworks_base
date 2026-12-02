@@ -3603,9 +3603,13 @@ public final class SurfaceControl implements Parcelable {
         @NonNull
         public Transaction addTransactionBarrier(@NonNull TransactionBarrier barrier) {
             Parcel barrierParcel = Parcel.obtain();
-            barrier.writeToParcel(barrierParcel, 0);
-            barrierParcel.setDataPosition(0);
-            nativeAddTransactionBarrier(mNativeObject, barrierParcel);
+            try {
+                barrier.writeToParcel(barrierParcel, 0);
+                barrierParcel.setDataPosition(0);
+                nativeAddTransactionBarrier(mNativeObject, barrierParcel);
+            } finally {
+                barrierParcel.recycle();
+            }
             return this;
         }
 
@@ -4247,9 +4251,13 @@ public final class SurfaceControl implements Parcelable {
         @RequiresPermission(Manifest.permission.WAKEUP_SURFACE_FLINGER)
         public Transaction setEarlyWakeupStart(@NonNull EarlyWakeupInfo info) {
             Parcel infoParcel = Parcel.obtain();
-            info.writeToParcel(infoParcel, 0);
-            infoParcel.setDataPosition(0);
-            nativeSetEarlyWakeupStart(mNativeObject, infoParcel);
+            try {
+                info.writeToParcel(infoParcel, 0);
+                infoParcel.setDataPosition(0);
+                nativeSetEarlyWakeupStart(mNativeObject, infoParcel);
+            } finally {
+                infoParcel.recycle();
+            }
             Trace.instantForTrack(Trace.TRACE_TAG_APP, "EarlyWakeup",
                     "setEarlyWakeupStart: called by " + info.trace + " with " + info.token);
             return this;
@@ -4263,9 +4271,13 @@ public final class SurfaceControl implements Parcelable {
         @RequiresPermission(Manifest.permission.WAKEUP_SURFACE_FLINGER)
         public Transaction setEarlyWakeupEnd(@NonNull EarlyWakeupInfo info) {
             Parcel infoParcel = Parcel.obtain();
-            info.writeToParcel(infoParcel, 0);
-            infoParcel.setDataPosition(0);
-            nativeSetEarlyWakeupEnd(mNativeObject, infoParcel);
+            try {
+                info.writeToParcel(infoParcel, 0);
+                infoParcel.setDataPosition(0);
+                nativeSetEarlyWakeupEnd(mNativeObject, infoParcel);
+            } finally {
+                infoParcel.recycle();
+            }
             Trace.instantForTrack(Trace.TRACE_TAG_APP, "EarlyWakeup",
                     "setEarlyWakeupEnd: called by " + info.trace + " with " + info.token);
             return this;
@@ -4356,9 +4368,13 @@ public final class SurfaceControl implements Parcelable {
             }
 
             Parcel settingsParcel = Parcel.obtain();
-            settings.writeToParcel(settingsParcel, 0);
-            settingsParcel.setDataPosition(0);
-            nativeSetBoxShadowSettings(mNativeObject, sc.mNativeObject, settingsParcel);
+            try {
+                settings.writeToParcel(settingsParcel, 0);
+                settingsParcel.setDataPosition(0);
+                nativeSetBoxShadowSettings(mNativeObject, sc.mNativeObject, settingsParcel);
+            } finally {
+                settingsParcel.recycle();
+            }
             return this;
         }
 
@@ -4386,9 +4402,13 @@ public final class SurfaceControl implements Parcelable {
             }
 
             Parcel settingsParcel = Parcel.obtain();
-            settings.writeToParcel(settingsParcel, 0);
-            settingsParcel.setDataPosition(0);
-            nativeSetBorderSettings(mNativeObject, sc.mNativeObject, settingsParcel);
+            try {
+                settings.writeToParcel(settingsParcel, 0);
+                settingsParcel.setDataPosition(0);
+                nativeSetBorderSettings(mNativeObject, sc.mNativeObject, settingsParcel);
+            } finally {
+                settingsParcel.recycle();
+            }
             return this;
         }
 
