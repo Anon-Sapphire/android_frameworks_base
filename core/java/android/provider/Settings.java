@@ -13966,6 +13966,22 @@ public final class Settings {
         public static final String SPOOF_TRICKYSTORE_PATCH = "spoof_trickystore_patch";
 
         /**
+         * Whether advanced app spoofing (per app GPU / CPU model spoofing) is enabled.
+         * Read by every app process at start, hence readable.
+         * @hide
+         */
+        @Readable
+        public static final String ADVANCED_APP_SPOOF_ENABLED = "advanced_app_spoof_enabled";
+
+        /**
+         * JSON configuration for advanced app spoofing: an array of
+         * {@code {"pkg": ..., "gpu": <preset>, "cpu": <preset>}} entries.
+         * @hide
+         */
+        @Readable
+        public static final String ADVANCED_APP_SPOOF_CONFIG = "advanced_app_spoof_config";
+
+        /**
          * Style of the desktop mode app handle: one of the {@code DESKTOP_MODE_APP_HANDLE_STYLE_*}
          * values. Defaults to {@link #DESKTOP_MODE_APP_HANDLE_STYLE_HIDDEN}.
          *
