@@ -18,9 +18,11 @@ package com.android.systemui.statusbar.pipeline.shared.ui.composable
 
 import android.content.Context
 import android.graphics.Rect
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +92,13 @@ import com.android.systemui.statusbar.core.StatusBarForDesktop
 import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEventAnimationInteractor
 import com.android.systemui.statusbar.featurepods.popups.StatusBarPopupChips
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.StatusBarPopupChipsContainer
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandEnabled
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandEnabled
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.StatusBarDynamicIslandContainer
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.LocalDynamicIslandIconBounds
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.dynamicIslandIconFade
+import com.android.systemui.statusbar.featurepods.popups.ui.view.DynamicIslandIconFader
+import com.android.systemui.statusbar.featurepods.popups.ui.view.DynamicIslandIconState
 import com.android.systemui.statusbar.layout.ui.viewmodel.AppHandlesViewModel
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.ConnectedDisplaysStatusBarNotificationIconViewStore
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.NotificationIconContainerStatusBarViewBinder
@@ -262,6 +273,16 @@ fun StatusBarRoot(
                 val phoneStatusBarView =
                     inflater.inflate(R.layout.status_bar, parent, false) as PhoneStatusBarView
 
+                // Dynamic Island (ported from Lunaris): fades status bar icons that sit under the
+                // island. Inactive unless the island is enabled in settings.
+                val islandBoundsState = mutableStateOf(DynamicIslandIconState())
+                val iconFader = DynamicIslandIconFader(phoneStatusBarView) { bounds ->
+                    islandBoundsState.value = bounds
+                }
+                phoneStatusBarView.repeatWhenAttached {
+                    observeDynamicIslandEnabled(context).collect { iconFader.setEnabled(it) }
+                }
+
                 if (StatusBarChipsModernization.isEnabled) {
                     addStartSideComposable(
                         phoneStatusBarView = phoneStatusBarView,
@@ -271,6 +292,7 @@ fun StatusBarRoot(
                         appHandlesViewModel = appHandlesViewModel,
                         axDynamicBarChipViewModel = axDynamicBarChipViewModel,
                         context = context,
+                        islandBoundsState = islandBoundsState,
                     )
                 }
 
@@ -329,8 +351,6 @@ fun StatusBarRoot(
                             setContent {
                                 StatusBarPopupChipsContainer(
                                     chips = statusBarViewModel.popupChips,
-                                    mediaViewModelFactory = mediaViewModelFactory,
-                                    mediaHost = mediaHost,
                                     onMediaControlPopupVisibilityChanged = { popupShowing ->
                                         mediaHierarchyManager.isMediaControlPopupShowing =
                                             popupShowing
@@ -341,12 +361,81 @@ fun StatusBarRoot(
                     endSideContent.addView(composeView, 0)
                 }
 
+                // Dynamic Island container, centered in the status bar. Only composed while the
+                // island is enabled, so Axion is unchanged when it is off.
+                val centeredArea =
+                    phoneStatusBarView.requireViewById<FrameLayout>(R.id.centered_area).apply {
+                        clipChildren = false
+                        clipToPadding = false
+                    }
+                val islandComposeView =
+                    ComposeView(context).apply {
+                        clipChildren = false
+                        clipToPadding = false
+                        visibility = View.GONE
+                        layoutParams =
+                            FrameLayout.LayoutParams(
+                                    FrameLayout.LayoutParams.MATCH_PARENT,
+                                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                                )
+                                .apply { gravity = Gravity.CENTER }
+                        setViewCompositionStrategy(
+                            if (SceneContainerFlag.isEnabled) {
+                                ViewCompositionStrategy.Default
+                            } else {
+                                ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
+                            }
+                        )
+                        setContent {
+                            val islandEnabled by
+                                remember { observeDynamicIslandEnabled(context) }
+                                    .collectAsState(initial = readDynamicIslandEnabled(context))
+                            if (islandEnabled) {
+                                DisposableEffect(Unit) {
+                                    onDispose {
+                                        visibility = View.GONE
+                                        phoneStatusBarView.setIslandSwipeBounds(null)
+                                    }
+                                }
+                                StatusBarDynamicIslandContainer(
+                                    chips = statusBarViewModel.popupChips,
+                                    collapseForShade = statusBarViewModel.collapsePopupChips,
+                                    mediaTransitionChip = statusBarViewModel.mediaTransitionChip,
+                                    eventTransitionChip = statusBarViewModel.eventTransitionChip,
+                                    onMediaControlPopupVisibilityChanged = { popupShowing ->
+                                        mediaHierarchyManager.isMediaControlPopupShowing =
+                                            popupShowing
+                                    },
+                                    onIslandBoundsChanged = iconFader::update,
+                                    onIslandSwipeBoundsChanged = { bounds ->
+                                        phoneStatusBarView.setIslandSwipeBounds(
+                                            bounds?.let {
+                                                android.graphics.RectF(
+                                                    it.left,
+                                                    it.top,
+                                                    it.right,
+                                                    it.bottom,
+                                                )
+                                            }
+                                        )
+                                    },
+                                    onIslandActiveChanged = { active ->
+                                        visibility = if (active) View.VISIBLE else View.GONE
+                                    },
+                                    onIslandMotionChanged = iconFader::setMotionSettings,
+                                )
+                            }
+                        }
+                    }
+                centeredArea.addView(islandComposeView)
+                iconFader.attach(islandComposeView)
+
                 // If the flag is enabled, create and add a compose section to the end
                 // of the system_icons container
                 if (SystemStatusIconsInCompose.isEnabled) {
                     phoneStatusBarView.requireViewById<View>(R.id.system_icons).visibility =
                         View.GONE
-                    addEndSideComposable(phoneStatusBarView, statusBarViewModel)
+                    addEndSideComposable(phoneStatusBarView, statusBarViewModel, islandBoundsState)
                 } else {
                     val statusIconContainer =
                         phoneStatusBarView.requireViewById<StatusIconContainer>(R.id.statusIcons)
@@ -413,6 +502,7 @@ private fun addStartSideComposable(
     appHandlesViewModel: AppHandlesViewModel,
     axDynamicBarChipViewModel: AxDynamicBarChipViewModel,
     context: Context,
+    islandBoundsState: State<DynamicIslandIconState>,
 ) {
     val startSideExceptHeadsUp =
         phoneStatusBarView.requireViewById<LinearLayout>(R.id.status_bar_start_side_except_heads_up)
@@ -434,6 +524,7 @@ private fun addStartSideComposable(
                     }
 
             setContent {
+              CompositionLocalProvider(LocalDynamicIslandIconBounds provides islandBoundsState) {
                 val statusBarBoundsViewModel =
                     rememberViewModel("HomeStatusBar.Bounds") {
                         statusBarViewModel.statusBarBoundsViewModelFactory.create(
@@ -504,9 +595,13 @@ private fun addStartSideComposable(
                         chips = chipsVisibilityModel.chips,
                         iconViewStore = iconViewStore,
                         onChipBoundsChanged = statusBarViewModel::onChipBoundsChanged,
-                        modifier = Modifier.sysUiResTagContainer().widthIn(max = chipsMaxWidth),
+                        modifier =
+                            Modifier.sysUiResTagContainer()
+                                .widthIn(max = chipsMaxWidth)
+                                .dynamicIslandIconFade(),
                     )
                 }
+              }
             }
         }
 
@@ -605,6 +700,7 @@ private fun addBatteryComposable(
 private fun addEndSideComposable(
     phoneStatusBarView: PhoneStatusBarView,
     statusBarViewModel: HomeStatusBarViewModel,
+    islandBoundsState: State<DynamicIslandIconState>,
 ) {
     val endSideContainerView =
         phoneStatusBarView.requireViewById<View>(R.id.status_bar_end_side_container)
@@ -613,6 +709,7 @@ private fun addEndSideComposable(
             setContent {
                 val endSideWidth by rememberViewWidthAsState(endSideContainerView)
 
+              CompositionLocalProvider(LocalDynamicIslandIconBounds provides islandBoundsState) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -630,7 +727,10 @@ private fun addEndSideComposable(
                             viewModelFactory = statusBarViewModel.batteryNextToPercentViewModel,
                             isDarkProvider = { statusBarViewModel.areaDark },
                             showPercentMode = ShowPercentMode.FollowSetting,
-                            modifier = Modifier.sysUiResTagContainer().wrapContentSize(),
+                            modifier =
+                                Modifier.sysUiResTagContainer()
+                                    .wrapContentSize()
+                                    .dynamicIslandIconFade(),
                         )
                     } else {
                         val height =
@@ -646,11 +746,14 @@ private fun addEndSideComposable(
                             viewModel = viewModel,
                             isDarkProvider = { statusBarViewModel.areaDark },
                             modifier =
-                                Modifier.sysUiResTagContainer().wrapContentWidth(),
+                                Modifier.sysUiResTagContainer()
+                                    .wrapContentWidth()
+                                    .dynamicIslandIconFade(),
                             showPercent = viewModel.isBatteryPercentSettingEnabled,
                         )
                     }
                 }
+              }
             }
         }
 

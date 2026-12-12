@@ -209,4 +209,10 @@ interface ISystemUiProxy {
     const int WP_ZOOM_BASE_DEPTH = 5;
 
     oneway void setLauncherWallpaperZoom(int owner, float zoomOut) = 63;
+
+    /**
+     * Returns the Dynamic Island bounds an app of the given package should close into when going
+     * home, or null when the island has no matching event.
+     */
+    Rect getLunarisBarTarget(String packageName, int userId, int displayId, int rotation) = 64;
 }

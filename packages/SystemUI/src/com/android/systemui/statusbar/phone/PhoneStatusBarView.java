@@ -22,6 +22,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Region;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -82,6 +83,11 @@ public class PhoneStatusBarView extends FrameLayout {
     private float mFontScale;
     private StatusBarLongPressGestureDetector mStatusBarLongPressGestureDetector;
     private final Region mTouchableRegion = Region.obtain();
+    // Dynamic Island: swipe-up on the island is left to the island instead of the shade.
+    @Nullable private RectF mIslandSwipeBounds;
+    private float mIslandDownX;
+    private float mIslandDownY;
+    private boolean mIslandGesture;
 
     /**
      * Draw this many pixels into the left/right side of the cutout to optimally use the space
@@ -294,7 +300,27 @@ public class PhoneStatusBarView extends FrameLayout {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (mIslandSwipeBounds != null || mIslandGesture) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                mIslandDownX = event.getRawX();
+                mIslandDownY = event.getRawY();
+                mIslandGesture = mIslandSwipeBounds != null
+                        && mIslandSwipeBounds.contains(mIslandDownX, mIslandDownY);
+            } else if (mIslandGesture && event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float dx = event.getRawX() - mIslandDownX;
+                float dy = event.getRawY() - mIslandDownY;
+                if (dy < -Math.abs(dx)) return false;
+            }
+        }
         return mTouchEventHandler.onInterceptTouchEvent(event);
+    }
+
+    /** Bounds of the Dynamic Island in screen coordinates, or null when it is not shown. */
+    public void setIslandSwipeBounds(@Nullable RectF bounds) {
+        mIslandSwipeBounds = bounds;
+        if (bounds == null) {
+            mIslandGesture = false;
+        }
     }
 
     public void updateResources() {

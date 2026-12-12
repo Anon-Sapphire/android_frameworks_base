@@ -1638,6 +1638,7 @@ public final class NotificationPanelViewController implements
     }
 
     private void initDownStates(MotionEvent event) {
+        mQsController.updateQsExpansionOrigin(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             mDozingOnDown = mDozing;
             mDownX = event.getX();
@@ -3975,6 +3976,16 @@ public final class NotificationPanelViewController implements
             }
 
             mShadeLog.logMotionEvent(event, "NPVC onInterceptTouchEvent");
+            // Tapping QS while the shade is still settling: finish opening it right away so
+            // the touch lands on the tile the user sees.
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && !mTouchDisabled
+                    && !mInstantExpanding && !mLastEventSynthesizedDown && !isTracking()
+                    && !mQsController.isTracking() && mHeightAnimator != null
+                    && mLastFlingExpand && !isClosing()
+                    && mQsController.isMiuiQsContentTouch(event)) {
+                mHeightAnimator.end();
+                setExpandedHeightInternal(getMaxPanelTransitionDistance());
+            }
             if (mQsController.disallowTouches()) {
                 mShadeLog.logMotionEvent(event,
                         "NPVC not intercepting touch, panel touches disallowed");

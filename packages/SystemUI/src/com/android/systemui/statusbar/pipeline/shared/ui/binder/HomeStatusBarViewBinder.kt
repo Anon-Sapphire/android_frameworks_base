@@ -64,6 +64,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandEnabled
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandEnabled
 import kotlinx.coroutines.launch
 import lineageos.providers.LineageSettings
 
@@ -108,6 +110,7 @@ constructor(
         val hideForHun: Boolean,
         val position: Int,
         val visibilityModel: VisibilityModel,
+        val dynamicIslandEnabled: Boolean = false,
     )
 
     override fun bind(
@@ -153,6 +156,7 @@ constructor(
                             hideForHun = false,
                             position = context.contentResolver.readClockPosition(),
                             visibilityModel = VisibilityModel(View.GONE, true),
+                            dynamicIslandEnabled = readDynamicIslandEnabled(context),
                         )
                     )
 
@@ -245,6 +249,13 @@ constructor(
                         UserHandle.USER_ALL,
                     )
                     contentObserver.onChange(false, uri)
+                }
+
+                // The centered clock makes room for the Dynamic Island while it is enabled.
+                launch {
+                    observeDynamicIslandEnabled(context).collect { enabled ->
+                        clockState.update { it.copy(dynamicIslandEnabled = enabled) }
+                    }
                 }
 
                 // Ensure cleanup when lifecycle ends
@@ -469,7 +480,9 @@ constructor(
                                     state.visibilityModel.visibility == View.VISIBLE &&
                                         !hunBlocksClock &&
                                         !state.autoHide &&
-                                        !state.denyListed
+                                        !state.denyListed &&
+                                        !(state.position == CLOCK_POSITION_CENTER &&
+                                            state.dynamicIslandEnabled)
                                 ) {
                                     state.visibilityModel
                                 } else {

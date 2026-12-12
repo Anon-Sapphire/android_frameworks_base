@@ -211,6 +211,12 @@ public interface QS extends FragmentBase {
 
     default void setForceQsEvent(boolean forceQsEvent) {}
 
+    /** Whether the shade was pulled from the left half (HyperOS style corner animation). */
+    default void setQsExpansionFromLeft(boolean fromLeft) {}
+
+    /** Whether QS tiles should spread from the pulled corner while the shade opens. */
+    default void setMiuiAnimationEnabled(boolean enabled) {}
+
     /**
      * Callback for when QSPanel container is scrolled
      */

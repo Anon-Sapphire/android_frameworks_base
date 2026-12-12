@@ -17,12 +17,14 @@ package com.android.systemui.statusbar.notification.icon.domain.interactor
 
 import android.content.Context
 import android.graphics.drawable.Icon
+import android.view.Display
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryBypassInteractor
 import com.android.systemui.kairos.util.Either
 import com.android.systemui.kairos.util.mergeSecond
 import com.android.systemui.statusbar.data.repository.NotificationListenerSettingsRepository
+import com.android.systemui.statusbar.featurepods.popups.data.repository.DynamicIslandStateRepository
 import com.android.systemui.statusbar.notification.data.repository.ActiveNotificationListRepository
 import com.android.systemui.statusbar.notification.data.repository.ActiveNotificationsStore
 import com.android.systemui.statusbar.notification.data.repository.NotificationsKeyguardViewStateRepository
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /** Domain logic related to notification icons. */
 class NotificationIconsInteractor
@@ -242,7 +245,14 @@ constructor(
     @Background bgContext: CoroutineContext,
     iconsInteractor: NotificationIconsInteractor,
     settingsRepository: NotificationListenerSettingsRepository,
+    dynamicIslandStateRepository: DynamicIslandStateRepository,
 ) {
+    // Notifications shown as calls in the Dynamic Island are hidden from the status bar icons.
+    private val islandCallKeys: Flow<Set<String>> =
+        dynamicIslandStateRepository.states.map { states ->
+            states[Display.DEFAULT_DISPLAY]?.callNotificationKeys.orEmpty()
+        }
+
     val statusBarNotifs: Flow<Set<ActiveNotificationIconModel>> =
         settingsRepository.showSilentStatusIcons
             .flatMapLatest { showSilentIcons ->
@@ -253,6 +263,10 @@ constructor(
                     showDismissed = false,
                     showRepliedMessages = false,
                 )
+            }
+            .combine(islandCallKeys) { notifs, hiddenKeys ->
+                if (hiddenKeys.isEmpty()) notifs
+                else notifs.filterTo(LinkedHashSet()) { it.notifKey !in hiddenKeys }
             }
             .flowOn(bgContext)
 }

@@ -37,6 +37,8 @@ import android.animation.ValueAnimator;
 import android.app.Fragment;
 import android.content.res.Resources;
 import android.database.ContentObserver;
+import android.os.Looper;
+import android.provider.Settings;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Region;
@@ -305,6 +307,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private int mOneFingerQuickSettingsIntercept;
     private final ContentObserver mOneFingerQuickSettingsInterceptObserver;
+    private static final String MIUI_QS_ANIMATION = "axion_qs_miui_animation";
+    private final ContentObserver mMiuiAnimationObserver;
+    private boolean mMiuiAnimationSetting;
+    private boolean mQsExpansionFromLeft;
+    private long mQsExpansionOriginDownTime = -1L;
+    private final int[] mQsExpansionOriginLocation = new int[2];
     private final AxQsShadePolicy mAxQsShadePolicy;
 
     private final Region mInterceptRegion = new Region();
@@ -440,6 +448,16 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             }
         };
 
+        mMiuiAnimationObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                mMiuiAnimationSetting = Settings.Secure.getIntForUser(
+                        mPanelView.getContext().getContentResolver(), MIUI_QS_ANIMATION, 0,
+                        UserHandle.USER_CURRENT) != 0;
+                updateMiuiShadeExpansion();
+            }
+        };
+
         dumpManager.registerDumpable(this);
 
         mWindowManagerProvider = windowManagerProvider;
@@ -510,6 +528,10 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     // TODO (b/265054088): move this and others to a CoreStartable
     void init() {
         initNotificationStackScrollLayoutController();
+        mPanelView.getContext().getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(MIUI_QS_ANIMATION), false, mMiuiAnimationObserver,
+                UserHandle.USER_ALL);
+        mMiuiAnimationObserver.onChange(true);
         mJavaAdapter.alwaysCollectFlow(
                 mShadeInteractor.isExpandToQsEnabled(), this::setExpansionEnabledPolicy);
         mJavaAdapter.alwaysCollectFlow(
@@ -887,6 +909,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     void setDozing(boolean dozing) {
         mDozing = dozing;
+        updateMiuiShadeExpansion();
     }
 
     @Override
@@ -1079,9 +1102,49 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     void setShadeExpansion(float expandedHeight, float expandedFraction) {
         mShadeExpandedHeight = expandedHeight;
         mShadeExpandedFraction = expandedFraction;
+        updateMiuiShadeExpansion();
         if (AxQsMediaPolicy.useStockQsMediaHost) {
             mMediaHierarchyManager.setShadeExpandedFraction(expandedFraction);
         }
+    }
+
+    private void updateMiuiShadeExpansion() {
+        boolean enabled = useMiuiShadeAnimation();
+        mNotificationStackScrollLayoutController.setMiuiShadeExpansion(
+                mShadeExpandedFraction, enabled, mQsExpansionFromLeft);
+        if (mQs != null) mQs.setMiuiAnimationEnabled(enabled);
+    }
+
+    private boolean useMiuiShadeAnimation() {
+        return mMiuiAnimationSetting && mBarState == StatusBarState.SHADE && !mDozing
+                && !isCustomizing() && mTransitioningToFullShadeProgress == 0f;
+    }
+
+    /** Touch on QS content while the shade is still settling open. */
+    boolean isMiuiQsContentTouch(MotionEvent event) {
+        return event.getActionMasked() == MotionEvent.ACTION_DOWN && useMiuiShadeAnimation()
+                && isQsFragmentCreated() && mQs.getView() != null
+                && (getExpanded() || isExpandImmediate()
+                        || shouldQuickSettingsIntercept(event.getX(), event.getY(), 0))
+                && isTouchInQsArea(event.getX(), event.getY());
+    }
+
+    /** Remembers which half of the screen the shade was pulled from. */
+    void updateQsExpansionOrigin(MotionEvent event) {
+        if (event.getActionMasked() != MotionEvent.ACTION_DOWN
+                || event.getDownTime() == mQsExpansionOriginDownTime) {
+            return;
+        }
+        if (mShadeExpandedFraction > 0f && (mShadeExpandedFraction < 1f || getExpanded())) {
+            return;
+        }
+        mQsExpansionOriginDownTime = event.getDownTime();
+        mPanelView.getLocationOnScreen(mQsExpansionOriginLocation);
+        int width = mPanelView.getWidth();
+        if (width <= 0) width = mResources.getDisplayMetrics().widthPixels;
+        mQsExpansionFromLeft = event.getRawX() - mQsExpansionOriginLocation[0] < width * 0.5f;
+        updateMiuiShadeExpansion();
+        if (mQs != null) mQs.setQsExpansionFromLeft(mQsExpansionFromLeft);
     }
 
     @VisibleForTesting
@@ -1147,6 +1210,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     /** update expanded state of QS */
     void updateExpansion() {
         if (mQs == null) return;
+        updateMiuiShadeExpansion();
         final float squishiness;
         if ((isExpandImmediate() || getExpanded()) && !mSplitShadeEnabled) {
             squishiness = 1;
@@ -1161,6 +1225,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         final float qsExpansionFraction = computeExpansionFraction();
         final float adjustedExpansionFraction = mSplitShadeEnabled
                 ? 1f : computeExpansionFraction();
+        mQs.setQsExpansionFromLeft(mQsExpansionFromLeft);
         mQs.setQsExpansion(
                 adjustedExpansionFraction,
                 mShadeExpandedFraction,
@@ -1943,6 +2008,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     /** intercepts touches on Qs panel area. */
     boolean onIntercept(MotionEvent event) {
+        if (mExpansionAnimator != null && mAnimatorExpand && !isTracking()
+                && isMiuiQsContentTouch(event)) {
+            mExpansionAnimator.end();
+            setExpansionHeight(getMaxExpansionHeight());
+        }
         int pointerIndex = event.findPointerIndex(mTrackingPointer);
         if (pointerIndex < 0) {
             pointerIndex = 0;
