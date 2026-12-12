@@ -1,63 +1,42 @@
 package com.android.systemui.axdynamicbar.ui
 
+import androidx.compose.ui.geometry.Rect
 import com.android.systemui.animation.Expandable
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
-import com.android.systemui.axdynamicbar.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import com.android.systemui.biometrics.AuthController
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.statusbar.KeyguardIndicationController
-import com.android.systemui.statusbar.pipeline.battery.domain.interactor.BatteryInteractor
-import com.android.systemui.statusbar.policy.BatteryController
-import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
-import com.android.systemui.qs.ax.ui.viewmodel.AxMediaViewModel
+import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import javax.inject.Inject
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 data class AxDynamicBarChipState(
     val event: IslandEvent,
     val eventCount: Int,
     val pinnedIndex: Int,
     val allEvents: List<IslandEvent>,
+    val notificationAlert: IslandEvent.Notification? = null,
 )
-
-data class KeyguardBatteryInfo(
-    val level: Int,
-    val isCharging: Boolean,
-    val isPowerSave: Boolean,
-    val isWireless: Boolean,
-    val timeRemaining: String?,
-)
-
-data class AxDynamicBarChipBounds(
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int,
-    val screenWidth: Int,
-) {
-    val centerXFraction: Float
-        get() =
-            if (screenWidth > 0) {
-                (((left + right) / 2f) / screenWidth).coerceIn(0f, 1f)
-            } else {
-                0.5f
-            }
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @SysUISingleton
@@ -66,25 +45,14 @@ class AxDynamicBarChipViewModel
 constructor(
     @Application private val applicationScope: CoroutineScope,
     val interactor: AxDynamicBarInteractor,
-    batteryInteractor: BatteryInteractor,
-    private val batteryController: BatteryController,
     authController: AuthController,
     udfpsOverlayInteractor: UdfpsOverlayInteractor,
+    keyguardIndicationController: KeyguardIndicationController,
     val keyguardExpansion: AxDynamicBarKeyguardExpansion,
     val statusBarExpansion: AxDynamicBarStatusBarExpansion,
-    private val keyguardIndicationController: KeyguardIndicationController,
-    val axMediaViewModel: AxMediaViewModel,
-    val mediaViewModelFactory: MediaViewModel.Factory,
+    val colorOsController: AxDynamicBarColorOsController,
+    activeNotificationsInteractor: ActiveNotificationsInteractor,
 ) {
-    init {
-        combine(statusBarExpansion.isExpanded, keyguardExpansion.isExpanded) { sbExpanded, kgExpanded ->
-            sbExpanded || kgExpanded
-        }
-            .distinctUntilChanged()
-            .onEach { axMediaViewModel.setDynamicBarExpanded(it) }
-            .launchIn(applicationScope)
-    }
-
     val isLowUdfps: StateFlow<Boolean> =
         udfpsOverlayInteractor.udfpsOverlayParams
             .map { params ->
@@ -101,12 +69,14 @@ constructor(
         interactor.uiState
             .map { uiState ->
                 if (!uiState.shouldShow) return@map null
-                val topEvent = uiState.topEvent ?: return@map null
+                val alert = uiState.notificationAlert
+                val topEvent = uiState.topEvent ?: alert ?: return@map null
                 AxDynamicBarChipState(
                     event = topEvent,
-                    eventCount = uiState.activeEvents.size,
+                    eventCount = uiState.events.count { it !is IslandEvent.Notification },
                     pinnedIndex = uiState.pinnedEventIndex,
                     allEvents = uiState.events,
+                    notificationAlert = alert,
                 )
             }
             .distinctUntilChanged()
@@ -115,32 +85,81 @@ constructor(
     val isEnabled: StateFlow<Boolean> = interactor.settings.isEnabled
     val isKeyguardEnabled: StateFlow<Boolean> = interactor.settings.isKeyguardEnabled
     val keyguardBatteryChipMode: StateFlow<Int> = interactor.settings.keyguardBatteryChipMode
-    val isKeyguardHideMediaPlayer: StateFlow<Boolean> = interactor.settings.isKeyguardHideMediaPlayer
+    val isKeyguardMusicPillEnabled: StateFlow<Boolean> = interactor.settings.isKeyguardMusicPillEnabled
+    val isKeyguardColorOsActive: StateFlow<Boolean> = colorOsController.isModeActive
+    val isKeyguardColorOsRevealed: StateFlow<Boolean> = colorOsController.isRevealed
+    val totalNotificationCount: StateFlow<Int> =
+        activeNotificationsInteractor.allNotificationsCount
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, 0)
+    val isMediaEventTypeEnabled: StateFlow<Boolean> =
+        interactor.settings.disabledEventTypes
+            .map { "media" !in it }
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, true)
+    val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> = interactor.mediaSeekBarStyle
+    val chipStyle: StateFlow<Int> = interactor.settings.chipStyle
 
-    val keyguardBatteryInfo: StateFlow<KeyguardBatteryInfo> =
-        combine(
-            batteryInteractor.level,
-            batteryInteractor.isCharging,
-            batteryInteractor.powerSave,
-            batteryInteractor.batteryTimeRemainingEstimate,
-        ) { level, charging, powerSave, timeRemaining ->
-            KeyguardBatteryInfo(
-                level = level ?: 0,
-                isCharging = charging,
-                isPowerSave = powerSave,
-                isWireless = batteryController.isPluggedInWireless,
-                timeRemaining = timeRemaining,
-            )
-        }.stateIn(
-            applicationScope,
-            SharingStarted.Lazily,
-            KeyguardBatteryInfo(0, false, false, false, null),
-        )
+    val keyguardBatteryInfo = keyguardExpansion.batteryInfo
 
-    // Re-compute charging string only when battery state changes. Polling this while idle is costly
-    // because KeyguardIndicationController formats through Resources on the main thread.
+    init {
+        applicationScope.launch {
+            val incomingCall =
+                combine(interactor.uiState, interactor.isOnKeyguard) { state, onKeyguard ->
+                    val enabled = if (onKeyguard) isKeyguardEnabled.value else isEnabled.value
+                    val incomingCallId = state.events
+                        .firstOrNull {
+                            state.shouldShow && enabled && it is IslandEvent.Call &&
+                                it.callType == "Phone:incoming" &&
+                                interactor.settings.isEventEnabled(it, onKeyguard)
+                        }?.id
+                    incomingCallId to onKeyguard
+                }
+            combine(
+                incomingCall,
+                keyguardExpansion.canShow,
+                interactor.isPanelExpanded,
+                interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
+                combine(
+                    interactor.legacyShadeExpansion.map { it > 0f }.distinctUntilChanged(),
+                    colorOsController.isModeActive,
+                ) { shadeOpen, colorOsActive -> shadeOpen to colorOsActive },
+            ) { (incomingCallId, onKeyguard), keyguardCanShow, panelExpanded, qsOpen, (shadeOpen, colorOsActive) ->
+                val canExpand =
+                    if (onKeyguard) keyguardCanShow && !colorOsActive
+                    else !panelExpanded && !qsOpen && !shadeOpen
+                Triple(incomingCallId, onKeyguard, canExpand)
+            }
+                .distinctUntilChanged()
+                .collect { (incomingCallId, onKeyguard, canExpand) ->
+                    if (incomingCallId != null && canExpand) {
+                        interactor.dismissNotificationAlert()
+                        if (onKeyguard) {
+                            keyguardExpansion.expand()
+                        } else {
+                            statusBarExpansion.expand()
+                        }
+                    } else {
+                        statusBarExpansion.collapse()
+                        keyguardExpansion.collapse()
+                    }
+                }
+        }
+    }
+
+    private val batteryIndicationTick: kotlinx.coroutines.flow.Flow<Unit> = callbackFlow {
+        val listener = KeyguardIndicationController.IndicationListener { type, _ ->
+            if (type == KeyguardIndicationController.AX_TYPE_BATTERY) trySend(Unit)
+        }
+        keyguardIndicationController.addIndicationListener(listener)
+        awaitClose { keyguardIndicationController.removeIndicationListener(listener) }
+    }
+
     val batteryString: StateFlow<String> =
-        keyguardBatteryInfo
+        combine(
+            keyguardBatteryInfo,
+            batteryIndicationTick.onStart { emit(Unit) },
+        ) { info, _ -> info }
             .map {
                 if (it.isCharging) {
                     formatChargingString(keyguardIndicationController.powerChargingString)
@@ -153,6 +172,26 @@ constructor(
 
     val isOnKeyguard: StateFlow<Boolean> = interactor.isOnKeyguard
 
+    val shouldSuppressKeyguardIndication: StateFlow<Boolean> =
+        combine(isOnKeyguard, isKeyguardEnabled) { onKeyguard, keyguardEnabled ->
+            onKeyguard && keyguardEnabled
+        }.distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
+    val isKeyguardChipVisible: StateFlow<Boolean> =
+        combine(
+            isOnKeyguard,
+            isKeyguardEnabled,
+            isKeyguardMusicPillEnabled,
+            chipState,
+        ) { onKeyguard, keyguardEnabled, pillEnabled, state ->
+            onKeyguard && (
+                keyguardEnabled ||
+                    (pillEnabled && state?.allEvents?.any { it is IslandEvent.Media } == true)
+            )
+        }.distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
     val isKeyguardFadingAway: StateFlow<Boolean> = interactor.isKeyguardFadingAway
 
     val isBouncerShowing: StateFlow<Boolean> = interactor.isBouncerShowing
@@ -164,38 +203,42 @@ constructor(
         _keyguardCarrierText.value = text
     }
 
-    private val _chipCenterXFraction = MutableStateFlow(0.5f)
-    val chipCenterXFraction: StateFlow<Float> = _chipCenterXFraction.asStateFlow()
+    private val _chipBoundsOnScreen = MutableStateFlow<Rect?>(null)
+    val chipBoundsOnScreen: StateFlow<Rect?> = _chipBoundsOnScreen.asStateFlow()
 
-    private val _chipBounds = MutableStateFlow<AxDynamicBarChipBounds?>(null)
-    val chipBounds: StateFlow<AxDynamicBarChipBounds?> = _chipBounds.asStateFlow()
-
-    fun updateChipCenterX(fraction: Float) {
-        _chipCenterXFraction.value = fraction
-    }
-
-    fun updateChipBounds(left: Float, top: Float, right: Float, bottom: Float, screenWidth: Float) {
-        val bounds =
-            AxDynamicBarChipBounds(
-                left = left.roundToInt(),
-                top = top.roundToInt(),
-                right = right.roundToInt(),
-                bottom = bottom.roundToInt(),
-                screenWidth = screenWidth.roundToInt(),
-            )
-        if (_chipBounds.value != bounds) {
-            _chipBounds.value = bounds
-            _chipCenterXFraction.value = bounds.centerXFraction
-        }
+    fun updateChipBounds(bounds: Rect) {
+        if (bounds.width > 0f && bounds.height > 0f) _chipBoundsOnScreen.value = bounds
     }
 
     val isExpanded: StateFlow<Boolean> = statusBarExpansion.isExpanded
 
     val isKeyguardExpanded: StateFlow<Boolean> = keyguardExpansion.isExpanded
 
+    @Volatile private var outsideCollapseDownTime = NO_OUTSIDE_COLLAPSE
+
+    fun collapseFromOutsideTouch(downTime: Long) {
+        if (!statusBarExpansion.isExpanded.value || downTime <= 0L) return
+        outsideCollapseDownTime = downTime
+        statusBarExpansion.collapse()
+    }
+
+    fun chipTapClosesPanel(downTime: Long): Boolean {
+        val outside = outsideCollapseDownTime
+        outsideCollapseDownTime = NO_OUTSIDE_COLLAPSE
+        val sameGesture =
+            outside != NO_OUTSIDE_COLLAPSE && abs(downTime - outside) <= SAME_GESTURE_TOLERANCE_MS
+        return sameGesture || statusBarExpansion.isExpanded.value
+    }
+
     fun cycleNext() = interactor.cycleNext()
 
     fun cyclePrev() = interactor.cyclePrev()
+
+    fun cycleKeyguardNext() = keyguardExpansion.cycle(forward = true)
+
+    fun cycleKeyguardPrev() = keyguardExpansion.cycle(forward = false)
+
+    fun switchToPreviousApp(event: IslandEvent.AppSwitch) = interactor.switchToPreviousApp(event)
 
     fun dismissEvent(event: IslandEvent) = interactor.dismissEvent(event)
 
@@ -232,6 +275,8 @@ constructor(
 
     companion object {
         private const val LOW_UDFPS_THRESHOLD = 0.93f
+        private const val NO_OUTSIDE_COLLAPSE = -1L
+        private const val SAME_GESTURE_TOLERANCE_MS = 100L
     }
 
     private fun formatChargingString(text: String?): String {

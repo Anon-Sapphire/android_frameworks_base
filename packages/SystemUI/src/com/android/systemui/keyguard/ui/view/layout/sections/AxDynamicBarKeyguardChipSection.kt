@@ -4,14 +4,16 @@ import android.content.Context
 import android.transition.TransitionManager
 import android.view.View
 import android.view.ViewGroup
-import com.android.axion.compose.host.AxComposeView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.android.axion.compose.host.AxComposeView
 import com.android.compose.theme.PlatformTheme
+import com.android.internal.policy.SystemBarUtils
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.axdynamicbar.ui.compose.AxDynamicBarKeyguardChip
+import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.shared.model.ClockSize
 import com.android.systemui.keyguard.shared.model.KeyguardSection
@@ -25,24 +27,39 @@ import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private const val CHIP_ABOVE_LOCK_MARGIN_DP = 12f
-private const val EXPANDED_TOP_PROTECTION_DP = 48f
+private const val EXPANDED_TOP_PROTECTION_DP = 16f
 private const val EXPANDED_BOTTOM_PROTECTION_DP = 16f
 private const val UNSET = -1
 
-private val HIDDEN_VIEW_IDS = listOf(
-    ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL,
-    ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE,
-    R.id.shared_notification_container,
-    R.id.keyguard_widgets_area,
-    R.id.notificationShelf,
-)
+private const val HIDDEN_VIEWS_FADE_DURATION_START_MS = 50L
+private const val HIDDEN_VIEWS_FADE_DURATION_END_MS = 250L
 
+private fun extraBottomMarginPx(context: Context): Int =
+    context.resources.getDimensionPixelSize(
+        R.dimen.ax_dynamic_bar_keyguard_chip_extra_bottom_margin
+    )
+
+private val HIDDEN_VIEW_IDS =
+    listOf(
+        // Axion: Lunaris-only clock/weather/info-widget ids mapped to the Axion lockscreen views.
+        ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL,
+        ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE,
+        R.id.keyguard_widgets_area,
+        R.id.shared_notification_container,
+        R.id.notificationShelf,
+        com.android.systemui.shared.R.id.bc_smartspace_view,
+        R.id.keyguard_slice_view,
+    )
 
 private fun Float.dpToPx(context: Context): Int =
     (this * context.resources.displayMetrics.density + 0.5f).toInt()
+
+private fun expandedTopMarginPx(context: Context): Int =
+    SystemBarUtils.getStatusBarHeight(context) + EXPANDED_TOP_PROTECTION_DP.dpToPx(context)
 
 class AxDynamicBarKeyguardChipSection
 @Inject
@@ -54,66 +71,86 @@ constructor(
 ) : KeyguardSection() {
 
     private val chipViewId = R.id.ax_dynamic_bar_keyguard_chip
+    private val dismissViewId = R.id.ax_dynamic_bar_keyguard_dismiss_area
     private var bindHandle: DisposableHandle? = null
     private var expansionHandle: DisposableHandle? = null
     private var enforceAction: Runnable? = null
-    private val hiddenOriginalVisibility = mutableMapOf<Int, Int>()
+    private val hiddenViews = mutableSetOf<View>()
 
     override fun addViews(constraintLayout: ConstraintLayout) {
-        val composeView = AxComposeView(context).apply { id = chipViewId }
+        val dismissView =
+            View(context).apply {
+                id = dismissViewId
+                visibility = View.GONE
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                isSoundEffectsEnabled = false
+                setOnClickListener { viewModel.keyguardExpansion.collapse() }
+            }
+        constraintLayout.clipChildren = false
+        constraintLayout.addView(dismissView, 0)
+        val composeView =
+            AxComposeView(context).apply {
+                id = chipViewId
+                clipChildren = false
+                clipToPadding = false
+            }
         constraintLayout.addView(composeView)
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
         val composeView: AxComposeView = constraintLayout.requireViewById(chipViewId)
 
-        if (viewModel.isEnabled.value && viewModel.isKeyguardEnabled.value && viewModel.isOnKeyguard.value) {
-            indicationController.setSuppressIndication(true)
-        }
+        indicationController.setSuppressIndication(viewModel.shouldSuppressKeyguardIndication.value)
 
-        composeView.setContent {
-            PlatformTheme {
-                AxDynamicBarKeyguardChip(viewModel = viewModel)
-            }
-        }
+        composeView.setContent { PlatformTheme { AxDynamicBarKeyguardChip(viewModel = viewModel) } }
 
-        bindHandle = composeView.repeatWhenAttached {
-            repeatOnLifecycle(Lifecycle.State.CREATED) {
-                combine(viewModel.isOnKeyguard, viewModel.isEnabled, viewModel.isKeyguardEnabled) { onKg, enabled, kgEnabled ->
-                    onKg && enabled && kgEnabled
-                }.collect { indicationController.setSuppressIndication(it) }
-            }
-        }
-
-        expansionHandle = composeView.repeatWhenAttached {
-            repeatOnLifecycle(Lifecycle.State.CREATED) {
-                val scope = this
-                scope.launch {
-                    viewModel.keyguardExpansion.collapseSettled.collect {
-                        if (!viewModel.keyguardExpansion.isExpanded.value) {
-                            applyCollapsedLp(composeView, viewModel.isLowUdfps.value)
-                            restoreTargets(constraintLayout)
-                        }
+        bindHandle =
+            composeView.repeatWhenAttached {
+                repeatOnLifecycle(Lifecycle.State.CREATED) {
+                    viewModel.shouldSuppressKeyguardIndication.collect {
+                        indicationController.setSuppressIndication(it)
                     }
                 }
-                scope.launch {
-                    viewModel.isKeyguardExpanded.collectLatest { expanded ->
-                        if (expanded) {
-                            clockInteractor.clockSize.collect { size ->
-                                if (size != ClockSize.SMALL) {
-                                    clockInteractor.setClockSize(ClockSize.SMALL)
+            }
+
+        expansionHandle =
+            composeView.repeatWhenAttached {
+                repeatOnLifecycle(Lifecycle.State.CREATED) {
+                    val scope = this
+                    scope.launch {
+                        viewModel.keyguardExpansion.collapseSettled.collect {
+                            if (!viewModel.keyguardExpansion.isExpanded.value) {
+                                applyCollapsedLp(composeView, viewModel.isLowUdfps.value)
+                                setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
+                            }
+                        }
+                    }
+                    scope.launch {
+                        viewModel.isKeyguardExpanded.collectLatest { expanded ->
+                            if (expanded) {
+                                clockInteractor.clockSize.collect { size ->
+                                    if (size != ClockSize.SMALL) {
+                                        clockInteractor.setClockSize(ClockSize.SMALL)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                combine(viewModel.isKeyguardExpanded, viewModel.isLowUdfps) { expanded, lowUdfps ->
-                    expanded to lowUdfps
-                }.collect { (expanded, lowUdfps) ->
-                    onExpandedStateChanged(constraintLayout, composeView, expanded, lowUdfps)
+                    combine(viewModel.isKeyguardExpanded, viewModel.isLowUdfps) { expanded, lowUdfps
+                            ->
+                            expanded to lowUdfps
+                        }
+                        .collect { (expanded, lowUdfps) ->
+                            onExpandedStateChanged(
+                                constraintLayout,
+                                composeView,
+                                expanded,
+                                lowUdfps,
+                            )
+                        }
                 }
             }
-        }
     }
 
     private fun onExpandedStateChanged(
@@ -124,80 +161,162 @@ constructor(
     ) {
         rebindPreDrawAction(constraintLayout, expanded)
         TransitionManager.endTransitions(constraintLayout)
+        constraintLayout.requireViewById<View>(dismissViewId).visibility =
+            if (expanded) View.VISIBLE else View.GONE
+        if (!expanded && !viewModel.keyguardExpansion.canShow.value) {
+            setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
+        }
         if (expanded) {
-            hideTargets(constraintLayout)
+            setHiddenViewsVisibility(constraintLayout, View.INVISIBLE)
             applyExpandedLp(composeView)
         }
     }
 
     private fun rebindPreDrawAction(constraintLayout: ConstraintLayout, expanded: Boolean) {
         enforceAction?.let { ScrimUtils.get().removeKeyguardPreDrawAction(it) }
-        enforceAction = if (expanded) {
-            Runnable { enforceHidden(constraintLayout) }.also {
-                ScrimUtils.get().addKeyguardPreDrawAction(it)
-            }
-        } else null
+        enforceAction =
+            if (expanded) {
+                Runnable { enforceHidden(constraintLayout) }
+                    .also { ScrimUtils.get().addKeyguardPreDrawAction(it) }
+            } else null
     }
 
     private fun hiddenTargets(constraintLayout: ConstraintLayout): List<View> =
         HIDDEN_VIEW_IDS.mapNotNull { constraintLayout.rootView.findViewById<View>(it) }
 
-    private fun hideTargets(constraintLayout: ConstraintLayout) {
-        hiddenTargets(constraintLayout).forEach { v ->
-            hiddenOriginalVisibility.putIfAbsent(v.id, v.visibility)
-            v.alpha = 1f
-            if (v.visibility != View.INVISIBLE) v.visibility = View.INVISIBLE
+    private fun setHiddenViewsVisibility(constraintLayout: ConstraintLayout, visibility: Int) {
+        if (visibility == View.VISIBLE) {
+            hiddenViews.forEach { v ->
+                v.animate().cancel()
+                if (v.visibility == View.GONE) {
+                    v.alpha = 1f
+                } else {
+                    if (v.visibility != View.VISIBLE) {
+                        v.alpha = 0f
+                        v.visibility = View.VISIBLE
+                    }
+                    v.animate()
+                        .alpha(1f)
+                        .setDuration(HIDDEN_VIEWS_FADE_DURATION_START_MS)
+                        .withEndAction(null)
+                        .start()
+                }
+            }
+            hiddenViews.clear()
+        } else {
+            hiddenTargets(constraintLayout).filter { it.visibility == View.VISIBLE }.forEach { v ->
+                hiddenViews.add(v)
+                v.animate().cancel()
+                v.animate()
+                    .alpha(0f)
+                    .setDuration(HIDDEN_VIEWS_FADE_DURATION_END_MS)
+                    .withEndAction {
+                        if (v.visibility == View.VISIBLE) v.visibility = visibility
+                    }
+                    .start()
+            }
         }
-    }
-
-    private fun restoreTargets(constraintLayout: ConstraintLayout) {
-        if (hiddenOriginalVisibility.isEmpty()) return
-        hiddenTargets(constraintLayout).forEach { v ->
-            v.alpha = 1f
-            val visibility = hiddenOriginalVisibility[v.id] ?: View.VISIBLE
-            if (v.visibility != visibility) v.visibility = visibility
-        }
-        hiddenOriginalVisibility.clear()
     }
 
     private fun enforceHidden(constraintLayout: ConstraintLayout) {
         hiddenTargets(constraintLayout).forEach { v ->
-            if (v.visibility != View.INVISIBLE) v.visibility = View.INVISIBLE
+            if (v.visibility == View.VISIBLE) {
+                hiddenViews.add(v)
+                v.visibility = View.INVISIBLE
+            }
         }
     }
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
         val expanded = viewModel.isKeyguardExpanded.value
         val lowUdfps = viewModel.isLowUdfps.value
-        val topProtectionPx = EXPANDED_TOP_PROTECTION_DP.dpToPx(context)
         val bottomProtectionPx = EXPANDED_BOTTOM_PROTECTION_DP.dpToPx(context)
         val chipAboveLockPx = CHIP_ABOVE_LOCK_MARGIN_DP.dpToPx(context)
+        val extraBottomPx = extraBottomMarginPx(context)
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         constraintSet.apply {
-            clear(chipViewId, ConstraintSet.TOP)
-            clear(chipViewId, ConstraintSet.BOTTOM)
-            clear(chipViewId, ConstraintSet.START)
-            clear(chipViewId, ConstraintSet.END)
+            constrainWidth(dismissViewId, ConstraintSet.MATCH_CONSTRAINT)
+            constrainHeight(dismissViewId, ConstraintSet.MATCH_CONSTRAINT)
+            connect(dismissViewId, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+            connect(
+                dismissViewId,
+                ConstraintSet.BOTTOM,
+                ConstraintSet.PARENT_ID,
+                ConstraintSet.BOTTOM,
+            )
+            connect(
+                dismissViewId,
+                ConstraintSet.START,
+                ConstraintSet.PARENT_ID,
+                ConstraintSet.START,
+            )
+            connect(dismissViewId, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+            setVisibilityMode(dismissViewId, ConstraintSet.VISIBILITY_MODE_IGNORE)
             when {
                 expanded -> {
                     constrainWidth(chipViewId, ConstraintSet.MATCH_CONSTRAINT)
                     constrainHeight(chipViewId, ConstraintSet.MATCH_CONSTRAINT)
-                    connect(chipViewId, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, topProtectionPx)
-                    connect(chipViewId, ConstraintSet.BOTTOM, R.id.device_entry_icon_view, ConstraintSet.TOP, bottomProtectionPx)
-                    connect(chipViewId, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
-                    connect(chipViewId, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+                    // The small clock may be hidden or absent with a custom clock style.
+                    connect(
+                        chipViewId,
+                        ConstraintSet.TOP,
+                        ConstraintSet.PARENT_ID,
+                        ConstraintSet.TOP,
+                        expandedTopMarginPx(context),
+                    )
+                    connect(
+                        chipViewId,
+                        ConstraintSet.BOTTOM,
+                        R.id.device_entry_icon_view,
+                        ConstraintSet.TOP,
+                        bottomProtectionPx,
+                    )
+                    connect(
+                        chipViewId,
+                        ConstraintSet.START,
+                        ConstraintSet.PARENT_ID,
+                        ConstraintSet.START,
+                    )
+                    connect(
+                        chipViewId,
+                        ConstraintSet.END,
+                        ConstraintSet.PARENT_ID,
+                        ConstraintSet.END,
+                    )
                 }
                 lowUdfps -> {
                     constrainWidth(chipViewId, wrap)
                     constrainHeight(chipViewId, wrap)
-                    connect(chipViewId, ConstraintSet.BOTTOM, R.id.device_entry_icon_view, ConstraintSet.TOP, chipAboveLockPx)
-                    connect(chipViewId, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
-                    connect(chipViewId, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+                    connect(
+                        chipViewId,
+                        ConstraintSet.BOTTOM,
+                        R.id.device_entry_icon_view,
+                        ConstraintSet.TOP,
+                        chipAboveLockPx + extraBottomPx,
+                    )
+                    connect(
+                        chipViewId,
+                        ConstraintSet.START,
+                        ConstraintSet.PARENT_ID,
+                        ConstraintSet.START,
+                    )
+                    connect(
+                        chipViewId,
+                        ConstraintSet.END,
+                        ConstraintSet.PARENT_ID,
+                        ConstraintSet.END,
+                    )
                 }
                 else -> {
-                    constrainWidth(chipViewId, ConstraintSet.MATCH_CONSTRAINT)
+                    constrainWidth(chipViewId, wrap)
                     constrainHeight(chipViewId, wrap)
-                    connect(chipViewId, ConstraintSet.BOTTOM, R.id.start_button, ConstraintSet.BOTTOM)
+                    connect(
+                        chipViewId,
+                        ConstraintSet.BOTTOM,
+                        R.id.start_button,
+                        ConstraintSet.BOTTOM,
+                        extraBottomPx,
+                    )
                     connect(chipViewId, ConstraintSet.START, R.id.start_button, ConstraintSet.END)
                     connect(chipViewId, ConstraintSet.END, R.id.end_button, ConstraintSet.START)
                 }
@@ -207,17 +326,16 @@ constructor(
 
     private fun applyExpandedLp(composeView: View) {
         val lp = composeView.layoutParams as ConstraintLayout.LayoutParams
-        val topProtectionPx = EXPANDED_TOP_PROTECTION_DP.dpToPx(context)
         val bottomProtectionPx = EXPANDED_BOTTOM_PROTECTION_DP.dpToPx(context)
         lp.width = ConstraintLayout.LayoutParams.MATCH_PARENT
         lp.height = 0
         lp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-        lp.topToBottom = UNSET
         lp.bottomToTop = R.id.device_entry_icon_view
         lp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
         lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-        lp.topMargin = topProtectionPx
+        lp.topMargin = expandedTopMarginPx(context)
         lp.bottomMargin = bottomProtectionPx
+        lp.topToBottom = UNSET
         lp.bottomToBottom = UNSET
         lp.startToEnd = UNSET
         lp.endToStart = UNSET
@@ -226,7 +344,8 @@ constructor(
 
     private fun applyCollapsedLp(composeView: View, lowUdfps: Boolean) {
         val lp = composeView.layoutParams as ConstraintLayout.LayoutParams
-        lp.width = if (lowUdfps) ViewGroup.LayoutParams.WRAP_CONTENT else 0
+        val extraBottomPx = extraBottomMarginPx(context)
+        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
         lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
         lp.topMargin = 0
         lp.topToTop = UNSET
@@ -234,7 +353,7 @@ constructor(
         if (lowUdfps) {
             lp.bottomToTop = R.id.device_entry_icon_view
             lp.bottomToBottom = UNSET
-            lp.bottomMargin = CHIP_ABOVE_LOCK_MARGIN_DP.dpToPx(context)
+            lp.bottomMargin = CHIP_ABOVE_LOCK_MARGIN_DP.dpToPx(context) + extraBottomPx
             lp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
             lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
             lp.startToEnd = UNSET
@@ -242,7 +361,7 @@ constructor(
         } else {
             lp.bottomToBottom = R.id.start_button
             lp.bottomToTop = UNSET
-            lp.bottomMargin = 0
+            lp.bottomMargin = extraBottomPx
             lp.startToEnd = R.id.start_button
             lp.endToStart = R.id.end_button
             lp.startToStart = UNSET
@@ -255,12 +374,13 @@ constructor(
         TransitionManager.endTransitions(constraintLayout)
         enforceAction?.let { ScrimUtils.get().removeKeyguardPreDrawAction(it) }
         enforceAction = null
-        restoreTargets(constraintLayout)
         expansionHandle?.dispose()
         expansionHandle = null
         bindHandle?.dispose()
         bindHandle = null
         indicationController.setSuppressIndication(false)
+        setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
+        constraintLayout.removeView(dismissViewId)
         constraintLayout.removeView(chipViewId)
     }
 }

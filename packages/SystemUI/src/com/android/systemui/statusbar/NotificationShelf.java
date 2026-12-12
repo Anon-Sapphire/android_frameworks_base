@@ -1097,6 +1097,10 @@ public class NotificationShelf extends ActivatableNotificationView {
         }
     }
 
+    public boolean hasItemsInStableShelf() {
+        return mHasItemsInStableShelf;
+    }
+
     private void updateInteractiveness() {
         mInteractive = mCanInteract && mHasItemsInStableShelf;
         setClickable(mInteractive);

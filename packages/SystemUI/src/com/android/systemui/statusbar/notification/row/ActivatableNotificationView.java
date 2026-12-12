@@ -387,6 +387,12 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         return mAxBlurTransitionVisible;
     }
 
+    public void setTransientBlurFraction(float fraction) {
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.setTransientBlurFraction(fraction);
+        }
+    }
+
     protected boolean shouldUseAxBlurBackground() {
         return isAxBlurKeyguardVisible()
                 && mBackgroundNormal.getVisibility() == VISIBLE

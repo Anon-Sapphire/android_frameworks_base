@@ -1,21 +1,32 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.android.systemui.axdynamicbar.ui.compose
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -23,70 +34,51 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.app.Notification
-import android.service.notification.StatusBarNotification
-import com.android.compose.animation.scene.ContentKey
-import com.android.compose.animation.scene.ElementKey
-import com.android.compose.animation.scene.ElementMatcher
-import com.android.compose.animation.scene.SceneKey
-import com.android.compose.animation.scene.SceneTransitionLayout
-import com.android.compose.animation.scene.TransitionBuilder
-import com.android.compose.animation.scene.transitions
 import com.android.systemui.axdynamicbar.shared.IslandActions
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
-import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
-import com.android.systemui.qs.ax.shared.model.AxMediaSurface
-import com.android.systemui.qs.ax.shared.model.AxQsSpan
-import com.android.systemui.qs.ax.ui.media.AxMediaPanel
-import com.android.systemui.qs.ax.ui.media.nonQsGridMediaHeight
-import com.android.systemui.qs.ax.ui.viewmodel.AxMediaViewModel
 import kotlinx.coroutines.delay
-import com.android.systemui.axdynamicbar.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.islandevents.shared.CallNotificationInfo
 import com.android.systemui.axdynamicbar.shared.*
 import com.android.systemui.res.R
 
-internal val ExpandedContentBottomScrollPadding = 110.dp
+private val EXPANDED_BOTTOM_PAD = 50.dp
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpandedIslandContent(
     events: List<IslandEvent>,
     interactor: IslandActions,
     onCollapse: () -> Unit,
-    onScrollableOverflowChanged: (Boolean) -> Unit = {},
     expandedFilter: String? = null,
     pinnedEventId: String? = null,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
-    axMediaViewModel: AxMediaViewModel? = null,
-    mediaViewModelFactory: MediaViewModel.Factory? = null,
 ) {
     if (events.isEmpty()) return
 
     val filteredEvents =
         remember(events, expandedFilter, pinnedEventId) {
-            val nonMediaEvents = events.filter { event ->
-                when (event) {
-                    is IslandEvent.Notification -> !isMediaNotification(event.sbn)
-                    is IslandEvent.PromotedOngoing -> !isMediaNotification(event.sbn)
-                    else -> true
-                }
-            }
             if (expandedFilter != null) {
-                nonMediaEvents.filter {
+                events.filter {
                     EVENT_TYPE_IDS[it::class.java] == expandedFilter
                 }
             } else {
-                val base = nonMediaEvents.filter { it !is IslandEvent.Notification }
+
+                val base = events.filter { it !is IslandEvent.Notification }
                 val pinned = base.find { it.id == pinnedEventId }
                 if (pinned != null) {
                     listOf(pinned) + base.filter { it.id != pinned.id }
@@ -96,18 +88,20 @@ fun ExpandedIslandContent(
             }
         }
 
-    val notifIds =
-        remember(filteredEvents) {
-            filteredEvents.filterIsInstance<IslandEvent.Notification>().map { it.id }
-        }
-    LaunchedEffect(notifIds) { notifIds.forEach { interactor.onNotificationInteraction(it) } }
-    DisposableEffect(notifIds) {
-        onDispose { notifIds.forEach { interactor.onNotificationInteractionEnd(it) } }
+    val heldIds = remember(filteredEvents) {
+        filteredEvents
+            .filter { it is IslandEvent.Notification || it is IslandEvent.Charging }
+            .map { it.id }
+            .distinct()
+    }
+    DisposableEffect(interactor, heldIds) {
+        heldIds.forEach(interactor::onNotificationInteraction)
+        onDispose { heldIds.forEach(interactor::onNotificationInteractionEnd) }
     }
 
-    LaunchedEffect(filteredEvents) {
-        if (filteredEvents.isEmpty()) {
-            
+    val shouldCollapse = filteredEvents.isEmpty()
+    LaunchedEffect(shouldCollapse) {
+        if (shouldCollapse) {
             delay(200)
             onCollapse()
         }
@@ -124,34 +118,17 @@ fun ExpandedIslandContent(
                 .groupBy { it.sbn.packageName }
                 .values
                 .toList()
-    }
+        }
 
     val expandedGroups = remember(expandedFilter) { mutableStateMapOf<String, Boolean>() }
-    val motionScheme = MaterialTheme.motionScheme
-    val itemFadeInSpec = motionScheme.defaultEffectsSpec<Float>()
-    val itemPlacementSpec = motionScheme.defaultSpatialSpec<IntOffset>()
-    val itemFadeOutSpec = motionScheme.fastEffectsSpec<Float>()
-    val listState = rememberLazyListState()
-    val hasScrollableOverflow =
-        remember { derivedStateOf { listState.canScrollBackward || listState.canScrollForward } }
-
-    LaunchedEffect(hasScrollableOverflow.value) {
-        onScrollableOverflowChanged(hasScrollableOverflow.value)
-    }
 
     LazyColumn(
         modifier =
             Modifier.widthIn(max = ExpandedMaxWidth)
                 .wrapContentHeight(),
-        state = listState,
         verticalArrangement = Arrangement.spacedBy(SpaceMd),
         contentPadding =
-            PaddingValues(
-                start = SpaceLg,
-                end = SpaceLg,
-                top = SpaceXxs,
-                bottom = ExpandedContentBottomScrollPadding,
-            ),
+            PaddingValues(start = SpaceLg, end = SpaceLg, top = SpaceXxs, bottom = EXPANDED_BOTTOM_PAD),
     ) {
         if (isNotificationFilter && notifGroups.isNotEmpty()) {
             notifGroups.forEach { group ->
@@ -160,11 +137,7 @@ fun ExpandedIslandContent(
                     item(key = event.id) {
                         MagneticSwipeToDismiss(
                             onDismiss = { interactor.dismissEvent(event) },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = itemFadeInSpec,
-                                placementSpec = itemPlacementSpec,
-                                fadeOutSpec = itemFadeOutSpec,
-                            ),
+                            modifier = Modifier.animateItem(),
                         ) {
                             PrimaryCard { NotificationExpanded(event, interactor) }
                         }
@@ -175,11 +148,7 @@ fun ExpandedIslandContent(
                     item(key = "group_$pkg") {
                         MagneticSwipeToDismiss(
                             onDismiss = { group.forEach { interactor.dismissEvent(it) } },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = itemFadeInSpec,
-                                placementSpec = itemPlacementSpec,
-                                fadeOutSpec = itemFadeOutSpec,
-                            ),
+                            modifier = Modifier.animateItem(),
                         ) {
                             PrimaryCard {
                                 NotificationGroupCard(
@@ -195,32 +164,35 @@ fun ExpandedIslandContent(
             }
         } else {
             items(filteredEvents, key = { it.id }) { event ->
-                if (event is IslandEvent.Media && axMediaViewModel != null) {
-                    AxMediaPanel(
-                        viewModel = axMediaViewModel,
-                        span = AxQsSpan(columns = 4, rows = 2),
-                        mediaViewModelFactory = mediaViewModelFactory,
-                        surface = AxMediaSurface.DYNAMIC_BAR,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(nonQsGridMediaHeight)
-                            .animateItem(
-                                fadeInSpec = itemFadeInSpec,
-                                placementSpec = itemPlacementSpec,
-                                fadeOutSpec = itemFadeOutSpec,
-                            ),
-                    )
-                } else {
-                    MagneticSwipeToDismiss(
-                        onDismiss = { interactor.dismissEvent(event) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = itemFadeInSpec,
-                            placementSpec = itemPlacementSpec,
-                            fadeOutSpec = itemFadeOutSpec,
-                        ),
-                    ) {
+                MagneticSwipeToDismiss(
+                    onDismiss = { interactor.dismissEvent(event) },
+                    modifier = Modifier.animateItem(),
+                ) {
+                    if (event is IslandEvent.Media) {
+                        MediaCard(event, interactor)
+                    } else {
                         PrimaryCard {
-                            ExpandedEventSceneContent(event, interactor, hapticsViewModelFactory)
+                            // Hoisted: the specs are read inside the non-composable transitionSpec.
+                            val motionScheme = MaterialTheme.motionScheme
+                            AnimatedContent(
+                                targetState = event,
+                                transitionSpec = {
+                                    ((fadeIn(motionScheme.defaultEffectsSpec()) +
+                                        scaleIn(
+                                            initialScale = 0.95f,
+                                            animationSpec = motionScheme.defaultSpatialSpec(),
+                                        )) togetherWith
+                                        (fadeOut(motionScheme.fastEffectsSpec()) +
+                                            scaleOut(
+                                                targetScale = 0.95f,
+                                                animationSpec = motionScheme.fastSpatialSpec(),
+                                            ))).using(sizeTransform = null)
+                                },
+                                contentKey = { it::class.simpleName + it.id },
+                                label = "expanded_card",
+                            ) { animatedEvent ->
+                                ExpandedEventContent(animatedEvent, interactor, hapticsViewModelFactory)
+                            }
                         }
                     }
                 }
@@ -228,175 +200,6 @@ fun ExpandedIslandContent(
         }
     }
 }
-
-private object ExpandedEventScenes {
-    val AudioRecording = SceneKey("ax_dynamic_bar_expanded_audio_recording")
-    val PromotedOngoing = SceneKey("ax_dynamic_bar_expanded_promoted_ongoing")
-    val Sports = SceneKey("ax_dynamic_bar_expanded_sports")
-    val NowPlaying = SceneKey("ax_dynamic_bar_expanded_now_playing")
-    val Media = SceneKey("ax_dynamic_bar_expanded_media")
-    val Bluetooth = SceneKey("ax_dynamic_bar_expanded_bluetooth")
-    val Hotspot = SceneKey("ax_dynamic_bar_expanded_hotspot")
-    val Charging = SceneKey("ax_dynamic_bar_expanded_charging")
-    val Alarm = SceneKey("ax_dynamic_bar_expanded_alarm")
-    val Timer = SceneKey("ax_dynamic_bar_expanded_timer")
-    val Stopwatch = SceneKey("ax_dynamic_bar_expanded_stopwatch")
-    val RingerMode = SceneKey("ax_dynamic_bar_expanded_ringer_mode")
-    val Vpn = SceneKey("ax_dynamic_bar_expanded_vpn")
-    val Clipboard = SceneKey("ax_dynamic_bar_expanded_clipboard")
-    val Notification = SceneKey("ax_dynamic_bar_expanded_notification")
-    val AppSwitch = SceneKey("ax_dynamic_bar_expanded_app_switch")
-    val Torch = SceneKey("ax_dynamic_bar_expanded_torch")
-    val BiometricUnlock = SceneKey("ax_dynamic_bar_expanded_biometric_unlock")
-    val Empty = SceneKey("ax_dynamic_bar_expanded_empty")
-    val All = listOf(
-        AudioRecording,
-        PromotedOngoing,
-        Sports,
-        NowPlaying,
-        Media,
-        Bluetooth,
-        Hotspot,
-        Charging,
-        Alarm,
-        Timer,
-        Stopwatch,
-        RingerMode,
-        Vpn,
-        Clipboard,
-        Notification,
-        AppSwitch,
-        Torch,
-        BiometricUnlock,
-        Empty,
-    )
-}
-
-internal object ExpandedEventElements {
-    val AudioRecordingContent = ElementKey("ax_dynamic_bar_expanded_audio_recording_content")
-    val PromotedOngoingContent = ElementKey("ax_dynamic_bar_expanded_promoted_ongoing_content")
-    val SportsContent = ElementKey("ax_dynamic_bar_expanded_sports_content")
-    val NowPlayingContent = ElementKey("ax_dynamic_bar_expanded_now_playing_content")
-    val MediaContent = ElementKey("ax_dynamic_bar_expanded_media_content")
-    val BluetoothContent = ElementKey("ax_dynamic_bar_expanded_bluetooth_content")
-    val HotspotContent = ElementKey("ax_dynamic_bar_expanded_hotspot_content")
-    val ChargingContent = ElementKey("ax_dynamic_bar_expanded_charging_content")
-    val AlarmContent = ElementKey("ax_dynamic_bar_expanded_alarm_content")
-    val TimerContent = ElementKey("ax_dynamic_bar_expanded_timer_content")
-    val StopwatchContent = ElementKey("ax_dynamic_bar_expanded_stopwatch_content")
-    val RingerModeContent = ElementKey("ax_dynamic_bar_expanded_ringer_mode_content")
-    val VpnContent = ElementKey("ax_dynamic_bar_expanded_vpn_content")
-    val ClipboardContent = ElementKey("ax_dynamic_bar_expanded_clipboard_content")
-    val NotificationContent = ElementKey("ax_dynamic_bar_expanded_notification_content")
-    val AppSwitchContent = ElementKey("ax_dynamic_bar_expanded_app_switch_content")
-    val TorchContent = ElementKey("ax_dynamic_bar_expanded_torch_content")
-    val BiometricUnlockContent = ElementKey("ax_dynamic_bar_expanded_biometric_unlock_content")
-    val EmptyContent = ElementKey("ax_dynamic_bar_expanded_empty_content")
-    val All = listOf(
-        AudioRecordingContent,
-        PromotedOngoingContent,
-        SportsContent,
-        NowPlayingContent,
-        MediaContent,
-        BluetoothContent,
-        HotspotContent,
-        ChargingContent,
-        AlarmContent,
-        TimerContent,
-        StopwatchContent,
-        RingerModeContent,
-        VpnContent,
-        ClipboardContent,
-        NotificationContent,
-        AppSwitchContent,
-        TorchContent,
-        BiometricUnlockContent,
-        EmptyContent,
-    )
-    val Content =
-        object : ElementMatcher {
-            override fun matches(key: ElementKey, content: ContentKey): Boolean = key in All
-        }
-}
-
-private val ExpandedEventSceneElements = listOf(
-    ExpandedEventScenes.AudioRecording to ExpandedEventElements.AudioRecordingContent,
-    ExpandedEventScenes.PromotedOngoing to ExpandedEventElements.PromotedOngoingContent,
-    ExpandedEventScenes.Sports to ExpandedEventElements.SportsContent,
-    ExpandedEventScenes.NowPlaying to ExpandedEventElements.NowPlayingContent,
-    ExpandedEventScenes.Media to ExpandedEventElements.MediaContent,
-    ExpandedEventScenes.Bluetooth to ExpandedEventElements.BluetoothContent,
-    ExpandedEventScenes.Hotspot to ExpandedEventElements.HotspotContent,
-    ExpandedEventScenes.Charging to ExpandedEventElements.ChargingContent,
-    ExpandedEventScenes.Alarm to ExpandedEventElements.AlarmContent,
-    ExpandedEventScenes.Timer to ExpandedEventElements.TimerContent,
-    ExpandedEventScenes.Stopwatch to ExpandedEventElements.StopwatchContent,
-    ExpandedEventScenes.RingerMode to ExpandedEventElements.RingerModeContent,
-    ExpandedEventScenes.Vpn to ExpandedEventElements.VpnContent,
-    ExpandedEventScenes.Clipboard to ExpandedEventElements.ClipboardContent,
-    ExpandedEventScenes.Notification to ExpandedEventElements.NotificationContent,
-    ExpandedEventScenes.AppSwitch to ExpandedEventElements.AppSwitchContent,
-    ExpandedEventScenes.Torch to ExpandedEventElements.TorchContent,
-    ExpandedEventScenes.BiometricUnlock to ExpandedEventElements.BiometricUnlockContent,
-    ExpandedEventScenes.Empty to ExpandedEventElements.EmptyContent,
-)
-
-private val ExpandedEventTransitions = transitions {
-    ExpandedEventScenes.All.forEach { from(it) { expandedEventTransition() } }
-}
-
-private fun TransitionBuilder.expandedEventTransition() {
-    spec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
-    fade(ExpandedEventElements.Content)
-}
-
-@Composable
-private fun ExpandedEventSceneContent(
-    event: IslandEvent,
-    interactor: IslandActions,
-    hapticsViewModelFactory: SliderHapticsViewModel.Factory,
-) {
-    val targetScene = expandedEventSceneFor(event)
-    val sceneState = rememberDynamicBarEventSceneState(targetScene, event, ExpandedEventTransitions)
-
-    NoOpBackDispatcherOwner {
-        SceneTransitionLayout(state = sceneState.layoutState, modifier = Modifier.fillMaxWidth()) {
-            ExpandedEventSceneElements.forEach { (sceneKey, elementKey) ->
-                scene(sceneKey) {
-                    sceneState.eventFor(sceneKey)?.let { sceneEvent ->
-                        Box(Modifier.fillMaxWidth().element(elementKey)) {
-                            ExpandedEventContent(sceneEvent, interactor, hapticsViewModelFactory)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun expandedEventSceneFor(event: IslandEvent): SceneKey =
-    when (event) {
-        is IslandEvent.AudioRecording -> ExpandedEventScenes.AudioRecording
-        is IslandEvent.PromotedOngoing -> ExpandedEventScenes.PromotedOngoing
-        is IslandEvent.Sports -> ExpandedEventScenes.Sports
-        is IslandEvent.NowPlaying -> ExpandedEventScenes.NowPlaying
-        is IslandEvent.Media -> ExpandedEventScenes.Media
-        is IslandEvent.Bluetooth -> ExpandedEventScenes.Bluetooth
-        is IslandEvent.Hotspot -> ExpandedEventScenes.Hotspot
-        is IslandEvent.Charging -> ExpandedEventScenes.Charging
-        is IslandEvent.Alarm -> ExpandedEventScenes.Alarm
-        is IslandEvent.Timer -> ExpandedEventScenes.Timer
-        is IslandEvent.Stopwatch -> ExpandedEventScenes.Stopwatch
-        is IslandEvent.RingerMode -> ExpandedEventScenes.RingerMode
-        is IslandEvent.Vpn -> ExpandedEventScenes.Vpn
-        is IslandEvent.Clipboard -> ExpandedEventScenes.Clipboard
-        is IslandEvent.Notification -> ExpandedEventScenes.Notification
-        is IslandEvent.AppSwitch -> ExpandedEventScenes.AppSwitch
-        is IslandEvent.Torch -> ExpandedEventScenes.Torch
-        is IslandEvent.BiometricUnlock -> ExpandedEventScenes.BiometricUnlock
-        is IslandEvent.KeyguardIndication -> ExpandedEventScenes.Empty
-        is IslandEvent.AospChip -> ExpandedEventScenes.Empty
-    }
 
 @Composable
 internal fun ExpandedEventContent(
@@ -412,13 +215,14 @@ internal fun ExpandedEventContent(
         is IslandEvent.Media -> MediaExpanded(event, interactor)
         is IslandEvent.Bluetooth -> BluetoothExpanded(event, interactor)
         is IslandEvent.Hotspot -> HotspotExpanded(event)
-        is IslandEvent.Charging -> ChargingExpanded(event)
+        is IslandEvent.Charging -> ChargingExpanded(event, interactor)
         is IslandEvent.Alarm -> AlarmExpanded(event, interactor)
         is IslandEvent.Timer -> TimerExpanded(event, interactor)
         is IslandEvent.Stopwatch -> StopwatchExpanded(event, interactor)
         is IslandEvent.RingerMode -> RingerModeExpanded(event, interactor)
         is IslandEvent.Vpn -> VpnExpanded(event)
         is IslandEvent.Clipboard -> ClipboardExpanded(event, interactor)
+        is IslandEvent.Call -> CallExpanded(event, interactor)
         is IslandEvent.Notification -> NotificationExpanded(event, interactor)
         is IslandEvent.AppSwitch -> AppHistoryExpanded(event, interactor)
         is IslandEvent.Torch -> TorchExpanded(event, interactor, hapticsViewModelFactory)
@@ -431,8 +235,8 @@ internal fun ExpandedEventContent(
 @Composable
 internal fun BiometricUnlockExpanded(event: IslandEvent.BiometricUnlock) {
     ExpandedCardLayout(
-        accentColor = GreenAccent,
-        icon = { Icon(Icons.Filled.Check, null, tint = GreenAccent, modifier = Modifier.size(26.dp)) },
+        accentColor = IslandTone.POSITIVE.tint,
+        icon = { Icon(Icons.Filled.Check, null, tint = IslandTone.POSITIVE.tint, modifier = Modifier.size(16.dp)) },
         title = {
             Text(stringResource(R.string.ax_dynamic_bar_device_unlocked), color = OnCardText, style = MaterialTheme.typography.titleMedium)
             Text(event.sourceName, color = SubtleGray, style = MaterialTheme.typography.labelMedium)
@@ -441,22 +245,148 @@ internal fun BiometricUnlockExpanded(event: IslandEvent.BiometricUnlock) {
 }
 
 @Composable
+internal fun CallExpanded(event: IslandEvent.Call, interactor: IslandActions) {
+    val context = LocalContext.current
+    val callInfo = CallNotificationInfo.from(event.sbn)
+    val isIncoming = event.callType.contains("incoming", ignoreCase = true)
+    val tone = if (isIncoming) IslandTone.POSITIVE else IslandTone.ACCENT
+    val accent = tone.tint
+    val declineTint = IslandTone.ALERT.tint
+    val answerTint = IslandTone.POSITIVE.tint
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                try { event.sbn.notification?.contentIntent?.sendWithBal(context) }
+                catch (_: Exception) {}
+                interactor.collapseIsland()
+            },
+        verticalArrangement = Arrangement.spacedBy(SpaceMd),
+    ) {
+        // Plain row: the card behind it is already the surface, a tinted panel inside it was a
+        // second surface stacked on the glass.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SpaceMd),
+        ) {
+            val photo = event.callerPhoto ?: event.appIcon
+            if (photo != null) {
+                Image(
+                    bitmap = photo.toScaledBitmap(SizeCompactIcon),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(SizeCompactIcon)
+                        .clip(CircleShape),
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(SpaceXxs),
+            ) {
+                Text(
+                    if (isIncoming) stringResource(R.string.ax_dynamic_bar_incoming_call)
+                    else stringResource(R.string.ax_dynamic_bar_call),
+                    color = SubtleGray,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Text(
+                    event.callerName ?: event.number ?: "",
+                    color = OnCardText,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (!isIncoming && event.callStartTimeMs > 0L) {
+                CallElapsedTimer(event.callStartTimeMs, accent)
+            }
+        }
+
+        if (event.callerName != null && event.number != null) {
+            Text(
+                event.number,
+                color = SubtleGray,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        if (event.actions.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpaceLg),
+            ) {
+                event.actions.forEach { action ->
+                    val intent = action.action.actionIntent
+                    val isDestructive =
+                        (intent != null &&
+                            (intent == callInfo?.declineIntent || intent == callInfo?.hangUpIntent)) ||
+                            action.label.toString().lowercase().let {
+                                it.contains("decline") || it.contains("reject") || it.contains("hang up")
+                            }
+                    val isAnswer =
+                        (intent != null && intent == callInfo?.answerIntent) ||
+                            action.label.toString().lowercase().let {
+                                it.contains("answer") || it.contains("accept")
+                            }
+                    val tint = when {
+                        isDestructive -> declineTint
+                        isAnswer -> answerTint
+                        else -> accent
+                    }
+                    ExpressivePillButton(
+                        label = action.label.toString(),
+                        contentColor = tint,
+                        backgroundColor = tint.copy(alpha = AlphaIconBg),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            try { action.action.actionIntent?.sendWithBal(context) }
+                            catch (_: Exception) {}
+                            interactor.collapseIsland()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallElapsedTimer(startTimeMs: Long, color: Color) {
+    var elapsedMs by remember(startTimeMs) {
+        mutableLongStateOf((System.currentTimeMillis() - startTimeMs).coerceAtLeast(0L))
+    }
+    LaunchedEffect(startTimeMs) {
+        while (true) {
+            delay(1000)
+            elapsedMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(0L)
+        }
+    }
+    Text(
+        formatElapsedTime(elapsedMs),
+        color = color,
+        style = TsCounter,
+    )
+}
+
+/**
+ * The frosted card every expanded tile sits on. The blur backdrop is the surface itself: it falls
+ * back to the opaque [CardBg] wherever the platform will not blur, so no separate background is
+ * painted here.
+ */
+@Composable
 internal fun PrimaryCard(content: @Composable () -> Unit) {
     Box(
         modifier =
             Modifier.fillMaxWidth()
                 .clip(ShapeCard)
-                .background(CardBg)
                 .border(1.dp, CardBorderBrush, ShapeCard)
-                .padding(SpaceXxl)
+                .islandBlur(RadiusCard, CardBg)
     ) {
-        content()
+        Box(modifier = Modifier.padding(SpaceXxl)) { content() }
     }
 }
 
-private fun isMediaNotification(sbn: StatusBarNotification): Boolean {
-    val notification = sbn.notification ?: return false
-    return notification.isMediaNotification() ||
-        notification.category == Notification.CATEGORY_TRANSPORT ||
-        notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
-}

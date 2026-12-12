@@ -11,7 +11,7 @@ import com.android.systemui.axdynamicbar.data.source.SmartspaceIslandManager
 import com.android.systemui.axdynamicbar.data.source.SystemIslandManager
 import com.android.systemui.axdynamicbar.data.source.TorchIslandManager
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
-import com.android.systemui.axdynamicbar.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.dagger.SysUISingleton
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
@@ -59,27 +59,26 @@ constructor(
 
     val events: Flow<List<IslandEvent>> = buildEventsFlow()
 
-    private val disabled get() = settings.disabledEventTypes.value
+    private val disabled: Set<String>
+        get() = when {
+            settings.isEnabled.value && settings.isKeyguardEnabled.value ->
+                settings.disabledEventTypes.value intersect settings.keyguardDisabledEventTypes.value
+            settings.isKeyguardEnabled.value -> settings.keyguardDisabledEventTypes.value
+            else -> settings.disabledEventTypes.value
+        }
 
-    private fun isTypeEnabled(typeId: String): Boolean = typeId !in disabled
+    private fun isTypeEnabled(typeId: String): Boolean =
+        settings.isEventSourceNeeded(typeId)
+
+    private fun isMediaSourceNeeded(): Boolean =
+        isTypeEnabled("media") || settings.isKeyguardMusicPillEnabled.value
 
     fun startListening() {
-        if (listenersStarted) return
-        listenersStarted = true
-        Log.d(TAG, "Starting event listeners")
-        syncDisabledTypes()
-        if (isTypeEnabled("media")) media.startListening()
-        if (isTypeEnabled("bluetooth")) connectivity.startBluetooth()
-        if (isTypeEnabled("hotspot")) connectivity.startHotspot()
-        if (isTypeEnabled("vpn")) connectivity.startVpn()
-        if (isTypeEnabled("charging")) system.startCharging()
-        if (isTypeEnabled("ringer")) system.startRinger()
-        if (isTypeEnabled("clipboard")) system.startClipboard()
-        notification.startListening()
-        if (isTypeEnabled("app_switch")) appTracking.startListening()
-        if (isTypeEnabled("torch")) torch.startListening()
-        if (isTypeEnabled("biometric_unlock")) biometric.startListening()
-        if (isTypeEnabled("media") || isTypeEnabled("sports")) smartspace.startListening()
+        if (!listenersStarted) {
+            listenersStarted = true
+            Log.d(TAG, "Starting event listeners")
+        }
+        refreshListeners()
     }
 
     fun stopListening() {
@@ -100,8 +99,11 @@ constructor(
         if (!listenersStarted) return
         syncDisabledTypes()
 
-        if (isTypeEnabled("media")) media.startListening()
+        if (isMediaSourceNeeded()) media.startListening()
         else media.stopListening()
+
+        if (settings.isAnyBarEnabled()) notification.startListening()
+        else notification.stopListening()
 
         if (isTypeEnabled("bluetooth")) connectivity.startBluetooth()
         else connectivity.stopBluetooth()
@@ -138,8 +140,7 @@ constructor(
             smartspace.sportsEvents,
             notification.sportsEvents,
         ) { qlSports, notifSports ->
-            if (!isTypeEnabled("sports")) emptyList()
-            else qlSports + notifSports.filter { ns ->
+            qlSports + notifSports.filter { ns ->
                 qlSports.none { qs ->
                     qs.team1Name.equals(ns.team1Name, ignoreCase = true) &&
                         qs.team2Name.equals(ns.team2Name, ignoreCase = true)
@@ -150,15 +151,15 @@ constructor(
             notification.promotedOngoingEvents,
             sportsGroup,
         ) { promoted, sports ->
-            (if (isTypeEnabled("promoted_ongoing")) promoted else emptyList()) + sports
+            promoted + sports
         }
-        val highGroup =
-            combine(torch.torchEvent, biometric.biometricEvent) { t, bio ->
-                listOfNotNull(
-                    t?.takeIf { isTypeEnabled("torch") },
-                    bio?.takeIf { isTypeEnabled("biometric_unlock") },
-                )
-            }
+        val highGroup = combine(
+            notification.callEvents,
+            torch.torchEvent,
+            biometric.biometricEvent
+        ) { call, t, bio ->
+            call + listOfNotNull(t, bio)
+        }
         val midGroup =
             combine(
                 media.mediaEvent,
@@ -167,13 +168,7 @@ constructor(
                 system.chargingEvent,
                 notification.alarmEvent,
             ) { m, bt, hotspot, charging, alarm ->
-                listOfNotNull(
-                    m?.takeIf { isTypeEnabled("media") },
-                    bt?.takeIf { isTypeEnabled("bluetooth") },
-                    hotspot?.takeIf { isTypeEnabled("hotspot") },
-                    charging?.takeIf { isTypeEnabled("charging") },
-                    alarm?.takeIf { isTypeEnabled("alarm") },
-                )
+                listOfNotNull(m, bt, hotspot, charging, alarm)
             }
         val lowGroupA =
             combine(
@@ -183,13 +178,7 @@ constructor(
                 connectivity.vpnEvent,
                 system.clipboardEvent,
             ) { timer, stopwatch, ringer, vpn, clipboard ->
-                listOfNotNull(
-                    timer?.takeIf { isTypeEnabled("timer") },
-                    stopwatch?.takeIf { isTypeEnabled("stopwatch") },
-                    ringer?.takeIf { isTypeEnabled("ringer") },
-                    vpn?.takeIf { isTypeEnabled("vpn") },
-                    clipboard?.takeIf { isTypeEnabled("clipboard") },
-                )
+                listOfNotNull(timer, stopwatch, ringer, vpn, clipboard)
             }
         val lowGroup =
             combine(
@@ -198,15 +187,16 @@ constructor(
                 notification.audioRecordingEvent,
                 smartspace.nowPlayingEvent,
             ) { a, appSwitch, audioRec, nowPlaying ->
-                a + listOfNotNull(
-                    appSwitch?.takeIf { isTypeEnabled("app_switch") },
-                    audioRec?.takeIf { isTypeEnabled("audio_recording") },
-                    nowPlaying?.takeIf { isTypeEnabled("media") },
-                )
+                a + listOfNotNull(appSwitch, audioRec, nowPlaying)
             }
         val transientGroup = combine(midGroup, lowGroup) { mid, low -> mid + low }
 
-        val indicationGroup = _indicationEvents.map { it.values.toList() }
+        val indicationGroup = combine(
+            _indicationEvents.map { it.values.toList() },
+            notification.notificationEvents,
+        ) { indications, notifications ->
+            indications + notifications
+        }
 
         val allEvents = combine(
             highGroup,

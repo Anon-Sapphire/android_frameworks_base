@@ -16,9 +16,8 @@
 
 package com.android.systemui.axdynamicbar.ui
 
-import com.android.systemui.animation.Expandable
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
-import com.android.systemui.axdynamicbar.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import javax.inject.Inject
@@ -26,7 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -42,16 +40,21 @@ constructor(
     private val interactor: AxDynamicBarInteractor,
 ) {
     private val _intent = MutableStateFlow(false)
-    private val _expandable = MutableStateFlow<Expandable?>(null)
-
-    val expandable: StateFlow<Expandable?> = _expandable.asStateFlow()
 
     val isExpanded: StateFlow<Boolean> =
-        combine(_intent, interactor.isOnKeyguard) { intent, onKg -> intent && !onKg }
+        combine(
+            _intent,
+            interactor.isOnKeyguard,
+            interactor.settings.isEnabled,
+        ) { intent, onKg, enabled -> intent && !onKg && enabled }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Lazily, false)
 
     init {
+        interactor.settings.isEnabled
+            .onEach { if (!it) collapse() }
+            .launchIn(applicationScope)
+
         interactor.isOnKeyguard
             .onEach { if (it) collapse() }
             .launchIn(applicationScope)
@@ -76,19 +79,21 @@ constructor(
             .launchIn(applicationScope)
     }
 
-    fun expand(source: Expandable? = null) {
+    fun expand() {
+        if (!interactor.settings.isEnabled.value || interactor.isOnKeyguard.value ||
+            interactor.isPanelExpanded.value || interactor.qsExpansion.value > 0f ||
+            interactor.legacyShadeExpansion.value > 0f
+        ) return
         val state = interactor.uiState.value
-        if (state.events.isEmpty() || state.events.all { it is IslandEvent.AospChip }) return
-        _expandable.value = source
+        if (!state.shouldShow || state.events.none { it !is IslandEvent.AospChip }) return
         _intent.value = true
     }
 
     fun collapse() {
         _intent.value = false
-        _expandable.value = null
     }
 
-    fun toggle(source: Expandable? = null) {
-        if (_intent.value) collapse() else expand(source)
+    fun toggle() {
+        if (_intent.value) collapse() else expand()
     }
 }

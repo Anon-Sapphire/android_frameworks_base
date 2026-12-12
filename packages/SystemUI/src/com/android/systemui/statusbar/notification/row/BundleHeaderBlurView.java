@@ -36,6 +36,7 @@ public class BundleHeaderBlurView extends View {
     private boolean mLastBlurActive;
     private boolean mHasCornerRadii;
     private Runnable mOnBlurStateChanged;
+    private float mTransientBlurFraction = 1f;
 
     public BundleHeaderBlurView(Context context) {
         super(context);
@@ -104,7 +105,31 @@ public class BundleHeaderBlurView extends View {
         }
         mBlurEnabled = enabled;
         mBlur.setEnabled(enabled);
+        if (enabled) {
+            final int effectiveAlpha = mTransientBlurFraction < 1f
+                    ? Math.round(255f * mTransientBlurFraction)
+                    : 255;
+            if (mTransientBlurFraction < 1f && effectiveAlpha <= 1) {
+                mBlur.clear();
+            }
+        }
         invalidate();
+    }
+
+    public void setTransientBlurFraction(float fraction) {
+        final float clamped = Math.max(0f, Math.min(1f, fraction));
+        if (Math.abs(mTransientBlurFraction - clamped) < 0.005f
+                && !((clamped == 0f || clamped == 1f) && mTransientBlurFraction != clamped)) {
+            return;
+        }
+        mTransientBlurFraction = clamped;
+        final int effectiveAlpha = clamped < 1f ? Math.round(255f * clamped) : 255;
+        if (clamped < 1f && effectiveAlpha <= 1) {
+            mBlur.clear();
+        }
+        if (mBlurEnabled) {
+            invalidate();
+        }
     }
 
     public void setAxBlurAlphaSource(View source) {
@@ -154,6 +179,13 @@ public class BundleHeaderBlurView extends View {
         if (!mBlurEnabled || getWidth() <= 0 || getHeight() <= 0) {
             return false;
         }
+        final int effectiveAlpha = mTransientBlurFraction < 1f
+                ? Math.round(255f * mTransientBlurFraction)
+                : 255;
+        if (mTransientBlurFraction < 1f && effectiveAlpha <= 1) {
+            mBlur.clear();
+            return false;
+        }
         if (mHasCornerRadii) {
             return mBlur.draw(
                     canvas,
@@ -162,9 +194,9 @@ public class BundleHeaderBlurView extends View {
                     getWidth(),
                     getHeight(),
                     mCornerRadii,
-                    255);
+                    effectiveAlpha);
         }
         float cornerRadius = Math.min(getWidth(), getHeight()) * 0.5f;
-        return mBlur.draw(canvas, 0, 0, getWidth(), getHeight(), cornerRadius, 255);
+        return mBlur.draw(canvas, 0, 0, getWidth(), getHeight(), cornerRadius, effectiveAlpha);
     }
 }

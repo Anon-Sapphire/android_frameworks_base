@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Resources used by the Lunaris AxDynamicBar port (copied 1:1 from
+     Lunaris-AOSP frameworks_base lunaris_strings.xml / lunaris_dimens.xml / ids.xml).
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <item type="id" name="ax_dynamic_bar_keyguard_dismiss_area" />
+
+    <dimen name="ax_dynamic_bar_keyguard_chip_extra_bottom_margin">0dp</dimen>
+
+    <string name="ax_dynamic_bar_call">Call</string>
+    <string name="ax_dynamic_bar_earbuds_case">Case</string>
+    <string name="ax_dynamic_bar_kill_app">Kill app</string>
+    <string name="ax_dynamic_bar_left_earbud">Left earbud</string>
+    <string name="ax_dynamic_bar_right_earbud">Right earbud</string>
+    <string name="ax_dynamic_bar_notification">Notification</string>
+    <string name="ax_dynamic_bar_sensitive_content">Sensitive content</string>
+</resources>

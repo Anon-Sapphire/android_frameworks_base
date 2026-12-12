@@ -1,6 +1,6 @@
 package com.android.systemui.axdynamicbar.data.source
 
-import com.android.systemui.axdynamicbar.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.flashlight.domain.interactor.FlashlightInteractor
@@ -26,7 +26,7 @@ constructor(
     private val _torchEvent = MutableStateFlow<IslandEvent.Torch?>(null)
     val torchEvent: StateFlow<IslandEvent.Torch?> = _torchEvent.asStateFlow()
 
-    private var listening = false
+    @Volatile private var listening = false
     private var levelJob: Job? = null
     private var isRetainingOffFromSlider = false
 
@@ -36,13 +36,13 @@ constructor(
     private val listener =
         object : FlashlightController.FlashlightListener {
             override fun onFlashlightChanged(enabled: Boolean) {
+                if (!listening) return
                 if (enabled) {
                     isRetainingOffFromSlider = false
                     _torchEvent.value = IslandEvent.Torch()
                     startLevelObserver()
                 } else {
                     if (isRetainingOffFromSlider) {
-                        // Keep the event so the user can slide it back up
                     } else {
                         clear()
                     }
@@ -50,22 +50,27 @@ constructor(
             }
 
             override fun onFlashlightError() {
+                if (!listening) return
                 clear()
             }
 
             override fun onFlashlightAvailabilityChanged(available: Boolean) {
+                if (!listening) return
                 if (!available) {
                     clear()
                 }
             }
+
+            override fun onFlashlightStrengthChanged(level: Int) {}
         }
 
     private fun startLevelObserver() {
-        if (!FlashlightStrength.isEnabled) return
+        if (!listening || !FlashlightStrength.isEnabled || levelJob?.isActive == true) return
         levelJob?.cancel()
         levelJob =
             scope.launch {
                 flashlightInteractor.state.collect { model ->
+                    if (!listening) return@collect
                     when (model) {
                         is FlashlightModel.Available.Level -> {
                             if (model.enabled) {
@@ -113,6 +118,7 @@ constructor(
         listening = false
         flashlightController.removeCallback(listener)
         stopLevelObserver()
+        isRetainingOffFromSlider = false
         _torchEvent.value = null
     }
 
@@ -163,7 +169,6 @@ constructor(
 
     private fun shouldEnableTorchForCurrentLevel(level: Int): Boolean {
         if (flashlightController.isEnabled) return false
-        // setLevel() enables the torch unless this matches the disabled state's remembered level.
         val currentLevel =
             (flashlightInteractor.state.value as? FlashlightModel.Available.Level)?.level
                 ?: return false

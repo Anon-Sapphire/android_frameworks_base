@@ -1,8 +1,9 @@
 package com.android.systemui.axdynamicbar.shared
 
 import android.net.Uri
-import com.android.systemui.axdynamicbar.model.IslandEvent
-import com.android.systemui.animation.Expandable
+import com.android.systemui.axdynamicbar.model.ChargerReadings
+import com.android.systemui.islandevents.model.IslandEvent
+import kotlinx.coroutines.flow.StateFlow
 
 val EVENT_TYPE_IDS: Map<Class<out IslandEvent>, String> =
     mapOf(
@@ -10,6 +11,7 @@ val EVENT_TYPE_IDS: Map<Class<out IslandEvent>, String> =
         IslandEvent.PromotedOngoing::class.java to "promoted_ongoing",
         IslandEvent.Sports::class.java to "sports",
         IslandEvent.Media::class.java to "media",
+        IslandEvent.Call::class.java to "call",
         IslandEvent.Bluetooth::class.java to "bluetooth",
         IslandEvent.Hotspot::class.java to "hotspot",
         IslandEvent.Charging::class.java to "charging",
@@ -27,6 +29,7 @@ val EVENT_TYPE_IDS: Map<Class<out IslandEvent>, String> =
     )
 
 interface IslandActions {
+    val chargerReadings: StateFlow<ChargerReadings?>
     val onFocusableRequested: ((Boolean) -> Unit)?
         get() = null
     fun collapseIsland()
@@ -34,9 +37,10 @@ interface IslandActions {
     fun togglePlayPause()
     fun skipNext()
     fun skipPrev()
+    fun seekTo(position: Long)
     fun sendCustomAction(action: String)
     fun openMediaOutputSwitcher()
-    fun openMediaApp(expandable: Expandable? = null)
+    fun openMediaApp()
     fun disconnectBluetooth(address: String)
     fun setRingerMode(mode: Int)
     fun toggleTorch()
@@ -47,7 +51,10 @@ interface IslandActions {
     fun openUrl(url: String)
     fun removeClipboardItem(id: Long)
     fun switchToApp(taskId: Int)
+    fun killApp(taskId: Int)
     fun onNotificationInteraction(eventId: String)
     fun onNotificationInteractionEnd(eventId: String)
+    fun onNotificationAlertInteractionStart(eventId: String)
+    fun onNotificationAlertInteractionEnd(eventId: String)
     fun launchNotificationDismissingKeyguard(event: IslandEvent.Notification)
 }

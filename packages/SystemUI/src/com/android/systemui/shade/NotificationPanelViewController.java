@@ -1256,7 +1256,9 @@ public final class NotificationPanelViewController implements
         }
         // Media is not visible to the user on AOD.
         boolean isMediaVisibleToUser =
-                mMediaDataManager.hasActiveMedia() && !isOnAod();
+                mMediaDataManager.hasActiveMedia() && !isOnAod()
+                        && !com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                                .isHidingClockMediaStatic();
         if (isMediaVisibleToUser) {
             // When media is visible, it overlaps with the large clock. Use small clock instead.
             return ClockSize.SMALL;
@@ -1296,8 +1298,15 @@ public final class NotificationPanelViewController implements
     }
 
     private boolean hasVisibleNotifications() {
-        return mActiveNotificationsInteractor.getAreAnyNotificationsPresentValue()
-                || mMediaDataManager.hasActiveMedia();
+        final boolean hasNotifs =
+                mActiveNotificationsInteractor.getAreAnyNotificationsPresentValue()
+                        && !com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                                .isHidingClockNotificationsStatic();
+        final boolean hasMedia =
+                mMediaDataManager.hasActiveMedia()
+                        && !com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                                .isHidingClockMediaStatic();
+        return hasNotifs || hasMedia;
     }
 
     @Override
@@ -3815,9 +3824,18 @@ public final class NotificationPanelViewController implements
         positionClockAndNotifications(true /* forceUpdate */);
     }
 
+    private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.ClockListener
+            mColorOsClockListener = hiding -> {
+                if (isKeyguardShowing()) {
+                    positionClockAndNotifications(true);
+                }
+            };
+
     private final class ShadeAttachStateChangeListener implements View.OnAttachStateChangeListener {
         @Override
         public void onViewAttachedToWindow(View v) {
+            com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                    .registerClockListener(mColorOsClockListener);
             mFragmentService.getFragmentHostManager(mView)
                     .addTagListener(QS.TAG, mQsController.getQsFragmentListener());
             if (!SceneContainerFlag.isEnabled()) {
@@ -3836,6 +3854,8 @@ public final class NotificationPanelViewController implements
 
         @Override
         public void onViewDetachedFromWindow(View v) {
+            com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                    .unregisterClockListener(mColorOsClockListener);
             mFragmentService.getFragmentHostManager(mView)
                     .removeTagListener(QS.TAG, mQsController.getQsFragmentListener());
             mStatusBarStateController.removeCallback(mStatusBarStateListener);

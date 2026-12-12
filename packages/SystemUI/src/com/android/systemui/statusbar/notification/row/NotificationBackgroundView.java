@@ -55,6 +55,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         ExpandableNotificationRow.DismissButtonTargetVisibilityListener {
 
     private final BlurEngine mAxBlur;
+    private float mTransientBlurFraction = 1f;
     private final Rect mBackgroundBounds = new Rect();
     private final boolean mDontModifyCorners;
     private Drawable mBackground;
@@ -264,6 +265,15 @@ public class NotificationBackgroundView extends View implements Dumpable,
             if (shouldDrawFallbackBackground(drewAxBlur)) {
                 drawable.setBounds(left, top, right, bottom);
                 drawable.draw(canvas);
+            } else if (mTransientBlurFraction < 1f && mAxBlurEnabled) {
+                int savedAlpha = drawable.getAlpha();
+                int fallbackAlpha = Math.round(savedAlpha * (1f - mTransientBlurFraction) * 0.72f);
+                if (fallbackAlpha > 0) {
+                    drawable.setBounds(left, top, right, bottom);
+                    drawable.setAlpha(fallbackAlpha);
+                    drawable.draw(canvas);
+                    drawable.setAlpha(savedAlpha);
+                }
             }
         }
     }
@@ -276,6 +286,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
             return false;
         }
 
+        final int baseAlpha = mBackground.getAlpha();
+        final int effectiveAlpha = mTransientBlurFraction < 1f
+                ? Math.round(baseAlpha * mTransientBlurFraction)
+                : baseAlpha;
+        if (mTransientBlurFraction < 1f && effectiveAlpha <= 1) {
+            mAxBlur.clear();
+            return false;
+        }
         mBackground.setBounds(bounds);
         mAxBlur.setOverlayColor(overlayColorForCurrentState());
         return mAxBlur.draw(
@@ -285,7 +303,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 bounds.right,
                 bounds.bottom,
                 mCornerRadii,
-                mBackground.getAlpha());
+                effectiveAlpha);
     }
 
     private boolean shouldDrawFallbackBackground(boolean drewAxBlur) {
@@ -361,7 +379,33 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mAxBlurEnabled = enabled;
         mAxBlur.setEnabled(enabled);
+        if (enabled) {
+            final int baseAlpha = mBackground != null ? mBackground.getAlpha() : 255;
+            final int effectiveAlpha = mTransientBlurFraction < 1f
+                    ? Math.round(baseAlpha * mTransientBlurFraction)
+                    : 255;
+            if (mTransientBlurFraction < 1f && effectiveAlpha <= 1) {
+                mAxBlur.clear();
+            }
+        }
         invalidate();
+    }
+
+    public void setTransientBlurFraction(float fraction) {
+        final float clamped = Math.max(0f, Math.min(1f, fraction));
+        if (Math.abs(mTransientBlurFraction - clamped) < 0.005f
+                && !((clamped == 0f || clamped == 1f) && mTransientBlurFraction != clamped)) {
+            return;
+        }
+        mTransientBlurFraction = clamped;
+        final int baseAlpha = mBackground != null ? mBackground.getAlpha() : 255;
+        final int effectiveAlpha = clamped < 1f ? Math.round(baseAlpha * clamped) : 255;
+        if (clamped < 1f && effectiveAlpha <= 1) {
+            mAxBlur.clear();
+        }
+        if (mAxBlurEnabled) {
+            invalidate();
+        }
     }
 
     public void setAxBlurAlphaSource(@Nullable View source) {

@@ -1,36 +1,54 @@
 package com.android.systemui.axdynamicbar.domain
 
+import android.app.Notification
+import android.media.AudioManager
 import android.net.Uri
-import com.android.internal.jank.Cuj
-import com.android.systemui.animation.Expandable
+import android.os.UserHandle
 import com.android.systemui.axdynamicbar.data.IslandEventRepository
-import com.android.systemui.axdynamicbar.model.IslandEvent
+import com.android.systemui.islandevents.data.ForegroundApp
+import com.android.systemui.islandevents.data.observeForegroundApp
+import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.axdynamicbar.model.IslandState
 import com.android.systemui.axdynamicbar.model.IslandUiState
-import com.android.systemui.axdynamicbar.model.RecordingState
+import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.IslandActions
-import com.android.systemui.axdynamicbar.shared.isVisibleOnDynamicBarSurface
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.shade.data.repository.ShadeRepository
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.KeyguardIndicationController
+import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
+import com.android.systemui.statusbar.notification.interruption.KeyguardNotificationVisibilityProvider
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import com.android.systemui.statusbar.policy.ZenModeController
+import com.android.systemui.util.settings.GlobalSettings
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @SysUISingleton
@@ -47,13 +65,40 @@ constructor(
     private val indicationController: KeyguardIndicationController,
     private val shadeInteractor: ShadeInteractor,
     private val shadeRepository: ShadeRepository,
+    private val zenModeController: ZenModeController,
+    private val globalSettings: GlobalSettings,
+    private val audioManager: AudioManager,
+    private val lockscreenUserManager: NotificationLockscreenUserManager,
+    private val notifCollection: CommonNotifCollection,
+    private val keyguardNotificationVisibilityProvider: KeyguardNotificationVisibilityProvider,
 ) : IslandActions {
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
+    private val _keyguardArrivals = MutableSharedFlow<Set<String>>(extraBufferCapacity = 8)
+    val keyguardArrivals: SharedFlow<Set<String>> = _keyguardArrivals.asSharedFlow()
+    private var eventsBuiltForKeyguard = false
+    override val chargerReadings = repository.system.chargerReadings
+
+    private val _lockscreenPrivacyTick = MutableStateFlow(0)
+    private val foregroundApp = MutableStateFlow<ForegroundApp?>(null)
+
+    private fun IslandEvent.isOwnedBy(app: ForegroundApp?): Boolean =
+        app != null && owner?.matches(app.packageName, app.userId) == true
+
+    private fun IslandEvent.staysVisibleInOwnerApp(): Boolean =
+        when (this) {
+            is IslandEvent.Call -> callType == "Phone:incoming"
+            is IslandEvent.Alarm -> isRinging
+            is IslandEvent.Notification -> isActiveCall()
+            else -> false
+        }
 
     private val autoDismissJobs = ConcurrentHashMap<String, Job>()
+    @Volatile private var notifAlertJob: Job? = null
 
-    private val dismissedEventIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val dismissedEventIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _closeTargetOwners = MutableStateFlow<Map<IslandEventOwner, Boolean>>(emptyMap())
+    internal val closeTargetOwners = _closeTargetOwners.asStateFlow()
 
     override var onFocusableRequested: ((Boolean) -> Unit)? = null
 
@@ -69,6 +114,7 @@ constructor(
     val qsExpansion: StateFlow<Float> = shadeInteractor.qsExpansion
     
     val legacyShadeExpansion: StateFlow<Float> = shadeRepository.legacyShadeExpansion
+    val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> = settings.seekBarStyle
     private val _isOnKeyguard = MutableStateFlow(false)
     val isOnKeyguard: StateFlow<Boolean> = _isOnKeyguard.asStateFlow()
     private val _isKeyguardFadingAway = MutableStateFlow(false)
@@ -80,31 +126,57 @@ constructor(
     private val _dozeAmount = MutableStateFlow(0f)
     
     val dozeAmount: StateFlow<Float> = _dozeAmount.asStateFlow()
-    @Volatile private var isDreaming = false
+    private val _isDreaming = MutableStateFlow(statusBarStateController.isDreaming)
+    val isDreaming: StateFlow<Boolean> = _isDreaming.asStateFlow()
 
     private val statusBlocking: Boolean
-        get() = _isDozing.value || isDreaming
+        get() = _isDozing.value || _isDreaming.value
 
     companion object {
         private const val TAG = "AxDynamicBarInteractor"
+        private const val NOTIF_ALERT_DURATION_MS = 4500L
+
+        private fun IslandEvent.Notification.isActiveCall(): Boolean {
+            val extras = sbn.notification?.extras ?: return false
+            return extras.containsKey(Notification.EXTRA_ANSWER_INTENT) ||
+                extras.containsKey(Notification.EXTRA_DECLINE_INTENT) ||
+                extras.containsKey(Notification.EXTRA_HANG_UP_INTENT)
+        }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun init() {
         if (isInitialized) return
         isInitialized = true
 
         settings.init()
 
+        applicationScope.launch {
+            settings.isEnabled.flatMapLatest { enabled ->
+                if (enabled) observeForegroundApp().onStart { emit(null) } else flowOf(null)
+            }.collect { app ->
+                foregroundApp.value = app
+                val alert = _uiState.value.notificationAlert
+                if (alert != null && !alert.staysVisibleInOwnerApp() && alert.isOwnedBy(app)) {
+                    dismissNotificationAlert()
+                }
+            }
+        }
+
         repository.system.onChargingStarted = { scheduleAutoDismiss(it) }
         repository.system.onRingerChanged = { scheduleAutoDismiss(it) }
         repository.system.onClipboardCopied = { scheduleAutoDismiss(it) }
 
         repository.notification.activeMediaPackageProvider = { repository.media.activeMediaPackage }
+        repository.notification.onNotificationPosted = repository.notification::coalesceNotification
+        repository.notification.onNotificationRemoved = { key ->
+            if (_uiState.value.notificationAlert?.sbn?.key == key) dismissNotificationAlert()
+        }
         repository.notification.onAlarmEvent = {
             scheduleAutoDismiss(it, if (it.isRinging) 30_000L else 5_000L)
         }
 
-        repository.media.setOnMediaSessionLost { repository.media.clear() }
+        repository.media.onMediaSessionLost = { repository.media.clear() }
 
         repository.biometric.onBiometricUnlock = { scheduleAutoDismiss(it) }
 
@@ -118,7 +190,24 @@ constructor(
 
         applicationScope.launch {
             repository.notification.notificationFlow.collect { notification ->
-                repository.notification.coalesceNotification(notification)
+                if (!repository.notification.isActiveNotification(notification)) return@collect
+                showNotificationAlert(notification)
+            }
+        }
+
+        applicationScope.launch {
+            combine(
+                _uiState.map { state ->
+                    state.shouldShow &&
+                        state.events.any { it is IslandEvent.Media && it.isPlaying && it.duration > 0L }
+                },
+                _isPanelExpanded,
+                qsExpansion.map { it > 0f },
+            ) { mediaActive, panelExpanded, qsOpen ->
+                mediaActive && !panelExpanded && !qsOpen
+            }.distinctUntilChanged().collect { needsPolling ->
+                if (needsPolling) repository.media.startProgressPolling()
+                else repository.media.stopProgressPolling()
             }
         }
 
@@ -135,6 +224,28 @@ constructor(
                 override fun onPrimaryBouncerShowingChanged() {
                     _isBouncerShowing.value = keyguardStateController.isPrimaryBouncerShowing
                 }
+
+                override fun onUnlockedChanged() {
+                    _lockscreenPrivacyTick.update { it + 1 }
+                }
+            }
+        )
+
+        lockscreenUserManager.addNotificationStateChangedListener {
+            _lockscreenPrivacyTick.update { it + 1 }
+        }
+
+        keyguardNotificationVisibilityProvider.addOnStateChangedListener {
+            _lockscreenPrivacyTick.update { it + 1 }
+        }
+
+        notifCollection.addCollectionListener(
+            object : NotifCollectionListener {
+                override fun onRankingApplied() {
+                    if (_isOnKeyguard.value) {
+                        _lockscreenPrivacyTick.update { it + 1 }
+                    }
+                }
             }
         )
 
@@ -146,6 +257,7 @@ constructor(
 
                 override fun onStateChanged(newState: Int) {
                     _isOnKeyguard.value = newState == StatusBarState.KEYGUARD
+                    if (newState != StatusBarState.SHADE) dismissNotificationAlert()
                     updateChipVisibility()
                 }
 
@@ -159,7 +271,7 @@ constructor(
                 }
 
                 override fun onDreamingChanged(dreaming: Boolean) {
-                    isDreaming = dreaming
+                    _isDreaming.value = dreaming
                     updateChipVisibility()
                 }
             }
@@ -167,6 +279,10 @@ constructor(
 
         indicationController.addIndicationListener { type, text ->
             val indicationType = mapIndicationType(type) ?: return@addIndicationListener
+            if (indicationType == IslandEvent.KeyguardIndication.IndicationType.BIOMETRIC &&
+                !settings.isKeyguardBiometricUnlockEventsActive()) {
+                return@addIndicationListener
+            }
             if (text != null && text.isNotEmpty()) {
                 val event = IslandEvent.KeyguardIndication(
                     text = text.toString(),
@@ -180,43 +296,102 @@ constructor(
         }
 
         applicationScope.launch {
-            settings.isEnabled.collect { enabled ->
-                if (enabled) repository.startListening()
+            combine(
+                settings.isEnabled,
+                settings.isKeyguardEnabled,
+                settings.isKeyguardMusicPillEnabled,
+                settings.disabledEventTypes,
+                settings.keyguardDisabledEventTypes,
+            ) { enabled, keyguardEnabled, pillEnabled, _, _ ->
+                Triple(enabled, keyguardEnabled, pillEnabled)
+            }.collect { (enabled, keyguardEnabled, pillEnabled) ->
+                if (!settings.isNotificationEventsActive()) dismissNotificationAlert()
+                if (enabled || keyguardEnabled || pillEnabled) repository.startListening()
                 else {
                     repository.stopListening()
                     autoDismissJobs.values.forEach { it.cancel() }
                     autoDismissJobs.clear()
-                    dismissedEventIds.clear()
+                    dismissedEventIds.value = emptySet()
                     repository.clearAllIndicationEvents()
+                    eventsBuiltForKeyguard = false
                     _uiState.value = IslandUiState()
                 }
             }
         }
 
         applicationScope.launch {
-            settings.disabledEventTypes.collect {
-                repository.refreshListeners()
+            settings.isHeadsUpEnabled.collect { enabled ->
+                if (!enabled) dismissNotificationAlert()
             }
         }
 
         applicationScope.launch {
             combine(
                 repository.events,
-                settings.disabledEventTypes,
-                _isOnKeyguard,
-            ) { raw, _, kg ->
-                raw.filter { settings.isEventEnabled(it) } to kg
-            }.collect { (rawEvents, onKeyguard) ->
-                if (!settings.isEnabled.value) return@collect
-                dismissedEventIds.removeAll { id -> rawEvents.none { it.id == id } }
-                val events = rawEvents.filter { e ->
-                    e.id !in dismissedEventIds &&
-                        e.isVisibleOnDynamicBarSurface(onKeyguard)
+                combine(settings.disabledEventTypes, settings.keyguardDisabledEventTypes) { a, b ->
+                    a to b
+                },
+                combine(settings.isEnabled, settings.isKeyguardEnabled) { enabled, kgEnabled ->
+                    enabled to kgEnabled
+                },
+                combine(settings.isKeyguardMusicPillEnabled, _lockscreenPrivacyTick) { pill, tick ->
+                    pill to tick
+                },
+                combine(_isOnKeyguard, foregroundApp, dismissedEventIds) { kg, app, dismissed ->
+                    Triple(kg, app, dismissed)
+                },
+            ) { raw, _, (enabled, kgEnabled), (pillEnabled, _), (kg, app, dismissed) ->
+                if (dismissed.isNotEmpty()) {
+                    val liveIds = raw.mapTo(HashSet()) { it.id }
+                    dismissedEventIds.update { ids -> ids.intersect(liveIds) }
+                }
+                val enabledEvents = raw.filter { event ->
+                    event.id !in dismissed &&
+                        (if (kg && event is IslandEvent.Media) pillEnabled
+                        else (if (kg) kgEnabled else enabled) && settings.isEventEnabled(event, kg))
+                }
+                Triple(enabledEvents, kg, app)
+            }.collect { (rawEvents, onKeyguard, app) ->
+                _closeTargetOwners.value =
+                    if (onKeyguard) emptyMap()
+                    else buildMap {
+                        for (event in rawEvents) {
+                            val owner = event.owner ?: continue
+                            if (event !is IslandEvent.Notification && !event.staysVisibleInOwnerApp()) {
+                                putIfAbsent(owner, event.supportsCircularChip())
+                            }
+                        }
+                    }
+                val events = rawEvents.mapNotNull { e ->
+                    if (!onKeyguard && e is IslandEvent.Notification) return@mapNotNull null
+                    if (!onKeyguard && !e.staysVisibleInOwnerApp() && e.isOwnedBy(app)) {
+                        return@mapNotNull null
+                    }
+                    if (onKeyguard && e is IslandEvent.Charging) return@mapNotNull null
+                    if (onKeyguard && e is IslandEvent.AppSwitch) return@mapNotNull null
+                    if (!onKeyguard && e is IslandEvent.KeyguardIndication) return@mapNotNull null
+                    if (onKeyguard && e is IslandEvent.Notification) {
+                        applyKeyguardNotificationPrivacy(e)
+                    } else {
+                        e
+                    }
                 }
 
                 val current = _uiState.value
 
                 val hasNewEvents = events.any { e -> current.events.none { it.id == e.id } }
+                if (hasNewEvents && onKeyguard && eventsBuiltForKeyguard) {
+                    val currentIds = current.events.mapTo(HashSet()) { it.id }
+                    val arrivals = events.mapNotNullTo(HashSet()) { e ->
+                        e.id.takeIf {
+                            it !in currentIds &&
+                                (e !is IslandEvent.KeyguardIndication ||
+                                    e.behavior.autoDismissMs != null)
+                        }
+                    }
+                    if (arrivals.isNotEmpty()) _keyguardArrivals.tryEmit(arrivals)
+                }
+                eventsBuiltForKeyguard = onKeyguard
 
                 val userInitiatedRefresh =
                     events.any { e ->
@@ -232,6 +407,9 @@ constructor(
                             when {
                                 e is IslandEvent.Media && old is IslandEvent.Media ->
                                     e.track != old.track || e.artist != old.artist
+                                e is IslandEvent.Notification && old is IslandEvent.Notification ->
+                                    e.title != old.title || e.text != old.text ||
+                                        e.senderName != old.senderName
                                 else -> false
                             }
                         }
@@ -261,6 +439,9 @@ constructor(
                                     when {
                                         e is IslandEvent.Media && old is IslandEvent.Media ->
                                             e.track != old.track || e.artist != old.artist
+                                        e is IslandEvent.Notification && old is IslandEvent.Notification ->
+                                            e.title != old.title || e.text != old.text ||
+                                                e.senderName != old.senderName
                                         else -> false
                                     }
                                 }
@@ -279,6 +460,7 @@ constructor(
                         pinnedEventIndex = pinnedIndex,
                         manuallyHidden = if (shouldReset) false else current.manuallyHidden,
                         forceVisible = false,
+                        notificationAlert = current.notificationAlert,
                     )
             }
         }
@@ -308,7 +490,7 @@ constructor(
         autoDismissJobs[event.id]?.cancel()
         autoDismissJobs.remove(event.id)
         if (event.behavior.suppressOnDismiss) {
-            dismissedEventIds.add(event.id)
+            dismissedEventIds.update { it + event.id }
         }
 
         val current = _uiState.value
@@ -338,6 +520,7 @@ constructor(
             is IslandEvent.Hotspot -> repository.connectivity.clearHotspot()
             is IslandEvent.Charging -> repository.system.clearCharging()
             is IslandEvent.Alarm -> repository.notification.clearAlarm()
+            is IslandEvent.Call -> repository.notification.clearCall(event.sbn.key)
             is IslandEvent.Timer -> repository.notification.clearTimer()
             is IslandEvent.Stopwatch -> repository.notification.clearStopwatch()
             is IslandEvent.RingerMode -> repository.system.clearRinger()
@@ -369,8 +552,85 @@ constructor(
     }
 
     override fun onNotificationInteractionEnd(eventId: String) {
-        val event = _uiState.value.events.find { it.id == eventId } ?: return
+        // Keyguard can filter out charging before the status bar panel finishes closing.
+        val event = _uiState.value.events.find { it.id == eventId }
+            ?: repository.system.chargingEvent.value?.takeIf { it.id == eventId }
+            ?: return
         scheduleAutoDismiss(event)
+    }
+
+    override fun onNotificationAlertInteractionStart(eventId: String) {
+        if (_uiState.value.notificationAlert?.id != eventId) return
+        notifAlertJob?.cancel()
+        notifAlertJob = null
+    }
+
+    override fun onNotificationAlertInteractionEnd(eventId: String) {
+        val alert = _uiState.value.notificationAlert ?: return
+        if (alert.id != eventId) return
+        notifAlertJob?.cancel()
+        notifAlertJob = null
+        if (alert.isActiveCall() || alert.progress >= 0 || alert.isProgressIndeterminate) return
+        notifAlertJob = applicationScope.launch {
+            delay(NOTIF_ALERT_DURATION_MS)
+            if (_uiState.value.notificationAlert?.id == eventId) dismissNotificationAlert()
+        }
+    }
+
+    fun dismissNotificationAlert() {
+        notifAlertJob?.cancel()
+        notifAlertJob = null
+        val current = _uiState.value
+        if (current.notificationAlert != null) {
+            _uiState.value = current.copy(notificationAlert = null)
+        }
+    }
+
+    private fun shouldSuppressForDndOrRinger(notification: IslandEvent.Notification): Boolean =
+        com.android.systemui.islandevents.domain.NotificationAlertPolicy.shouldSuppress(
+            notification,
+            enabled = settings.isHeadsUpEnabled.value,
+            zenMode = zenModeController.zen,
+            ringerMode = audioManager.ringerMode,
+        )
+
+    private fun showNotificationAlert(
+        notification: IslandEvent.Notification,
+    ) {
+        if (!settings.isNotificationEventsActive()) return
+        if (panelBlocking || statusBlocking || _isOnKeyguard.value) return
+        if (shouldSuppressForDndOrRinger(notification)) return
+        if (!notification.staysVisibleInOwnerApp() && notification.isOwnedBy(foregroundApp.value)) {
+            return
+        }
+        val current = _uiState.value
+        val existingAlert = current.notificationAlert
+        if (existingAlert != null &&
+            existingAlert.isActiveCall() &&
+            !notification.isActiveCall()
+        ) return
+
+        val hasProgress = notification.progress >= 0 || notification.isProgressIndeterminate
+        val isSameKey = existingAlert != null && existingAlert.sbn.key == notification.sbn.key
+
+        if (isSameKey && hasProgress) {
+            _uiState.value = current.copy(notificationAlert = notification)
+            return
+        }
+
+        notifAlertJob?.cancel()
+        _uiState.value = current.copy(notificationAlert = notification)
+
+        if (hasProgress) return
+
+        val duration =
+            if (!notification.isActiveCall()) NOTIF_ALERT_DURATION_MS else null
+        if (duration != null) {
+            notifAlertJob = applicationScope.launch {
+                delay(duration)
+                dismissNotificationAlert()
+            }
+        }
     }
 
     override fun togglePlayPause() = repository.media.togglePlayPause()
@@ -387,14 +647,9 @@ constructor(
 
     override fun openUrl(url: String) = repository.system.openUrl(url)
 
-    override fun openMediaApp(expandable: Expandable?) {
-        val intent = repository.media.getMediaAppIntent() ?: return
-        activityStarter.postStartActivityDismissingKeyguard(
-            intent,
-            0,
-            expandable?.activityTransitionController(Cuj.CUJ_SHADE_APP_LAUNCH_FROM_MEDIA_PLAYER),
-        )
-    }
+    override fun openMediaApp() = repository.media.openMediaApp()
+
+    override fun seekTo(position: Long) = repository.media.seekTo(position)
 
     override fun setRingerMode(mode: Int) = repository.system.setRingerMode(mode)
 
@@ -417,9 +672,23 @@ constructor(
 
     override fun switchToApp(taskId: Int) = repository.appTracking.switchToApp(taskId)
 
+    fun switchToPreviousApp(event: IslandEvent.AppSwitch) {
+        val previousApp = event.previousApp ?: return
+        val currentApp = event.recentApps.firstOrNull()
+        if (previousApp.taskId < 0 || previousApp.taskId == currentApp?.taskId ||
+            previousApp.packageName == currentApp?.packageName
+        ) {
+            return
+        }
+        repository.appTracking.switchToApp(previousApp.taskId)
+    }
+
+    override fun killApp(taskId: Int) = repository.appTracking.killApp(taskId)
+
     fun onPanelExpandedChanged(expanded: Boolean) {
         panelBlocking = expanded
         _isPanelExpanded.value = expanded
+        if (expanded) dismissNotificationAlert()
         updateChipVisibility()
     }
 
@@ -434,6 +703,7 @@ constructor(
     }
 
     private fun scheduleAutoDismiss(event: IslandEvent, delayOverride: Long? = null) {
+        if (!settings.isAnyBarEnabled()) return
         val ms = delayOverride ?: event.behavior.autoDismissMs ?: return
         val eventId = event.id
         autoDismissJobs[eventId]?.cancel()
@@ -443,6 +713,31 @@ constructor(
                 val current = _uiState.value.events.find { it.id == eventId } ?: event
                 dismissEvent(current)
             }
+    }
+
+    private fun applyKeyguardNotificationPrivacy(
+        event: IslandEvent.Notification,
+    ): IslandEvent.Notification? {
+        if (!lockscreenUserManager.shouldShowLockscreenNotifications()) return null
+        val entry = notifCollection.getEntry(event.sbn.key)
+        if (entry != null && keyguardNotificationVisibilityProvider.shouldHideNotification(entry)) {
+            return null
+        }
+        val notif = event.sbn.notification ?: return event
+        if (notif.visibility == Notification.VISIBILITY_SECRET) return null
+        val userId = event.sbn.user.identifier.let {
+            if (it == UserHandle.USER_ALL) lockscreenUserManager.currentUserId else it
+        }
+        val isLocked =
+            keyguardStateController.isMethodSecure && !keyguardStateController.canDismissLockScreen()
+        if (isLocked && !lockscreenUserManager.userAllowsNotificationsInPublic(userId)) {
+            return null
+        }
+        val shouldRedact =
+            isLocked &&
+                notif.visibility == Notification.VISIBILITY_PRIVATE &&
+                !lockscreenUserManager.userAllowsPrivateNotificationsInPublic(userId)
+        return if (shouldRedact) event.copy(isRedacted = true) else event
     }
 
     private fun resolveByIdOrFallback(
@@ -478,3 +773,9 @@ constructor(
             else -> null
         }
 }
+
+internal fun IslandEvent.supportsCircularChip(): Boolean =
+    this !is IslandEvent.AudioRecording &&
+        this !is IslandEvent.Timer &&
+        this !is IslandEvent.Stopwatch &&
+        !(this is IslandEvent.Sports && team2Name.isNotEmpty())

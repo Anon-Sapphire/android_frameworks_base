@@ -1,490 +1,556 @@
 package com.android.systemui.axdynamicbar.ui
 
 import android.content.Context
-import android.graphics.Color.TRANSPARENT
-import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
-import android.os.Bundle
-import android.os.Looper
+import android.graphics.PixelFormat
+import android.util.Log
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.systemui.animation.DialogTransitionAnimator
-import com.android.systemui.animation.Expandable
-import com.android.systemui.animation.R as AnimationR
-import com.android.systemui.axdynamicbar.model.IslandEvent
-import com.android.systemui.axdynamicbar.shared.AxDynamicBarTheme
+
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.android.compose.theme.PlatformTheme
+import com.android.systemui.shared.recents.utilities.Utilities
+import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.axdynamicbar.shared.ExpandedMaxWidth
-import com.android.systemui.axdynamicbar.ui.compose.ExpandedContentBottomScrollPadding
+import com.android.systemui.axdynamicbar.shared.IslandMorphMotion
+import com.android.systemui.axdynamicbar.shared.boundsOnScreen
 import com.android.systemui.axdynamicbar.ui.compose.ExpandedIslandContent
-import com.android.systemui.axdynamicbar.ui.compose.screenBounds
+import com.android.systemui.axdynamicbar.ui.compose.NotificationAlertCard
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
-import com.android.systemui.shared.recents.utilities.Utilities
-import com.android.systemui.statusbar.phone.ComponentSystemUIDialog
-import com.android.systemui.statusbar.phone.DialogDelegate
-import com.android.systemui.statusbar.phone.SystemUIDialog
-import com.android.systemui.statusbar.phone.SystemUIDialogFactory
-import com.android.systemui.statusbar.phone.create
-import java.util.concurrent.Executor
+import android.os.Handler
+import android.os.Looper
 import javax.inject.Inject
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import android.view.WindowInsets
+import androidx.compose.ui.input.pointer.PointerEvent
 
-private val PanelCollapsedRadius = 12.dp
-private val PanelExpandedRadius = 28.dp
-private const val PanelCollapsedScaleX = 0.24f
-private const val PanelCollapsedScaleY = 0.16f
+private const val OVERLAY_HIDE_DELAY_MS = 400L
+private const val TAG = "AxDynamicBarExpanded"
 
 @SysUISingleton
 class AxDynamicBarExpandedPanel
 @Inject
 constructor(
     @Application private val context: Context,
+    private val windowManager: WindowManager,
     @Application private val applicationScope: CoroutineScope,
-    @Main private val mainExecutor: Executor,
-    private val dialogFactory: SystemUIDialogFactory,
-    private val dialogTransitionAnimator: DialogTransitionAnimator,
+    @Main private val mainHandler: Handler,
     private val viewModel: AxDynamicBarChipViewModel,
 ) {
-    private var currentDialog: ComponentSystemUIDialog? = null
+    private data class OverlayState(
+        val needed: Boolean = false,
+        val expanded: Boolean = false,
+        val allowExitAnimation: Boolean = false,
+    )
+
+    private var initialized = false
+    @Volatile private var desiredState = OverlayState()
+    private var overlayView: ComposeView? = null
+    private var panelLifecycleOwner: PanelLifecycleOwner? = null
+    private var hideOverlayJob: Job? = null
+    private var explicitFocusRequested = false
 
     fun init() {
+        if (initialized) return
+        initialized = true
         viewModel.interactor.onCollapseRequested = { viewModel.statusBarExpansion.collapse() }
-        viewModel.interactor.onFocusableRequested = { focusable -> setDialogFocusable(focusable) }
+        viewModel.interactor.onFocusableRequested = { focusable -> setOverlayFocusable(focusable) }
 
-        combine(viewModel.isExpanded, viewModel.isOnKeyguard) { expanded, onKeyguard ->
-                expanded && !onKeyguard
-            }
-            .onEach { expanded ->
-                if (expanded) {
-                    showDialog(viewModel.statusBarExpansion.expandable.value)
-                } else {
-                    dismissDialog()
+        combine(
+            viewModel.isExpanded,
+            viewModel.interactor.uiState.map { it.notificationAlert != null }.distinctUntilChanged(),
+            viewModel.isOnKeyguard,
+            viewModel.interactor.settings.isEnabled,
+        ) { expanded, hasAlert, onKeyguard, enabled ->
+            val allowed = enabled && !onKeyguard
+            OverlayState(
+                needed = allowed && (expanded || hasAlert),
+                expanded = allowed && expanded,
+                allowExitAnimation = allowed,
+            )
+        }
+            .distinctUntilChanged()
+            .onEach { state ->
+                desiredState = state
+                ensureMainThread {
+                    if (state != desiredState) return@ensureMainThread
+                    hideOverlayJob?.cancel()
+                    hideOverlayJob = null
+                    if (state.needed) {
+                        showOverlayInternal()
+                        applyWindowState()
+                    } else {
+                        explicitFocusRequested = false
+                        applyWindowState()
+                        if (!state.allowExitAnimation) {
+                            hideOverlayInternal()
+                        } else if (overlayView != null) {
+                            hideOverlayJob = applicationScope.launch {
+                                delay(OVERLAY_HIDE_DELAY_MS)
+                                ensureMainThread {
+                                    if (!desiredState.needed) hideOverlayInternal()
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .launchIn(applicationScope)
     }
 
     private fun ensureMainThread(action: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) action() else mainExecutor.execute(action)
+        if (Looper.myLooper() == Looper.getMainLooper()) action()
+        else mainHandler.post(action)
     }
 
-    private fun showDialog(expandable: Expandable?) = ensureMainThread {
-        if (currentDialog != null) return@ensureMainThread
+    private fun showOverlayInternal() {
+        if (overlayView != null || !desiredState.needed) return
 
-        val dialog =
-            dialogFactory.create(
-                context = context,
-                dismissOnDeviceLock = true,
-                dialogDelegate = dialogDelegate(),
-            ) {
-                ExpandedPanelDialogContent(viewModel)
-            }
+        val lifecycleOwner = PanelLifecycleOwner()
+        lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
-        configureDialogWindow(dialog)
-        dialog.setCanceledOnTouchOutside(true)
-        dialog.setOnDismissListener {
-            currentDialog = null
-            if (viewModel.isExpanded.value) {
-                viewModel.statusBarExpansion.collapse()
+        val windowMetrics = windowManager.currentWindowMetrics
+        val statusBarTop = windowMetrics.windowInsets
+            .getInsets(WindowInsets.Type.statusBars())
+            .top
+        val hasCutout = windowMetrics.windowInsets
+            .getInsets(WindowInsets.Type.displayCutout())
+            .top > 0
+
+        val view = ComposeView(context).apply {
+            setContent { PlatformTheme { OverlayContent(viewModel, statusBarTop, hasCutout) } }
+            setOnTouchListener { _, event ->
+                if (event.action == android.view.MotionEvent.ACTION_OUTSIDE) {
+                    viewModel.collapseFromOutsideTouch(event.downTime)
+                    true
+                } else {
+                    false
+                }
             }
         }
-        currentDialog = dialog
 
-        expandable?.dialogTransitionController()?.let { controller ->
-            dialogTransitionAnimator.show(dialog, controller, animateBackgroundBoundsChange = true)
-            installDialogOutsideTouchHandler(dialog)
+        view.setViewTreeLifecycleOwner(lifecycleOwner)
+        view.setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+        view.setViewTreeOnBackPressedDispatcherOwner(lifecycleOwner)
+        panelLifecycleOwner = lifecycleOwner
+
+        val flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_STATUS_BAR_SUB_PANEL,
+            flags,
+            PixelFormat.TRANSLUCENT,
+        )
+        params.gravity = Gravity.TOP or Gravity.FILL_HORIZONTAL
+        params.title = TAG
+        updateFocusFlags(
+            params,
+            desiredState.expanded || explicitFocusRequested,
+            needsInputMethod = explicitFocusRequested,
+        )
+
+        try {
+            windowManager.addView(view, params)
+        } catch (e: RuntimeException) {
+            view.setOnTouchListener(null)
+            lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            view.disposeComposition()
+            panelLifecycleOwner = null
+            explicitFocusRequested = false
+            Log.w(TAG, "Unable to add overlay", e)
+            return
         }
-            ?: run {
-                dialog.show()
-                installDialogOutsideTouchHandler(dialog)
-            }
+        overlayView = view
     }
 
-    private fun dismissDialog() = ensureMainThread { currentDialog?.dismiss() }
-
-    private fun setDialogFocusable(focusable: Boolean) = ensureMainThread {
-        currentDialog?.window?.let { window ->
-            if (focusable) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-            } else {
-                window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-            }
+    private fun hideOverlayInternal() {
+        val view = overlayView
+        val lifecycleOwner = panelLifecycleOwner
+        overlayView = null
+        panelLifecycleOwner = null
+        explicitFocusRequested = false
+        if (view == null) return
+        view.setOnTouchListener(null)
+        lifecycleOwner?.apply {
+            handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        }
+        try {
+            windowManager.removeViewImmediate(view)
+        } catch (_: IllegalArgumentException) {
+        } finally {
+            view.disposeComposition()
         }
     }
 
-    private fun dialogDelegate(): DialogDelegate<SystemUIDialog> =
-        object : DialogDelegate<SystemUIDialog> {
-            override fun onCreate(dialog: SystemUIDialog, savedInstanceState: Bundle?) {
-                configureDialogWindow(dialog)
-            }
-
-            override fun onStart(dialog: SystemUIDialog) {
-                configureDialogWindow(dialog)
-            }
-
-            override fun getWidth(dialog: SystemUIDialog): Int =
-                WindowManager.LayoutParams.MATCH_PARENT
-
-            override fun getHeight(dialog: SystemUIDialog): Int =
-                WindowManager.LayoutParams.WRAP_CONTENT
+    private fun applyWindowState() {
+        val view = overlayView ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val oldFlags = params.flags
+        val needsInputMethod = desiredState.needed && explicitFocusRequested
+        updateFocusFlags(
+            params,
+            desiredState.needed && (desiredState.expanded || explicitFocusRequested),
+            needsInputMethod = needsInputMethod,
+        )
+        if (params.flags == oldFlags) return
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Unable to update overlay", e)
+            hideOverlayInternal()
         }
-
-    private fun configureDialogWindow(dialog: SystemUIDialog) {
-        val window = dialog.window ?: return
-        window.setGravity(Gravity.TOP or Gravity.FILL_HORIZONTAL)
-        window.setBackgroundDrawable(GradientDrawable().apply { setColor(TRANSPARENT) })
-        window.decorView.background = GradientDrawable().apply { setColor(TRANSPARENT) }
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        val attributes = window.attributes
-        attributes.dimAmount = 0f
-        attributes.gravity = Gravity.TOP or Gravity.FILL_HORIZONTAL
-        attributes.layoutInDisplayCutoutMode =
-            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        window.attributes = attributes
     }
 
-    private fun installDialogOutsideTouchHandler(dialog: SystemUIDialog) {
-        dialog.window?.decorView?.post {
-            val decor = dialog.window?.decorView as? ViewGroup ?: return@post
-            if (decor.childCount == 0) return@post
-            val background = decor.getChildAt(0) as? View ?: return@post
-            if (!background.hasDialogContentChild()) return@post
-            background.installExpandedPanelOutsideTouchHandler(viewModel)
-            (background as? ViewGroup)?.installExpandedPanelOutsideTouchChildren(viewModel)
+    private fun setOverlayFocusable(focusable: Boolean) = ensureMainThread {
+        val requested = focusable && desiredState.needed
+        if (explicitFocusRequested == requested) return@ensureMainThread
+        explicitFocusRequested = requested
+        applyWindowState()
+    }
+
+    private fun updateFocusFlags(
+        params: WindowManager.LayoutParams,
+        focusable: Boolean,
+        needsInputMethod: Boolean = false,
+    ) {
+        // Only a notification reply may take IME focus; expansion must preserve the app's keyboard.
+        val focusFlags = when {
+            needsInputMethod -> 0
+            focusable -> WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+            else -> WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
+        val focusMask = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        params.flags = (params.flags and focusMask.inv()) or focusFlags
     }
 }
 
 @Composable
-private fun ExpandedPanelDialogContent(viewModel: AxDynamicBarChipViewModel) {
-    AxDynamicBarTheme { ExpandedPanelDialogContentBody(viewModel) }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ExpandedPanelDialogContentBody(viewModel: AxDynamicBarChipViewModel) {
+private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeightPx: Int, hasCutout: Boolean) {
     val density = LocalDensity.current
-    val rootView = LocalView.current
     val isLargeScreen = Utilities.isLargeScreen(LocalContext.current)
-    val topPad =
-        with(density) { WindowInsets.statusBars.getTop(this).toDp() } +
-            4.dp +
-            if (isLargeScreen) 4.dp else 0.dp
+
+    val largeScreenExtra = if (isLargeScreen) 4.dp else 0.dp
+    val topPad = if (hasCutout) largeScreenExtra
+        else with(density) { statusBarHeightPx.toDp() } + largeScreenExtra
     val chipState by viewModel.chipState.collectAsStateWithLifecycle()
     val isExpanded by viewModel.isExpanded.collectAsStateWithLifecycle()
-    val chipX by viewModel.chipCenterXFraction.collectAsStateWithLifecycle()
-    val chipBounds by viewModel.chipBounds.collectAsStateWithLifecycle()
-    var rootBounds by remember { mutableStateOf<Rect?>(null) }
-    var panelBounds by remember { mutableStateOf<Rect?>(null) }
-    var panelHasScrollableOverflow by remember { mutableStateOf(false) }
-    val motionScheme = MaterialTheme.motionScheme
-    val panelProgress = remember { Animatable(0f) }
-    val bottomScrollPaddingPx = with(density) { ExpandedContentBottomScrollPadding.toPx() }
+    val uiState by viewModel.interactor.uiState.collectAsStateWithLifecycle()
+    val isOnKeyguard by viewModel.isOnKeyguard.collectAsStateWithLifecycle()
+    val notifAlert = uiState.notificationAlert
+    val compactNotifs by viewModel.interactor.settings.compactNotifications.collectAsStateWithLifecycle()
+    val chipBounds by viewModel.chipBoundsOnScreen.collectAsStateWithLifecycle()
 
-    LaunchedEffect(chipState) {
-        val filtered = chipState?.allEvents?.filter { it !is IslandEvent.AospChip }
-        if (filtered.isNullOrEmpty()) {
+    val lastAlert = remember { mutableStateOf(notifAlert) }
+    LaunchedEffect(notifAlert) {
+        if (notifAlert != null) lastAlert.value = notifAlert
+    }
+
+    val showNotif = !isExpanded && notifAlert != null
+    val notifVisible = remember { MutableTransitionState(false) }
+
+    LaunchedEffect(showNotif) {
+        notifVisible.targetState = showNotif
+    }
+
+    LaunchedEffect(notifAlert, notifVisible.targetState, notifVisible.currentState, notifVisible.isIdle) {
+        if (notifAlert == null && !notifVisible.targetState && !notifVisible.currentState &&
+            notifVisible.isIdle
+        ) {
+            lastAlert.value = null
+        }
+    }
+
+    val hasExpandableEvents = chipState?.allEvents?.any { it !is IslandEvent.AospChip } == true
+    LaunchedEffect(hasExpandableEvents, isExpanded) {
+        if (!hasExpandableEvents && isExpanded) {
             viewModel.statusBarExpansion.collapse()
         }
     }
 
-    LaunchedEffect(isExpanded) {
-        panelProgress.animateTo(
-            if (isExpanded) 1f else 0f,
-            if (isExpanded) motionScheme.defaultSpatialSpec<Float>()
-            else motionScheme.fastSpatialSpec<Float>(),
-        )
-    }
+    val origin = TransformOrigin(0.5f, 0f)
 
-    val originX = chipBounds?.centerXFraction ?: chipX
-    val chipAlignment = BiasAlignment(horizontalBias = originX * 2f - 1f, verticalBias = -1f)
-    val panelOriginX = panelTransformOriginX(chipBounds, panelBounds)
-    val progress = panelProgress.value.coerceIn(0f, 1f)
-    val panelRadius = PanelCollapsedRadius + (PanelExpandedRadius - PanelCollapsedRadius) * progress
-    val panelTapBounds =
-        remember(panelBounds, panelHasScrollableOverflow, bottomScrollPaddingPx) {
-            if (panelHasScrollableOverflow) {
-                panelBounds
-            } else {
-                panelBounds.withoutBottomPadding(bottomScrollPaddingPx)
-            }
-        }
-
-    Box(
-        modifier =
-            Modifier.fillMaxWidth()
-                .wrapContentHeight()
-                .onGloballyPositioned { rootBounds = it.screenBounds(rootView) }
-                .pointerInput(chipBounds, panelTapBounds, rootBounds, viewModel) {
+    ChipMorphContainer(visible = isExpanded, chipBounds = chipBounds) { contentModifier ->
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
+
                         var ev: PointerEvent
                         do {
                             ev = awaitPointerEvent(PointerEventPass.Final)
                         } while (!ev.changes.any { it.changedToDownIgnoreConsumed() })
-                        val down = ev.changes.first { it.changedToDownIgnoreConsumed() }
-                        val downPos = down.position
-                        val root = rootBounds
-                        val downScreenX = (root?.left ?: 0) + downPos.x
-                        val downScreenY = (root?.top ?: 0) + downPos.y
-                        val downConsumed = down.isConsumed
-                        val downInChip =
-                            chipBounds.containsWithPadding(downScreenX, downScreenY, slop * 2f)
-                        val downInPanel =
-                            panelTapBounds == null ||
-                                panelTapBounds.containsWithPadding(downScreenX, downScreenY, slop)
-                        var horizontalChipDrag = false
-                        var totalDx = 0f
-                        var totalDy = 0f
+
+                        val downChange =
+                            ev.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                                ?: ev.changes.firstOrNull()
+                                ?: return@awaitEachGesture
+
+                        val pointerId = downChange.id
+                        val downPos = downChange.position
+                        val downConsumed = downChange.isConsumed
+                        var hasExceededSlop = false
 
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Final)
-                            val change = event.changes.firstOrNull() ?: break
-                            totalDx = change.position.x - downPos.x
-                            totalDy = change.position.y - downPos.y
+                            val change =
+                                event.changes.firstOrNull { it.id == pointerId }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+
+                            val dx = change.position.x - downPos.x
+                            val dy = change.position.y - downPos.y
+                            if (dx * dx + dy * dy > slop * slop) {
+                                hasExceededSlop = true
+                            }
+
                             if (!change.pressed) {
-                                if (downInChip) {
-                                    if (horizontalChipDrag) {
-                                        change.consume()
-                                        viewModel.handleChipRelease(
-                                            totalDx,
-                                            totalDy,
-                                            slop,
-                                            horizontalChipDrag,
-                                        )
-                                    } else {
-                                        viewModel.collapseIfTap(totalDx, totalDy, slop)
-                                    }
-                                } else if (!downInPanel && !downConsumed && !change.isConsumed) {
-                                    viewModel.collapseIfTap(totalDx, totalDy, slop)
+                                if (!downConsumed && !change.isConsumed && !hasExceededSlop) {
+                                    change.consume()
+                                    viewModel.statusBarExpansion.collapse()
                                 }
                                 break
-                            }
-                            if (downInChip && !horizontalChipDrag) {
-                                if (abs(totalDx) > slop || abs(totalDy) > slop) {
-                                    horizontalChipDrag = abs(totalDx) >= abs(totalDy)
-                                    if (horizontalChipDrag) {
-                                        change.consume()
-                                    }
-                                }
-                            } else if (horizontalChipDrag) {
-                                change.consume()
                             }
                         }
                     }
                 }
-                .padding(top = topPad, bottom = 8.dp),
-        contentAlignment = chipAlignment,
+                .padding(top = topPad),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            chipState?.let { state ->
+                val filtered = state.allEvents.filter { it !is IslandEvent.AospChip }
+                if (filtered.isEmpty()) return@let
+                Box(
+                    modifier =
+                        contentModifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    ExpandedIslandContent(
+                        events = filtered,
+                        interactor = viewModel.interactor,
+                        onCollapse = { viewModel.statusBarExpansion.collapse() },
+                        pinnedEventId = state.event.id,
+                        hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+                    )
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visibleState = notifVisible,
+        enter = fadeIn(tween(300)) + scaleIn(
+            animationSpec = tween(300),
+            initialScale = 0.4f,
+            transformOrigin = origin,
+        ),
+        exit = fadeOut(tween(250)) + scaleOut(
+            animationSpec = tween(250),
+            targetScale = 0.4f,
+            transformOrigin = origin,
+        ),
     ) {
-        chipState?.let { state ->
-            val filtered = state.allEvents.filter { it !is IslandEvent.AospChip }
-            if (filtered.isEmpty()) return@let
-            val pinnedEventId =
-                filtered.firstOrNull { it.id == state.event.id }?.id ?: filtered.first().id
-            Box(
-                modifier =
-                    Modifier.widthIn(max = ExpandedMaxWidth)
-                        .onGloballyPositioned { panelBounds = it.screenBounds(rootView) }
-                        .graphicsLayer {
-                            alpha = progress
-                            scaleX = PanelCollapsedScaleX + (1f - PanelCollapsedScaleX) * progress
-                            scaleY = PanelCollapsedScaleY + (1f - PanelCollapsedScaleY) * progress
-                            transformOrigin = TransformOrigin(panelOriginX, 0f)
-                        }
-                        .clip(RoundedCornerShape(panelRadius))
-            ) {
-                ExpandedIslandContent(
-                    events = filtered,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = topPad),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val alert = lastAlert.value
+            if (alert != null) {
+                NotificationAlertCard(
+                    notification = alert,
                     interactor = viewModel.interactor,
-                    onCollapse = { viewModel.statusBarExpansion.collapse() },
-                    onScrollableOverflowChanged = { panelHasScrollableOverflow = it },
-                    pinnedEventId = pinnedEventId,
-                    hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
-                    axMediaViewModel = viewModel.axMediaViewModel,
-                    mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                    onDismiss = { viewModel.interactor.dismissNotificationAlert() },
+                    initiallyCompact = compactNotifs,
+                    modifier =
+                        Modifier.widthIn(max = ExpandedMaxWidth)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
                 )
             }
         }
     }
 }
 
-private class ExpandedPanelOutsideTouchHandler(private val viewModel: AxDynamicBarChipViewModel) :
-    View.OnTouchListener {
-    private var downRawX = 0f
-    private var downRawY = 0f
-    private var horizontalChipDrag = false
-    private var tracking = false
+private const val MORPH_FALLBACK_SCALE = 0.4f
 
-    override fun onTouch(view: View, event: MotionEvent): Boolean {
-        val slop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
-        return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                tracking = false
-                horizontalChipDrag = false
-                if (view.isInsideDialogContent(event.x, event.y)) return false
-                if (
-                    !viewModel.chipBounds.value.containsWithPadding(
-                        event.rawX,
-                        event.rawY,
-                        slop * 2f,
-                    )
-                ) {
-                    return false
-                }
-                downRawX = event.rawX
-                downRawY = event.rawY
-                tracking = true
-                true
+// Grows the panel out of the chip's on-screen bounds and shrinks it back into them.
+@Composable
+private fun ChipMorphContainer(
+    visible: Boolean,
+    chipBounds: Rect?,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val view = LocalView.current
+    val currentChipBounds by rememberUpdatedState(chipBounds)
+    var panelBounds by remember { mutableStateOf<Rect?>(null) }
+    val measured by remember { derivedStateOf { panelBounds != null } }
+    val scaleX = remember { Animatable(MORPH_FALLBACK_SCALE) }
+    val scaleY = remember { Animatable(MORPH_FALLBACK_SCALE) }
+    val shiftX = remember { Animatable(0f) }
+    val shiftY = remember { Animatable(0f) }
+    val alpha = remember { Animatable(0f) }
+
+    LaunchedEffect(visible, measured) {
+        val panel = panelBounds
+        if (panel == null) {
+            alpha.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val from = morphSourceFor(panel, currentChipBounds)
+        if (visible) {
+            if (alpha.value == 0f) {
+                scaleX.snapTo(from.width / panel.width)
+                scaleY.snapTo(from.height / panel.height)
+                shiftX.snapTo(from.left - panel.left)
+                shiftY.snapTo(from.top - panel.top)
             }
-            MotionEvent.ACTION_MOVE -> {
-                if (!tracking) return false
-                if (!horizontalChipDrag) {
-                    val dx = event.rawX - downRawX
-                    val dy = event.rawY - downRawY
-                    if (abs(dx) > slop || abs(dy) > slop) {
-                        horizontalChipDrag = abs(dx) >= abs(dy)
-                    }
-                }
-                true
+            coroutineScope {
+                launch { scaleX.animateTo(1f, IslandMorphMotion.OpenWidth) }
+                launch { scaleY.animateTo(1f, IslandMorphMotion.OpenHeight) }
+                launch { shiftX.animateTo(0f, IslandMorphMotion.OpenPosition) }
+                launch { shiftY.animateTo(0f, IslandMorphMotion.OpenPosition) }
+                launch { alpha.animateTo(1f, tween(IslandMorphMotion.OpenFadeMillis)) }
             }
-            MotionEvent.ACTION_UP -> {
-                if (!tracking) return false
-                val dx = event.rawX - downRawX
-                val dy = event.rawY - downRawY
-                tracking = false
-                viewModel.handleChipRelease(dx, dy, slop, horizontalChipDrag)
-                true
+        } else if (alpha.value > 0f) {
+            coroutineScope {
+                launch { scaleX.animateTo(from.width / panel.width, IslandMorphMotion.CloseWidth) }
+                launch { scaleY.animateTo(from.height / panel.height, IslandMorphMotion.CloseHeight) }
+                launch { shiftX.animateTo(from.left - panel.left, IslandMorphMotion.ClosePosition) }
+                launch { shiftY.animateTo(from.top - panel.top, IslandMorphMotion.ClosePosition) }
+                launch { alpha.animateTo(0f, tween(IslandMorphMotion.CloseFadeMillis)) }
             }
-            MotionEvent.ACTION_CANCEL -> {
-                val wasTracking = tracking
-                tracking = false
-                wasTracking
-            }
-            else -> tracking
         }
     }
-}
 
-private fun View.installExpandedPanelOutsideTouchHandler(viewModel: AxDynamicBarChipViewModel) {
-    setOnClickListener { viewModel.statusBarExpansion.collapse() }
-    setOnTouchListener(ExpandedPanelOutsideTouchHandler(viewModel))
-}
-
-private fun ViewGroup.installExpandedPanelOutsideTouchChildren(
-    viewModel: AxDynamicBarChipViewModel
-) {
-    for (i in 0 until childCount) {
-        val child = getChildAt(i)
-        if (child.getTag(AnimationR.id.tag_dialog_background) != true) {
-            child.installExpandedPanelOutsideTouchHandler(viewModel)
+    val morphModifier = remember(view) {
+        Modifier.onGloballyPositioned {
+            if (it.size.width > 0 && it.size.height > 0) panelBounds = it.boundsOnScreen(view)
         }
-    }
-}
-
-private fun View.hasDialogContentChild(): Boolean {
-    return dialogContentChild() != null
-}
-
-private fun View.isInsideDialogContent(x: Float, y: Float): Boolean {
-    val child = dialogContentChild() ?: return false
-    return x >= child.left && x <= child.right && y >= child.top && y <= child.bottom
-}
-
-private fun View.dialogContentChild(): View? {
-    val group = this as? ViewGroup ?: return null
-    for (i in 0 until group.childCount) {
-        val child = group.getChildAt(i)
-        if (child.getTag(AnimationR.id.tag_dialog_background) == true) return child
-    }
-    return null
-}
-
-private fun AxDynamicBarChipBounds?.containsWithPadding(
-    x: Float,
-    y: Float,
-    padding: Float,
-): Boolean =
-    this != null &&
-        x >= left - padding &&
-        x <= right + padding &&
-        y >= top - padding &&
-        y <= bottom + padding
-
-private fun Rect?.containsWithPadding(x: Float, y: Float, padding: Float): Boolean =
-    this != null &&
-        x >= left - padding &&
-        x <= right + padding &&
-        y >= top - padding &&
-        y <= bottom + padding
-
-private fun Rect?.withoutBottomPadding(padding: Float): Rect? =
-    this?.let {
-        Rect(it.left, it.top, it.right, (it.bottom - padding.toInt()).coerceAtLeast(it.top))
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(0f, 0f)
+                this.scaleX = scaleX.value
+                this.scaleY = scaleY.value
+                translationX = shiftX.value
+                translationY = shiftY.value
+                this.alpha = alpha.value
+            }
     }
 
-private fun panelTransformOriginX(chipBounds: AxDynamicBarChipBounds?, panelBounds: Rect?): Float {
-    if (chipBounds == null || panelBounds == null || panelBounds.width() <= 0) return 0.5f
-    val chipCenter = (chipBounds.left + chipBounds.right) / 2f
-    return ((chipCenter - panelBounds.left) / panelBounds.width()).coerceIn(0f, 1f)
+    if (!visible && alpha.value == 0f) return
+
+    DisposableEffect(Unit) { onDispose { panelBounds = null } }
+    content(morphModifier)
 }
 
-private fun AxDynamicBarChipViewModel.handleChipRelease(
-    dx: Float,
-    dy: Float,
-    slop: Float,
-    wasHorizontalDrag: Boolean,
-) {
-    if (wasHorizontalDrag) {
-        if (dx > 0f) cyclePrev() else cycleNext()
-    } else {
-        collapseIfTap(dx, dy, slop)
+private fun morphSourceFor(panel: Rect, chip: Rect?): Rect {
+    if (chip != null && chip.width > 0f && chip.height > 0f) {
+        val width = chip.width.coerceIn(panel.width * 0.1f, panel.width)
+        val height = chip.height.coerceIn(panel.height * 0.05f, panel.height)
+        return Rect(Offset(chip.center.x - width / 2f, chip.center.y - height / 2f), Size(width, height))
     }
+    val width = panel.width * MORPH_FALLBACK_SCALE
+    val height = panel.height * MORPH_FALLBACK_SCALE
+    return Rect(Offset(panel.center.x - width / 2f, panel.top), Size(width, height))
 }
 
-private fun AxDynamicBarChipViewModel.collapseIfTap(dx: Float, dy: Float, slop: Float) {
-    if (dx * dx + dy * dy <= slop * slop) {
-        statusBarExpansion.collapse()
+private class PanelLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner,
+    OnBackPressedDispatcherOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val backDispatcher = OnBackPressedDispatcher()
+
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
+
+    override val savedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    override val onBackPressedDispatcher: OnBackPressedDispatcher
+        get() = backDispatcher
+
+    init {
+        savedStateRegistryController.performRestore(null)
+    }
+
+    fun handleLifecycleEvent(event: Lifecycle.Event) {
+        lifecycleRegistry.handleLifecycleEvent(event)
     }
 }
