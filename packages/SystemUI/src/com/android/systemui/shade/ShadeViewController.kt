@@ -79,6 +79,13 @@ interface ShadeViewController {
      */
     @Deprecated("No longer supported. Do not add new calls to this.") fun startInputFocusTransfer()
 
+    /**
+     * Same as [startInputFocusTransfer], but also lets the separate QS / notification shade pick
+     * the panel to open from where the launcher swipe started.
+     */
+    @Deprecated("No longer supported. Do not add new calls to this.")
+    fun startInputFocusTransfer(event: MotionEvent)
+
     /** Triggered when the input focus transfer was cancelled. */
     @Deprecated("No longer supported. Do not add new calls to this.") fun cancelInputFocusTransfer()
 

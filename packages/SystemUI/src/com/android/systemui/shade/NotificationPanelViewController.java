@@ -1653,7 +1653,7 @@ public final class NotificationPanelViewController implements
             mDownX = event.getX();
             mDownY = event.getY();
             mCollapsedOnDown = isFullyCollapsed();
-            mQsController.setCollapsedOnDown(mCollapsedOnDown);
+            mQsController.initDownStates(event, mCollapsedOnDown, mExpectingSynthesizedDown);
             mIsPanelCollapseOnQQS = mQsController.canPanelCollapseOnQQS(mDownX, mDownY);
             mListenForHeadsUp = mCollapsedOnDown && mHeadsUpManager.hasPinnedHeadsUp();
             mAllowExpandForSmallExpansion = mExpectingSynthesizedDown;
@@ -1715,6 +1715,14 @@ public final class NotificationPanelViewController implements
     /** Return whether a touch is near the gesture handle at the bottom of screen */
     boolean isInGestureNavHomeHandleArea(float y) {
         return mIsGestureNavigation && y > mView.getHeight() - mNavigationBarBottomHeight;
+    }
+
+    @Override
+    public void startInputFocusTransfer(MotionEvent event) {
+        if (mCommandQueue.panelsEnabled() && isFullyCollapsed()) {
+            mQsController.prepareSeparateShade(event);
+        }
+        startInputFocusTransfer();
     }
 
     @Override
@@ -1797,7 +1805,14 @@ public final class NotificationPanelViewController implements
             mExpectingSynthesizedDown = false;
             return false;
         }
-        return isFullyCollapsed() || mBarState != StatusBarState.SHADE;
+        return isFullyCollapsed() || mBarState != StatusBarState.SHADE
+                || (isFullyExpanded() && mQsController.isPanelSwipeEnabled());
+    }
+
+    void onPanelSwipeStarted() {
+        mVelocityTracker.clear();
+        mTrackingPointer = -1;
+        mTouchSlopExceeded = false;
     }
 
     int getFalsingThreshold() {
@@ -2525,6 +2540,7 @@ public final class NotificationPanelViewController implements
     public void setTouchAndAnimationDisabled(boolean disabled) {
         mTouchDisabled = disabled;
         if (mTouchDisabled) {
+            mQsController.cancelPanelSwipe();
             cancelHeightAnimator();
             if (isTracking()) {
                 onTrackingStopped(true /* expanded */);
@@ -3368,6 +3384,7 @@ public final class NotificationPanelViewController implements
     }
 
     private void abortAnimations() {
+        mQsController.cancelPanelSwipe();
         cancelHeightAnimator();
         mView.removeCallbacks(mFlingCollapseRunnable);
     }
@@ -4007,6 +4024,7 @@ public final class NotificationPanelViewController implements
                 setExpandedHeightInternal(getMaxPanelTransitionDistance());
             }
             if (mQsController.disallowTouches()) {
+                mQsController.cancelPanelSwipe();
                 mShadeLog.logMotionEvent(event,
                         "NPVC not intercepting touch, panel touches disallowed");
                 return false;
@@ -4015,6 +4033,7 @@ public final class NotificationPanelViewController implements
             // Do not let touches go to shade or QS if the bouncer is visible,
             // but still let user swipe down to expand the panel, dismissing the bouncer.
             if (mCentralSurfaces.isBouncerShowing()) {
+                mQsController.cancelPanelSwipe();
                 mShadeLog.v("NotificationPanelViewController MotionEvent intercepted: "
                         + "bouncer is showing");
                 return true;
@@ -4032,6 +4051,14 @@ public final class NotificationPanelViewController implements
                     && mPulseExpansionHandler.onInterceptTouchEvent(event)) {
                 mShadeLog.v("NotificationPanelViewController MotionEvent intercepted: "
                         + "PulseExpansionHandler");
+                return true;
+            }
+
+            if (!canHandlePanelSwipe()) {
+                mQsController.cancelPanelSwipe();
+            } else if (mQsController.onInterceptPanelSwipe(event)) {
+                mShadeLog.v("NotificationPanelViewController MotionEvent intercepted: "
+                        + "panel swipe");
                 return true;
             }
 
@@ -4183,6 +4210,7 @@ public final class NotificationPanelViewController implements
             }
 
             if (mAlternateBouncerInteractor.isVisibleState()) {
+                mQsController.cancelPanelSwipe();
                 mShadeLog.d("onTouch: alternate bouncer visible; ignoring touch");
                 // never send touches to shade if the alternate bouncer is showing
                 return false;
@@ -4202,6 +4230,7 @@ public final class NotificationPanelViewController implements
             }
 
             if (mQsController.isFullyExpandedAndTouchesDisallowed()) {
+                mQsController.cancelPanelSwipe();
                 mShadeLog.logMotionEvent(event,
                         "onTouch: ignore touch, panel touches disallowed and qs fully expanded");
                 return false;
@@ -4210,9 +4239,16 @@ public final class NotificationPanelViewController implements
             // Do not allow panel expansion if bouncer is scrimmed,
             // otherwise user would be able to pull down QS or expand the shade.
             if (mCentralSurfaces.isBouncerShowingScrimmed()) {
+                mQsController.cancelPanelSwipe();
                 mShadeLog.logMotionEvent(event,
                         "onTouch: ignore touch, bouncer scrimmed or showing over dream");
                 return false;
+            }
+
+            if (!canHandlePanelSwipe()) {
+                mQsController.cancelPanelSwipe();
+            } else if (mQsController.handlePanelSwipe(event)) {
+                return true;
             }
 
             if (mDt2sRepository.isEnabled(Dt2sType.STATUS_BAR) && !mPulsing && !mDozing) {
@@ -4282,6 +4318,11 @@ public final class NotificationPanelViewController implements
             return !mDozing || handled;
         }
 
+        private boolean canHandlePanelSwipe() {
+            return !mTouchDisabled && !mInstantExpanding && mNotificationsDragEnabled
+                    && mCommandQueue.panelsEnabled() && !isShadeOrQsHeightAnimationRunning();
+        }
+
         private boolean isLockedShadeHomeGestureEvent(MotionEvent event) {
             return mBarState == SHADE_LOCKED && event.getActionMasked() == MotionEvent.ACTION_DOWN
                     && isInGestureNavHomeHandleArea(event.getY());
@@ -4331,7 +4372,7 @@ public final class NotificationPanelViewController implements
             if (isDown
                     || event.getActionMasked() == MotionEvent.ACTION_MOVE) {
                 mGestureWaitForTouchSlop = shouldGestureWaitForTouchSlop();
-                mIgnoreXTouchSlop = true;
+                mIgnoreXTouchSlop = !isFullyExpanded() || !mQsController.isPanelSwipeEnabled();
             }
 
             final boolean isTrackpadThreeFingerSwipe = isTrackpadThreeFingerSwipe(event);

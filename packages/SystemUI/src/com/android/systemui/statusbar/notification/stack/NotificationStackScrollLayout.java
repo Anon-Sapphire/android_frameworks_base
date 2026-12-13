@@ -95,6 +95,7 @@ import com.android.systemui.Dumpable;
 import com.android.systemui.ExpandHelper;
 import com.android.systemui.flags.FeatureFlags;
 import com.android.systemui.flags.Flags;
+import com.android.systemui.qs.AxQsPanelMotion;
 import com.android.systemui.qs.flags.QSComposeFragment;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -302,6 +303,12 @@ public class NotificationStackScrollLayout
     private boolean mChildrenUpdateRequested;
     private boolean mIsExpansionChanging;
     private boolean mPanelTracking;
+    private boolean mPanelSwipeInProgress;
+    private float mPanelSwipeProgress = -1f;
+    private boolean mPanelSwipeFromQs;
+    private int mPanelSwipeWidth;
+    private float mAppliedPanelSwipeAlpha = 1f;
+    private float mCachedRootHeight = 1f;
     private boolean mExpandingNotification;
     private boolean mExpandedInThisMotion;
     private boolean mShouldShowShelfOnly;
@@ -1815,7 +1822,8 @@ public class NotificationStackScrollLayout
     }
 
     private void onTopPaddingChanged(boolean animate) {
-        boolean shouldAnimate = animate || mAnimateNextTopPaddingChange;
+        boolean shouldAnimate = !mPanelSwipeInProgress
+                && (animate || mAnimateNextTopPaddingChange);
         updateAlgorithmHeightAndPadding();
         updateContentHeight();
         if (mAmbientState.isOnKeyguard()
@@ -3262,6 +3270,9 @@ public class NotificationStackScrollLayout
         super.onViewRemoved(child);
         mMiuiShadeAnimator.remove(child);
         mColorOsRevealAnimator.remove(child);
+        if (mAppliedPanelSwipeAlpha < 1f) {
+            child.setTransitionAlpha(1f);
+        }
         // we only call our internal methods if this is actually a removal and not just a
         // notification which becomes a child notification
         ExpandableView expandableView = (ExpandableView) child;
@@ -3578,6 +3589,9 @@ public class NotificationStackScrollLayout
     @Override
     public void onViewAdded(View child) {
         super.onViewAdded(child);
+        if (mAppliedPanelSwipeAlpha < 1f) {
+            child.setTransitionAlpha(mAppliedPanelSwipeAlpha);
+        }
         if (child instanceof ExpandableView) {
             onViewAddedInternal((ExpandableView) child);
         }
@@ -4321,6 +4335,7 @@ public class NotificationStackScrollLayout
         mColorOsOutsideTapPending = false;
         mDynamicBarMediaTouchActive = false;
         mMiuiShadeAnimator.cancel();
+        applyPanelSwipeAlpha(1f);
         mAmbientState.setMiuiShadeAnimationEnabled(false);
         mMiuiTouchOffsetX = 0f;
         mMiuiTouchOffsetY = 0f;
@@ -6132,6 +6147,36 @@ public class NotificationStackScrollLayout
         mKeyguardBottomPadding = keyguardBottomPadding;
     }
 
+    public void setPanelSwipeInProgress(boolean inProgress) {
+        mPanelSwipeInProgress = inProgress;
+        mMiuiShadeAnimator.setSwiping(inProgress);
+        if (inProgress) {
+            mAnimateNextTopPaddingChange = false;
+            mTopPaddingNeedsAnimation = false;
+        } else {
+            mPanelSwipeProgress = -1f;
+            applyPanelSwipeAlpha(1f);
+            invalidate();
+        }
+    }
+
+    public void setPanelSwipeProgress(float progress, int width) {
+        if (mPanelSwipeProgress < 0f) {
+            mPanelSwipeFromQs = progress >= 0.5f;
+        }
+        mPanelSwipeProgress = progress;
+        mPanelSwipeWidth = width;
+        invalidate();
+    }
+
+    private void applyPanelSwipeAlpha(float alpha) {
+        if (mAppliedPanelSwipeAlpha == alpha) return;
+        mAppliedPanelSwipeAlpha = alpha;
+        for (int i = 0; i < getChildCount(); i++) {
+            getChildAt(i).setTransitionAlpha(alpha);
+        }
+    }
+
     public void setShouldShowShelfOnly(boolean shouldShowShelfOnly) {
         mShouldShowShelfOnly = shouldShowShelfOnly;
         updateAlgorithmLayoutMinHeight();
@@ -7143,14 +7188,24 @@ public class NotificationStackScrollLayout
                 mShouldUseRoundedRectClipping
                         ? mRoundedRectClippingBottom + mRoundedRectClippingYTranslation
                         : getHeight());
+        if (mPanelSwipeInProgress && mPanelSwipeProgress >= 0f) {
+            mCachedRootHeight = Math.max(1f, getRootView().getHeight());
+            float swipeAlpha = 1f - AxQsPanelMotion.panelSwipeAlpha(mPanelSwipeProgress);
+            applyPanelSwipeAlpha(swipeAlpha);
+        } else if (mAppliedPanelSwipeAlpha < 1f) {
+            applyPanelSwipeAlpha(1f);
+        }
         AxAmbientStateEx axAmbientStateEx = Dependency.get(AxAmbientStateEx.class);
         axAmbientStateEx.setSkipDrawNotificationRowCount(0);
         if (mBlurEffect != null) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
             // reuse the cached RenderNode to blur
-            mBlurNode.setPosition(0, 0, canvas.getWidth(), canvas.getHeight());
+            int swipeOverflow = mPanelSwipeInProgress ? (int) Math.ceil(mPanelSwipeWidth * 0.25f) : 0;
+            mBlurNode.setPosition(-swipeOverflow, 0,
+                    canvas.getWidth() + swipeOverflow, canvas.getHeight());
             mBlurNode.setRenderEffect(mBlurEffect);
             Canvas blurCanvas = mBlurNode.beginRecording();
+            blurCanvas.translate(swipeOverflow, 0f);
             // draw all the children (except HUNs) on the blurred canvas
             super.dispatchDraw(blurCanvas);
             mBlurNode.endRecording();
@@ -7170,9 +7225,11 @@ public class NotificationStackScrollLayout
                             || !mMiuiShadeAnimator.shouldDraw(child)) continue;
                     int saveCountForColorOs = mColorOsRevealAnimator.prepareCanvas(canvas, child);
                     int saveCountForMiui = mMiuiShadeAnimator.prepareCanvas(canvas, child);
+                    int saveCountForSwipe = preparePanelSwipeCanvas(canvas, child);
                     try {
                         super.drawChild(canvas, child, getDrawingTime());
                     } finally {
+                        if (saveCountForSwipe >= 0) canvas.restoreToCount(saveCountForSwipe);
                         if (saveCountForMiui >= 0) canvas.restoreToCount(saveCountForMiui);
                         if (saveCountForColorOs >= 0) canvas.restoreToCount(saveCountForColorOs);
                     }
@@ -7200,6 +7257,16 @@ public class NotificationStackScrollLayout
                     mRoundedRectClippingBottom + mRoundedRectClippingYTranslation + overflow);
             return;
         }
+        if (mPanelSwipeInProgress) {
+            if (mShouldUseRoundedRectClipping) {
+                canvas.clipRect(
+                        mRoundedRectClippingLeft - mPanelSwipeWidth,
+                        mRoundedRectClippingTop + mRoundedRectClippingYTranslation,
+                        mRoundedRectClippingRight + mPanelSwipeWidth,
+                        mRoundedRectClippingBottom + mRoundedRectClippingYTranslation);
+            }
+            return;
+        }
         if (mShouldUseRoundedRectClipping) {
             // clip by the positive path if it is defined
             canvas.clipPath(mRoundedClipPath);
@@ -7217,12 +7284,24 @@ public class NotificationStackScrollLayout
         }
         final int colorOsSaveCount = mColorOsRevealAnimator.prepareCanvas(canvas, child);
         final int miuiSaveCount = mMiuiShadeAnimator.prepareCanvas(canvas, child);
+        final int swipeSaveCount = preparePanelSwipeCanvas(canvas, child);
         try {
             return drawChildInternal(canvas, child, drawingTime);
         } finally {
+            if (swipeSaveCount >= 0) canvas.restoreToCount(swipeSaveCount);
             if (miuiSaveCount >= 0) canvas.restoreToCount(miuiSaveCount);
             if (colorOsSaveCount >= 0) canvas.restoreToCount(colorOsSaveCount);
         }
+    }
+
+    private int preparePanelSwipeCanvas(Canvas canvas, View child) {
+        if (!mPanelSwipeInProgress || mPanelSwipeProgress < 0f) return -1;
+        float depth = (getTop() + child.getY()) / mCachedRootHeight;
+        float translation = AxQsPanelMotion.panelRowOffset(
+                mPanelSwipeProgress, mPanelSwipeFromQs, depth, mPanelSwipeWidth);
+        int saveCount = canvas.save();
+        canvas.translate(translation, 0f);
+        return saveCount;
     }
 
     private boolean drawChildInternal(Canvas canvas, View child, long drawingTime) {

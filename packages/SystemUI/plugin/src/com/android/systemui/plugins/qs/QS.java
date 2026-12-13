@@ -211,6 +211,9 @@ public interface QS extends FragmentBase {
 
     default void setForceQsEvent(boolean forceQsEvent) {}
 
+    /** Progress of the side swipe between QS (1) and notifications (0), -1 when idle. */
+    default void setPanelSwipeProgress(float progress) {}
+
     /** Whether the shade was pulled from the left half (HyperOS style corner animation). */
     default void setQsExpansionFromLeft(boolean fromLeft) {}
 
