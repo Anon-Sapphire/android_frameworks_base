@@ -1387,6 +1387,24 @@ public final class NotificationPanelViewController implements
                 shelfOnly && !mSplitShadeEnabled);
     }
 
+    /**
+     * Touching a separate QS panel while it settles must not drop it back to the notification
+     * panel: keep the QS state the running animation would have reset.
+     */
+    private void cancelHeightAnimatorForTouch() {
+        if (mHeightAnimator == null || mBarState != SHADE || mDozing
+                || !mQsController.isSeparateShade()
+                || (!mQsController.getExpanded() && !mQsController.isExpandImmediate())) {
+            cancelHeightAnimator();
+            return;
+        }
+        float overExpansion = mOverExpansion;
+        boolean expandImmediate = mQsController.isExpandImmediate();
+        cancelHeightAnimator();
+        setOverExpansion(overExpansion);
+        mQsController.setExpandImmediate(expandImmediate);
+    }
+
     @VisibleForTesting
     void cancelHeightAnimator() {
         if (mHeightAnimator != null) {
@@ -4102,7 +4120,7 @@ public final class NotificationPanelViewController implements
                     mDownTime = mSystemClock.uptimeMillis();
                     mTouchDownCancelAnimator = mAnimatingOnDown && isClosing();
                     if (mAnimatingOnDown && isClosing()) {
-                        cancelHeightAnimator();
+                        cancelHeightAnimatorForTouch();
                         mTouchSlopExceeded = true;
                         mShadeLog.v("NotificationPanelViewController MotionEvent intercepted:"
                                 + " mAnimatingOnDown: true, isClosing(): true");
@@ -4163,7 +4181,7 @@ public final class NotificationPanelViewController implements
                         if ((h < -touchSlop
                                 || ((openShadeWithoutHun || mAnimatingOnDown) && hAbs > touchSlop))
                                 && hAbs > Math.abs(x - mInitialExpandX)) {
-                            cancelHeightAnimator();
+                            cancelHeightAnimatorForTouch();
                             if (mPanelClosedOnDown && mQsController.isOpenQsEvent(event)) {
                                 mQsController.setExpandImmediate(true);
                                 setShowShelfOnly(true);
@@ -4411,7 +4429,7 @@ public final class NotificationPanelViewController implements
                     if (!mGestureWaitForTouchSlop || regularHeightAnimationRunning) {
                         mTouchSlopExceeded = regularHeightAnimationRunning
                                 || mTouchSlopExceededBeforeDown;
-                        cancelHeightAnimator();
+                        cancelHeightAnimatorForTouch();
                         onTrackingStarted();
                     }
                     if (isFullyCollapsed() && !mHeadsUpManager.hasPinnedHeadsUp()
@@ -4480,7 +4498,7 @@ public final class NotificationPanelViewController implements
                                 startExpandMotion(x, y, false /* startTracking */, mExpandedHeight);
                                 h = 0;
                             }
-                            cancelHeightAnimator();
+                            cancelHeightAnimatorForTouch();
                             onTrackingStarted();
                         }
                     }

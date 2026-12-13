@@ -1312,8 +1312,15 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private boolean useMiuiShadeAnimation() {
-        return mMiuiAnimationSetting && mBarState == StatusBarState.SHADE && !mDozing
+        // HyperOS control center style: only the separate quick panel animates this way.
+        return mMiuiAnimationSetting && mAxQsShadePolicy.isSeparateShade()
+                && mBarState == StatusBarState.SHADE && !mDozing
                 && !isCustomizing() && mTransitioningToFullShadeProgress == 0f;
+    }
+
+    /** Whether QS and notifications are shown as separate panels. */
+    boolean isSeparateShade() {
+        return mAxQsShadePolicy.isSeparateShade();
     }
 
     /** Touch on QS content while the shade is still settling open. */
