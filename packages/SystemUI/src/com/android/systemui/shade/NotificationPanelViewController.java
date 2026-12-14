@@ -1801,7 +1801,13 @@ public final class NotificationPanelViewController implements
                 mShadeLog.logFlingExpands(vel, vectorVel, interactionType,
                         this.mFlingAnimationUtils.getMinVelocityPxPerSecond(),
                         mExpandedFraction > 0.5f, mAllowExpandForSmallExpansion);
-                if (Math.abs(vectorVel) < this.mFlingAnimationUtils.getMinVelocityPxPerSecond()) {
+                if (vel == 0f && vectorVel == 0f && y - mInitialExpandY > 8f * mTouchSlop) {
+                    // A quick flick whose moves never reached the panel (they went to the
+                    // status bar / QS path) has no velocity samples. It still travelled well
+                    // down the screen: open, like a fling.
+                    expands = true;
+                } else if (Math.abs(vectorVel)
+                        < this.mFlingAnimationUtils.getMinVelocityPxPerSecond()) {
                     expands = shouldExpandWhenNotFlinging();
                 } else {
                     expands = vel > 0;
