@@ -274,7 +274,10 @@ constructor(
     }
 
     companion object {
-        private const val LOW_UDFPS_THRESHOLD = 0.93f
+        // The chip between the shortcut buttons is about 56dp tall and bottom aligned with them:
+        // a sensor ending below ~86% of the screen reaches into it (sapphire ends at ~91%), so
+        // the chip goes above the fingerprint icon instead.
+        private const val LOW_UDFPS_THRESHOLD = 0.86f
         private const val NO_OUTSIDE_COLLAPSE = -1L
         private const val SAME_GESTURE_TOLERANCE_MS = 100L
     }

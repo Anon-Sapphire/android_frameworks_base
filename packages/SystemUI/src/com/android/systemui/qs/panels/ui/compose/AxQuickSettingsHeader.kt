@@ -589,18 +589,12 @@ private fun NotificationSettingsButton(tint: Color, background: Color, onClick: 
             Modifier.size(40.dp).axHeaderBackground(gradient, background, shape).lunarisQsRim(rim, shape),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(20.dp)) {
-                Icon(
-                    painterResource(R.drawable.ic_notification_bell),
-                    stringResource(R.string.notification_settings_button_description),
-                    Modifier.size(18.dp).align(Alignment.BottomStart),
-                    tint = iconColor,
-                )
-                Icon(
-                    painterResource(R.drawable.ic_settings), null,
-                    Modifier.size(10.dp).align(Alignment.TopEnd), tint = iconColor,
-                )
-            }
+            Icon(
+                painterResource(R.drawable.notif_footer_btn_settings),
+                stringResource(R.string.notification_settings_button_description),
+                Modifier.size(20.dp),
+                tint = iconColor,
+            )
         }
     }
 }

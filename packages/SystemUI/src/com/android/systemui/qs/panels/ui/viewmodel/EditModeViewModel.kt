@@ -54,6 +54,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import android.os.SystemClock
+import com.android.systemui.qs.panels.domain.model.EditTilesModel
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @SysUISingleton
@@ -108,15 +112,9 @@ constructor(
     val tiles: Flow<List<EditTileViewModel>> =
         isEditing.flatMapLatest { isEditing ->
             if (isEditing) {
-                val editTilesData = editTilesListInteractor.getTilesToEdit()
-                // Query only the non current platform tiles, as any current tile is clearly
-                // available
-                val unavailable =
-                    tilesAvailabilityInteractor.getUnavailableTiles(
-                        editTilesData.stockTiles
-                            .map { it.tileSpec }
-                            .minus(currentTilesInteractor.currentTilesSpecs.toSet())
-                    )
+                val prepared = takePreparedEditData() ?: loadEditData()
+                val editTilesData = prepared.first
+                val unavailable = prepared.second
                 currentTilesInteractor.currentTiles
                     .map { tiles ->
                         val currentSpecs = tiles.map { it.spec }
@@ -169,6 +167,48 @@ constructor(
             }
         }
 
+    @Volatile private var preparedEditData: Pair<EditTilesModel, Set<TileSpec>>? = null
+    private var preparedAt = 0L
+    private var prepareJob: Job? = null
+
+    private suspend fun loadEditData(): Pair<EditTilesModel, Set<TileSpec>> {
+        val editTilesData = editTilesListInteractor.getTilesToEdit()
+        // Query only the non current platform tiles, as any current tile is clearly available
+        val unavailable =
+            tilesAvailabilityInteractor.getUnavailableTiles(
+                editTilesData.stockTiles
+                    .map { it.tileSpec }
+                    .minus(currentTilesInteractor.currentTilesSpecs.toSet())
+            )
+        return editTilesData to unavailable
+    }
+
+    private fun takePreparedEditData(): Pair<EditTilesModel, Set<TileSpec>>? {
+        val data = preparedEditData
+        preparedEditData = null
+        return data?.takeIf { SystemClock.uptimeMillis() - preparedAt < PREPARED_MAX_AGE_MS }
+    }
+
+    /**
+     * Loads the editor's tile list (installed tile services, tile availability) while Quick
+     * Settings is open, so the editor opens at once instead of waiting for it.
+     */
+    fun prepareEditData(delayMs: Long) {
+        if (isEditing.value || prepareJob?.isActive == true) return
+        val data = preparedEditData
+        if (data != null && SystemClock.uptimeMillis() - preparedAt < PREPARED_MAX_AGE_MS / 2) return
+        prepareJob =
+            applicationScope.launch {
+                delay(delayMs)
+                if (isEditing.value) return@launch
+                val loaded = loadEditData()
+                if (!isEditing.value) {
+                    preparedEditData = loaded
+                    preparedAt = SystemClock.uptimeMillis()
+                }
+            }
+    }
+
     /** @see isEditing */
     fun startEditing() {
         startEditing(openPanelSettings = false)
@@ -176,6 +216,7 @@ constructor(
 
     fun startEditing(openPanelSettings: Boolean) {
         if (!isEditing.value) {
+            prepareJob?.cancel()
             _isPanelSettingsOpen.value = openPanelSettings
             uiEventLogger.log(QSEditEvent.QS_EDIT_OPEN)
         }
@@ -316,5 +357,9 @@ private class DiffCallback(
 
     override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
         return areItemsTheSame(oldItemPosition, newItemPosition)
+    }
+
+    private companion object {
+        const val PREPARED_MAX_AGE_MS = 10 * 60 * 1000L
     }
 }

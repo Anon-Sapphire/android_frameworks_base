@@ -1175,6 +1175,12 @@ constructor(
                                 }
                             }
                             .let { state -> { state.value } }
+                    val axQsShown = isListening()
+                    LaunchedEffect(axQsShown) {
+                        if (axQsShown) {
+                            viewModel.containerViewModel.editModeViewModel.prepareEditData(1200)
+                        }
+                    }
 
                     if (viewModel.isQsEnabled) {
                         Box(
@@ -1344,6 +1350,12 @@ constructor(
                                 }
                             }
                             .let { state -> { state.value } }
+                    val axQsShown = isListening()
+                    LaunchedEffect(axQsShown) {
+                        if (axQsShown) {
+                            viewModel.containerViewModel.editModeViewModel.prepareEditData(1200)
+                        }
+                    }
 
                     Box(
                         modifier =

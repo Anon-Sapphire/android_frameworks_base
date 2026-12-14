@@ -151,10 +151,17 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.ui.dialog.viewmodel.ModeTileViewModel
 import kotlinx.coroutines.delay
 
+private val axStringIds = HashMap<String, Int>()
+
 @Composable
 private fun axString(resName: String, fallback: String): String {
     val context = LocalContext.current
-    val id = remember(resName) { context.resources.getIdentifier(resName, "string", context.packageName) }
+    val id =
+        remember(resName) {
+            axStringIds.getOrPut(resName) {
+                context.resources.getIdentifier(resName, "string", context.packageName)
+            }
+        }
     return if (id != 0) stringResource(id) else fallback
 }
 
@@ -979,7 +986,14 @@ private fun AxEditableGrid(
                     listState.items.flatMap { listOf(it.id) + it.value.memberSpecs }.toSet()
                 }
             }
-        AxAvailableControls(
+        var axPickerReady by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            // Below the editable grids, off screen when the editor opens: build it a moment later
+            // so the editor shows without waiting for all the live control previews.
+            delay(350)
+            axPickerReady = true
+        }
+        if (axPickerReady) AxAvailableControls(
             allTiles = allTiles,
             currentIds = currentIds,
             controlColumns = pickerControlColumns,
