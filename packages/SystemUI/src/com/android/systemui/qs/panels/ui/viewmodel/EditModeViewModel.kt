@@ -59,6 +59,9 @@ import kotlinx.coroutines.Job
 import android.os.SystemClock
 import com.android.systemui.qs.panels.domain.model.EditTilesModel
 
+// How long QS editor data prepared in the background stays fresh.
+private const val PREPARED_MAX_AGE_MS = 10 * 60 * 1000L
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @SysUISingleton
 class EditModeViewModel
@@ -359,7 +362,4 @@ private class DiffCallback(
         return areItemsTheSame(oldItemPosition, newItemPosition)
     }
 
-    private companion object {
-        const val PREPARED_MAX_AGE_MS = 10 * 60 * 1000L
-    }
 }
