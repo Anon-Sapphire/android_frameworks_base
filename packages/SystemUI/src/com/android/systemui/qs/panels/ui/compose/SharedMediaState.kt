@@ -35,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.android.systemui.media.MediaSessionManager as newMediaSessionManager
 
 private fun boostSaturation(color: Int, amount: Float = 0.20f): Int {
     val hsv = FloatArray(3)
@@ -76,20 +75,8 @@ internal fun rememberMediaState(): SharedMediaState {
 
     var mediaState by remember { mutableStateOf(SharedMediaState()) }
 
-    DisposableEffect(Unit) {
-        val newManager = newMediaSessionManager.get()
-        val colorListener = object : newMediaSessionManager.MediaDataListener {
-            override fun onMediaColorsChanged(color: Int) {
-                val boosted = boostSaturation(color)
-                Handler(Looper.getMainLooper()).post {
-                    mediaState = mediaState.copy(albumArtTint = Color(boosted))
-                }
-            }
-        }
-        newManager.addListener(colorListener)
-        onDispose { newManager.removeListener(colorListener) }
-    }
-
+    // Axion: the Lunaris MediaSessionManager singleton does not exist here (Axion has its own,
+    // injected, in axion_sdk), so the album-art tint listener is left out.
     DisposableEffect(Unit) {
         var controllerCallback: MediaController.Callback? = null
         var currentController: MediaController? = null
