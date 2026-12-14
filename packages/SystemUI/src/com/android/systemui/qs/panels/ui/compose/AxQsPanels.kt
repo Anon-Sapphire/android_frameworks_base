@@ -610,7 +610,6 @@ internal fun AxHeaderButton(
                     backgroundBrush = gradient.backgroundBrush(),
                 ),
             onClick = onClick,
-            onLongClick = onLongClick,
             modifier = modifier.semantics { role = Role.Button },
             useModifierBasedImplementation = true,
             defaultMinSize = false,
