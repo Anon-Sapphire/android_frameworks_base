@@ -865,12 +865,14 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         float region = w * 1.f / 4.f; // TODO overlay region fraction?
         boolean showQsOverride = false;
 
-        if (isMistSeparateShade() && mBarState == StatusBarState.SHADE) {
+        if (separateShade || isMistSeparateShade()) {
+            // HyperOS layout: the half of the screen where the finger lands picks the panel.
+            // Use the screen position, not the panel-local one, so a moved or not yet
+            // measured panel can never flip the side.
+            final float screenW = mResources.getDisplayMetrics().widthPixels;
             showQsOverride = action == MotionEvent.ACTION_DOWN
-                    && mMistQsShadePolicy.get().isSeparateQuickPanelGesture(x, w);
-        } else if (separateShade) {
-            showQsOverride = action == MotionEvent.ACTION_DOWN
-                    && mAxQsShadePolicy.isSeparateQuickPanelGesture(x, w);
+                    && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(),
+                            screenW > 0f ? screenW : w);
         } else {
             switch (mOneFingerQuickSettingsIntercept) {
                 case 1: // Right side pulldown
@@ -1332,9 +1334,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mSeparateShadeGesturePending = !isSynthesizedDown && !mDozing
                 && mBarState == StatusBarState.SHADE
                 && (mAxQsShadePolicy.isSeparateShade() || isMistSeparateShade())
-                && (collapsedOnDown || (event.getY() < mStatusBarMinHeight
+                && (collapsedOnDown || mShadeExpandedFraction < 0.1f
+                        || (event.getY() < mStatusBarMinHeight
                         && mPanelViewControllerLazy.get().isClosing()));
         mSeparateShadeGestureOpensQs = mSeparateShadeGesturePending && isOpenQsEvent(event);
+        Log.d("AxShadeSide", "down rawX=" + event.getRawX() + " collapsed=" + collapsedOnDown
+                + " frac=" + mShadeExpandedFraction + " pending=" + mSeparateShadeGesturePending
+                + " qs=" + mSeparateShadeGestureOpensQs + " synth=" + isSynthesizedDown);
     }
 
     void setShadeExpansion(float expandedHeight, float expandedFraction) {
@@ -2205,6 +2211,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     /** Launcher swipe-down: pick QS or notifications from where the gesture started. */
     void prepareSeparateShade(MotionEvent event) {
         mSeparateShadeGesturePending = false;
+        Log.d("AxShadeSide", "launcher pull action=" + event.getActionMasked()
+                + " rawX=" + event.getRawX() + " qs=" + isOpenQsEvent(event));
         prepareSeparateShade(isOpenQsEvent(event));
     }
 

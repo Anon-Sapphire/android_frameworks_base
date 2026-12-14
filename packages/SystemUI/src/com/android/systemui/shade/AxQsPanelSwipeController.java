@@ -110,7 +110,7 @@ final class AxQsPanelSwipeController {
                     resetTouch();
                     return false;
                 }
-                if (Math.abs(dx) > mTouchSlop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                if (Math.abs(dx) > mTouchSlop * 2f && Math.abs(dx) > Math.abs(dy) * 2.5f) {
                     if (!mActive && ((mOriginalQs && dx < 0f)
                             || (!mOriginalQs && dx > 0f))) {
                         resetTouch();
