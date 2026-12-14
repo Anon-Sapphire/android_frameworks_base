@@ -39,13 +39,42 @@ class IslandBlurRenderer(private val view: View) {
     private var visible = true
     private var enabled = true
     private var surfaceAlpha = 255
+    /** Alpha passed to the last draw, before the fade of the parents. */
+    private var drawAlpha = 255
+    private var appliedAlpha = -1
+
+    // The blur is a window-level region: it does not follow the alpha of the views above it.
+    // Follow it here, so a fading parent (lockscreen on unlock) takes the blur with it.
+    private val fadeListener = android.view.ViewTreeObserver.OnPreDrawListener {
+        drawable?.let { d ->
+            if (appliedAlpha >= 0) {
+                val a = (drawAlpha * parentsAlpha()).roundToInt().coerceIn(0, 255)
+                if (a != appliedAlpha) { appliedAlpha = a; d.alpha = a }
+            }
+        }
+        true
+    }
+
+    private fun parentsAlpha(): Float {
+        var a = 1f
+        var v: View? = view
+        while (v != null) {
+            if (v.visibility != View.VISIBLE) return 0f
+            a *= v.alpha * v.transitionAlpha
+            if (a <= 0f) return 0f
+            v = v.parent as? View
+        }
+        return a
+    }
 
     fun onAttachedToWindow() {
         attached = true
+        view.viewTreeObserver.addOnPreDrawListener(fadeListener)
     }
 
     fun onDetachedFromWindow() {
         attached = false
+        view.viewTreeObserver.removeOnPreDrawListener(fadeListener)
         clear()
         drawable?.callback = null
         drawable = null
@@ -71,6 +100,7 @@ class IslandBlurRenderer(private val view: View) {
         drawable?.let {
             it.setBlurRadius(0)
             it.alpha = 0
+            appliedAlpha = -1
             it.setBounds(0, 0, 0, 0)
         }
     }
@@ -127,7 +157,9 @@ class IslandBlurRenderer(private val view: View) {
         )
         blur.setCornerRadius(cornerRadius)
         blur.setColor(overlayColor)
-        blur.alpha = alpha.coerceIn(0, 255)
+        drawAlpha = alpha.coerceIn(0, 255)
+        appliedAlpha = (drawAlpha * parentsAlpha()).roundToInt().coerceIn(0, 255)
+        blur.alpha = appliedAlpha
         blur.setBounds(left, top, right, bottom)
         blur.draw(canvas)
         return true
