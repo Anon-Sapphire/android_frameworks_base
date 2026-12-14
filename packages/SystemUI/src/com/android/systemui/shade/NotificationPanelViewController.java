@@ -4319,6 +4319,11 @@ public final class NotificationPanelViewController implements
                     event, isFullyCollapsed(), isShadeOrQsHeightAnimationRunning())) {
                 if (event.getActionMasked() != MotionEvent.ACTION_MOVE) {
                     mShadeLog.logMotionEvent(event, "onTouch: handleQsTouch handled event");
+                } else {
+                    // QS takes the moves of a pull that opens QS (separate shade), but the
+                    // panel still flings on UP: keep its velocity tracker fed, or a quick
+                    // flick reads as zero velocity and the panel falls back closed.
+                    addMovement(event);
                 }
                 return true;
             }
