@@ -885,6 +885,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         showQsOverride &= mBarState == StatusBarState.SHADE;
 
+        if (separateShade || isMistSeparateShade()) {
+            // Fixed HyperOS layout: only the screen half picks the panel. No two-finger,
+            // stylus or mouse shortcut can open QS from the notification side.
+            return showQsOverride;
+        }
         return twoFingerDrag || showQsOverride || stylusButtonClickDrag || mouseButtonClickDrag;
     }
 
