@@ -109,8 +109,6 @@ import com.android.systemui.qs.panels.ui.viewmodel.LocalLunarisFlashlightSliderV
 import com.android.systemui.qs.shared.model.CategoryAndName
 import com.android.systemui.qs.shared.model.TileCategory
 import com.android.systemui.qs.shared.model.groupAndSort
-import com.android.systemui.qs.tiles.AutoBrightnessTile
-import com.android.systemui.qs.tiles.SoundTile
 import com.android.systemui.qs.tiles.ringer.animateRingerTileShape
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.ui.dialog.viewmodel.ModeTileViewModel
@@ -169,7 +167,7 @@ internal sealed interface AxAddItem : CategoryAndName {
 }
 
 internal fun isHiddenLegacyAxQsTile(spec: String): Boolean =
-    spec == AutoBrightnessTile.TILE_SPEC || spec == SoundTile.TILE_SPEC
+    spec == "autobrightness" || spec == "sound"
 
 @Composable
 internal fun AxAvailableControls(
