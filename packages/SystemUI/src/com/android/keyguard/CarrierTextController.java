@@ -66,7 +66,6 @@ public class CarrierTextController extends ViewController<CarrierText> {
         mCarrierTextManager = carrierTextManagerBuilder
                 .setShowAirplaneMode(mView.getShowAirplaneMode())
                 .setShowMissingSim(mView.getShowMissingSim())
-                .setUseLockscreenCarrierSettings(true)
                 .setDebugLocationString(mView.getDebugLocation())
                 .build();
         mKeyguardUpdateMonitor = keyguardUpdateMonitor;
