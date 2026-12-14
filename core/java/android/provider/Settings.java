@@ -6762,6 +6762,48 @@ public final class Settings {
         public static final String QS_SHOW_DATA_USAGE = "qs_show_data_usage";
 
         /**
+         * Modular QS setting (Lunaris).
+         * @hide
+         */
+        public static final String QS_SPLIT_SHADE = "qs_split_shade";
+
+        /**
+         * Modular QS setting (Lunaris).
+         * @hide
+         */
+        public static final String QS_SPLIT_NOTIFICATION = "qs_split_notification";
+
+        /**
+         * Modular QS setting (Lunaris).
+         * @hide
+         */
+        public static final String QS_SHOW_DATA_USAGE_TILE = "qs_show_data_usage_tile";
+
+        /**
+         * Modular QS setting (Lunaris).
+         * @hide
+         */
+        public static final String DUAL_TARGET_TILE_STYLE = "dual_target_tile_style";
+
+        /**
+         * Modular QS setting (Lunaris).
+         * @hide
+         */
+        public static final String QS_BRIGHTNESS_SLIDER_HAPTIC = "qs_brightness_slider_haptic";
+
+        /**
+         * Modular QS setting (Lunaris).
+         * @hide
+         */
+        public static final String QS_VOLUME_SLIDER_HAPTIC = "qs_volume_slider_haptic";
+
+        /**
+         * Modular QS setting (Lunaris).
+         * @hide
+         */
+        public static final String MEDIA_WAVEFORM_SEEKBAR = "media_waveform_seekbar";
+
+        /**
          * Persist setting for showing either daily or weekly data usage in the QS footer.
          * @hide
          */

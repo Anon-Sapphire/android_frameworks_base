@@ -1063,7 +1063,6 @@ private class ArcFlashlightCardBlurView(
         super.onAttachedToWindow()
         blurDrawable =
             viewRootImpl?.createBackgroundBlurDrawable()?.apply {
-                setApplyRenderNodeAlpha(true)
             }
         windowManager?.addCrossWindowBlurEnabledListener(blurEnabledListener)
         applyBlurState(windowManager?.isCrossWindowBlurEnabled == true)

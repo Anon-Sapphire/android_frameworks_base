@@ -222,7 +222,7 @@ private fun CompactFooterIcon(
     if (model == null) return
     CompactFooterButton(
         onClick = model.onClick,
-        onLongClick = model.onLongClick,
+        onLongClick = null,
         modifier = modifier,
     ) { contentColor ->
         SystemUiIcon(

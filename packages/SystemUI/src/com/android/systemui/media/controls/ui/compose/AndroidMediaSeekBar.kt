@@ -85,9 +85,7 @@ internal fun AndroidMediaSeekBar(
                         MediaSeekBarStyle.COS -> CosSeekBar(context)
                         MediaSeekBarStyle.WAVEFORM ->
                             WaveformSeekBar(context).apply {
-                                followsMediaColors = false
-                                setWaveformColor(tint.defaultColor)
-                                setThumbColor(tint.defaultColor)
+                                setMediaColor(tint.defaultColor)
                             }
                         MediaSeekBarStyle.DEFAULT ->
                             SeekBar(context).apply {
@@ -189,8 +187,7 @@ internal fun AndroidMediaSeekBar(
                     seekBar.progressTintList = tint
                     seekBar.thumbTintList = tint
                     (seekBar as? WaveformSeekBar)?.apply {
-                        setWaveformColor(tint.defaultColor)
-                        setThumbColor(tint.defaultColor)
+                        setMediaColor(tint.defaultColor)
                     }
                 }
                 if (seekBar.progressBackgroundTintList != backgroundTint) {
