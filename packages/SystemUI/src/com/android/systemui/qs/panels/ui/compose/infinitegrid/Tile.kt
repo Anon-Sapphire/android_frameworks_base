@@ -18,6 +18,8 @@
 
 package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
+import android.provider.Settings
+import android.os.UserHandle
 import android.content.Context
 import android.content.res.Resources
 import android.os.Trace
@@ -657,4 +659,16 @@ private object TileDefaults {
 private fun resources(): Resources {
     LocalConfiguration.current
     return LocalResources.current
+}
+
+@Composable
+fun rememberTileHaptic(): Boolean {
+    return rememberObservedSetting(Settings.System.QS_TILE_HAPTIC, true) { ctx ->
+        Settings.System.getIntForUser(
+            ctx.contentResolver,
+            Settings.System.QS_TILE_HAPTIC,
+            1,
+            UserHandle.USER_CURRENT
+        ) != 0
+    }
 }

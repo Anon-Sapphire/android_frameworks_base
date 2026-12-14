@@ -6740,6 +6740,22 @@ public final class Settings {
         public static final String SHOW_APP_VOLUME = "show_app_volume";
 
         /**
+         * @hide
+         */
+        public static final String QS_TILE_ALTERNATE_COLOR = "qs_tile_alternate_color";
+
+        /**
+         * @hide
+         */
+        public static final String QS_TILE_HAPTIC = "qs_tile_haptic";
+
+        /**
+         * Select QS tile animation style
+         * @hide
+         */
+        public static final String QS_TILE_ANIMATION_STYLE = "qs_tile_animation_style";
+
+        /**
          * Whether to show daily/weekly data usage in the QS footer.
          * @hide
          */
