@@ -17,6 +17,11 @@
 package com.android.systemui.qs
 
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.Settings
 import com.android.systemui.qs.flags.MistQsMode
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.flags.SystemExitRestarter
@@ -56,8 +61,26 @@ constructor(
         }
     }
 
+    // The Modular QS switch (AxionParts) swaps the whole QS design: restart to rebuild the graph.
+    private val mistSettingObserver =
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                val enabled =
+                    MistQsMode.readEnabled(userTracker.userContext, userTracker.userId)
+                if (enabled != MistQsMode.isEnabled) {
+                    restarter.restartSystemUI("Quick Settings design changed")
+                }
+            }
+        }
+
     override fun start() {
         userTracker.addCallback(userChangedCallback, mainExecutor)
+        userTracker.userContext.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(MistQsMode.SETTING),
+            false,
+            mistSettingObserver,
+            UserHandle.USER_ALL,
+        )
         fragmentService.addFragmentInstantiationProvider(
             MistQSFragmentCompose::class.java,
             mistQsFragmentComposeProvider,
