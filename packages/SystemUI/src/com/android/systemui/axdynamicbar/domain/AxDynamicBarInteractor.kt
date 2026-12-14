@@ -285,7 +285,10 @@ constructor(
             }
             if (text != null && text.isNotEmpty()) {
                 val event = IslandEvent.KeyguardIndication(
-                    text = text.toString(),
+                    // The pill is one line tall: join multi-line indications (charging
+                    // details come on a second line) so nothing is cut off.
+                    text = text.toString().lines().map { it.trim() }
+                        .filter { it.isNotEmpty() }.joinToString(" · "),
                     indicationType = indicationType,
                 )
                 repository.updateIndicationEvent(event)
