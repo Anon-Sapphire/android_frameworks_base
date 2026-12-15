@@ -1341,8 +1341,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 && (mAxQsShadePolicy.isSeparateShade() || isMistSeparateShade())
                 && (collapsedOnDown || mShadeExpandedFraction < 0.1f
                         || (event.getY() < mStatusBarMinHeight
-                        && mPanelViewControllerLazy.get().isClosing()));
-        mSeparateShadeGestureOpensQs = mSeparateShadeGesturePending && isOpenQsEvent(event);
+                        && (mPanelViewControllerLazy.get().isClosing()
+                                || mShadeExpandedFraction < 1f)));
+        mSeparateShadeGestureOpensQs = mSeparateShadeGesturePending
+                && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(),
+                        mResources.getDisplayMetrics().widthPixels);
         Log.d("AxShadeSide", "down rawX=" + event.getRawX() + " collapsed=" + collapsedOnDown
                 + " frac=" + mShadeExpandedFraction + " pending=" + mSeparateShadeGesturePending
                 + " qs=" + mSeparateShadeGestureOpensQs + " synth=" + isSynthesizedDown);
@@ -2216,9 +2219,14 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     /** Launcher swipe-down: pick QS or notifications from where the gesture started. */
     void prepareSeparateShade(MotionEvent event) {
         mSeparateShadeGesturePending = false;
+        // The launcher may hand over a move event, so decide from the screen half directly
+        // instead of the down-only check in isOpenQsEvent().
+        final float screenW = mResources.getDisplayMetrics().widthPixels;
+        final boolean openQs = screenW > 0f
+                && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(), screenW);
         Log.d("AxShadeSide", "launcher pull action=" + event.getActionMasked()
-                + " rawX=" + event.getRawX() + " qs=" + isOpenQsEvent(event));
-        prepareSeparateShade(isOpenQsEvent(event));
+                + " rawX=" + event.getRawX() + " qs=" + openQs);
+        prepareSeparateShade(openQs);
     }
 
     private void prepareSeparateShade(boolean openQs) {
