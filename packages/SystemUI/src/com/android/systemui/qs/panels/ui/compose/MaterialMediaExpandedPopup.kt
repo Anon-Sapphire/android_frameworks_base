@@ -81,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -96,6 +97,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.blur.AxBlurSurfaceDefaults
 import com.android.axion.blur.axBlurBackground
+import com.android.axion.blur.rememberAxBlurEnabled
 import com.android.settingslib.media.MediaOutputConstants
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
@@ -118,6 +120,10 @@ internal fun MaterialMediaExpandedPopup(
     val view = LocalView.current
     val controller = mediaState.controller
     val seekBarStyle = rememberMediaSeekBarStyle()
+    // Without blur the card is the opaque tile colour, which is light in a light theme.
+    val blurOn = rememberAxBlurEnabled()
+    val cardColor = CustomColorScheme.current.qsTileColor
+    val onCard = if (!blurOn && cardColor.luminance() > 0.5f) Color.Black else Color.White
     val artwork =
         remember(mediaState.albumArt, context.resources) {
             mediaState.albumArt?.let { BitmapDrawable(context.resources, it) }
@@ -258,7 +264,7 @@ internal fun MaterialMediaExpandedPopup(
                 ) {
                     Text(
                         text = "Media player",
-                        color = Color.White,
+                        color = onCard,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -273,7 +279,7 @@ internal fun MaterialMediaExpandedPopup(
                         Icon(
                             imageVector = deviceIcon,
                             contentDescription = "Audio Output",
-                            tint = Color.White,
+                            tint = onCard,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -295,13 +301,13 @@ internal fun MaterialMediaExpandedPopup(
                     } else {
                         Box(
                             modifier =
-                                Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.15f)),
+                                Modifier.fillMaxSize().background(onCard.copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.Filled.MusicNote,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.6f),
+                                tint = onCard.copy(alpha = 0.6f),
                                 modifier = Modifier.size(64.dp),
                             )
                         }
@@ -319,7 +325,7 @@ internal fun MaterialMediaExpandedPopup(
 
                 Text(
                     text = mediaState.title ?: "Not Playing",
-                    color = Color.White,
+                    color = onCard,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -329,7 +335,7 @@ internal fun MaterialMediaExpandedPopup(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = mediaState.artist,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = onCard.copy(alpha = 0.7f),
                         fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -370,8 +376,8 @@ internal fun MaterialMediaExpandedPopup(
                                     formatMs(positionMs.toLong()),
                                     formatMs(durationMs),
                                 ),
-                            color = Color.White,
-                            backgroundColor = Color.White.copy(alpha = 0.25f),
+                            color = onCard,
+                            backgroundColor = onCard.copy(alpha = 0.25f),
                             modifier = Modifier.fillMaxWidth().height(34.dp),
                         )
                     }
@@ -404,14 +410,14 @@ internal fun MaterialMediaExpandedPopup(
                                 Modifier.fillMaxWidth()
                                     .height(3.dp)
                                     .clip(RoundedCornerShape(1.5.dp))
-                                    .background(Color.White.copy(alpha = 0.25f))
+                                    .background(onCard.copy(alpha = 0.25f))
                         )
                         Box(
                             modifier =
                                 Modifier.fillMaxWidth(progressFraction)
                                     .height(3.dp)
                                     .clip(RoundedCornerShape(1.5.dp))
-                                    .background(Color.White)
+                                    .background(onCard)
                         )
                     }
                 }
@@ -421,12 +427,12 @@ internal fun MaterialMediaExpandedPopup(
                 ) {
                     Text(
                         formatMs(positionMs.toLong()),
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = onCard.copy(alpha = 0.6f),
                         fontSize = 12.sp,
                     )
                     Text(
                         formatMs(durationMs),
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = onCard.copy(alpha = 0.6f),
                         fontSize = 12.sp,
                     )
                 }
@@ -445,7 +451,7 @@ internal fun MaterialMediaExpandedPopup(
                         Icon(
                             Icons.Filled.SkipPrevious,
                             contentDescription = "Previous",
-                            tint = Color.White,
+                            tint = onCard,
                             modifier = Modifier.size(30.dp),
                         )
                     }
@@ -454,7 +460,7 @@ internal fun MaterialMediaExpandedPopup(
                         modifier =
                             Modifier.size(56.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.25f)),
+                                .background(onCard.copy(alpha = 0.25f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         IconButton(
@@ -479,7 +485,7 @@ internal fun MaterialMediaExpandedPopup(
                                     imageVector =
                                         if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (playing) "Pause" else "Play",
-                                    tint = Color.White,
+                                    tint = onCard,
                                     modifier = Modifier.size(32.dp),
                                 )
                             }
@@ -493,7 +499,7 @@ internal fun MaterialMediaExpandedPopup(
                         Icon(
                             Icons.Filled.SkipNext,
                             contentDescription = "Next",
-                            tint = Color.White,
+                            tint = onCard,
                             modifier = Modifier.size(30.dp),
                         )
                     }
@@ -517,7 +523,7 @@ internal fun MaterialMediaExpandedPopup(
                     Icon(
                         Icons.Filled.VolumeDown,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.7f),
+                        tint = onCard.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp),
                     )
 
@@ -553,21 +559,21 @@ internal fun MaterialMediaExpandedPopup(
                                 Modifier.fillMaxWidth()
                                     .height(3.dp)
                                     .clip(RoundedCornerShape(1.5.dp))
-                                    .background(Color.White.copy(alpha = 0.25f))
+                                    .background(onCard.copy(alpha = 0.25f))
                         )
                         Box(
                             modifier =
                                 Modifier.fillMaxWidth(volumeFraction)
                                     .height(3.dp)
                                     .clip(RoundedCornerShape(1.5.dp))
-                                    .background(Color.White)
+                                    .background(onCard)
                         )
                     }
 
                     Icon(
                         Icons.Filled.VolumeUp,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.7f),
+                        tint = onCard.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
