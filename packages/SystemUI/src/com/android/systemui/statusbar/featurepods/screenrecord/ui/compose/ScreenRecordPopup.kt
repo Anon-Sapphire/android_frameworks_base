@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.featurepods.screenrecord.ui.compose
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import com.android.systemui.axdynamicbar.ui.compose.axLoopTween
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -68,13 +69,13 @@ fun ScreenRecordPopup(
     val pulseScale by pulse.animateFloat(
         initialValue = 0.9f,
         targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "rec_scale",
     )
     val pulseAlpha by pulse.animateFloat(
         initialValue = 0.3f,
         targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "rec_alpha",
     )
 

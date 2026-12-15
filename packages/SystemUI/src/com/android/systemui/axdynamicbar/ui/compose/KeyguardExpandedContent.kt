@@ -734,7 +734,7 @@ private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActio
     val pulseTransition = rememberInfiniteTransition(label = "timer_pulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 1f, targetValue = if (remainingMs < 10_000L) 1.06f else 1f,
-        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(axLoopTween(500), RepeatMode.Reverse),
         label = "timer_pulse_scale",
     )
 

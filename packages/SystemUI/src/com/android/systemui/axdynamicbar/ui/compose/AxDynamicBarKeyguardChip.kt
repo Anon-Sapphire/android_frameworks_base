@@ -1162,7 +1162,7 @@ private fun AnimatedChargingBoltIcon(color: Color, iconSize: Dp = BatteryIconSiz
         initialValue = 0.5f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            tween(800, easing = FastOutSlowInEasing),
+            axLoopTween(800, easing = FastOutSlowInEasing),
             RepeatMode.Reverse,
         ),
         label = "kg_bolt_glow",

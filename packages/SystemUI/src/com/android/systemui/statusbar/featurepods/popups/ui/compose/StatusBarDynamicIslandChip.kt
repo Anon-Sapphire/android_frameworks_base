@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.view.HapticFeedbackConstants
+import com.android.systemui.axdynamicbar.ui.compose.axLoopTween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -520,7 +521,7 @@ private fun ChargingChipGlyph(pulse: Boolean, modifier: Modifier = Modifier) {
                     targetValue = 1f,
                     animationSpec =
                         infiniteRepeatable(
-                            tween(800, easing = FastOutSlowInEasing),
+                            axLoopTween(800, easing = FastOutSlowInEasing),
                             RepeatMode.Reverse,
                         ),
                     label = "charging_bolt_alpha",
@@ -644,7 +645,7 @@ private fun CollapsedGlyphBadge(
             initialValue = 0.92f,
             targetValue = 1.08f,
             animationSpec =
-                infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "breathe",
         )
     val recScale by
@@ -652,7 +653,7 @@ private fun CollapsedGlyphBadge(
             initialValue = 0.9f,
             targetValue = 1.12f,
             animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "rec_scale",
         )
     val recAlpha by
@@ -660,7 +661,7 @@ private fun CollapsedGlyphBadge(
             initialValue = 0.45f,
             targetValue = 1f,
             animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "rec_alpha",
         )
     val spin by
@@ -668,7 +669,7 @@ private fun CollapsedGlyphBadge(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec =
-                infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
+                infiniteRepeatable(axLoopTween(4000, easing = LinearEasing), RepeatMode.Restart),
             label = "spin",
         )
 

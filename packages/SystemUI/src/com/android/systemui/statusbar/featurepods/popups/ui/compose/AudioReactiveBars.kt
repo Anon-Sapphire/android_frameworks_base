@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.graphics.drawable.Drawable
+import com.android.systemui.axdynamicbar.ui.compose.axLoopTween
 import android.media.audiofx.Visualizer
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
@@ -314,7 +315,7 @@ private fun rememberIdleBarLevels(enabled: Boolean): Array<State<Float>>? {
             initialValue = start,
             targetValue = end,
             animationSpec = InfiniteRepeatableSpec(
-                animation = tween(
+                animation = axLoopTween(
                     durationMillis = cfg.durationMs,
                     delayMillis = cfg.phaseOffsetMs,
                     easing = FastOutSlowInEasing,

@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.featurepods.alarm.ui.compose
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import com.android.systemui.axdynamicbar.ui.compose.axLoopTween
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -67,7 +68,7 @@ fun AlarmPopup(
     val pulseScale by pulse.animateFloat(
         initialValue = 0.95f,
         targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(axLoopTween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "alarm_scale",
     )
 

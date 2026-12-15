@@ -311,7 +311,7 @@ private fun AospChipPillIcon(
             val pulseAlpha by transition.animateFloat(
                 initialValue = 1f,
                 targetValue = AlphaDisabled,
-                animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                animationSpec = infiniteRepeatable(axLoopTween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "aosp_icononly_alpha",
             )
             Box(modifier = Modifier.size(SizeBadge).graphicsLayer { this.alpha = pulseAlpha }) {
@@ -323,7 +323,7 @@ private fun AospChipPillIcon(
             val pulseAlpha by transition.animateFloat(
                 initialValue = 1f,
                 targetValue = AlphaSubtle,
-                animationSpec = infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                animationSpec = infiniteRepeatable(axLoopTween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "aosp_screenrec_alpha",
             )
             Box(modifier = Modifier.size(SizeBadge).graphicsLayer { this.alpha = pulseAlpha }) {
@@ -349,7 +349,7 @@ private fun BlinkingDotIcon(color: Color, isAnimating: Boolean = true) {
                 initialValue = 1f,
                 targetValue = AlphaSubtle,
                 animationSpec =
-                    infiniteRepeatable(tween(550, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                    infiniteRepeatable(axLoopTween(550, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "blink_alpha",
             )
         Canvas(modifier = Modifier.size(SizeBadge)) { drawCircle(color = color.copy(alpha = alpha)) }
@@ -365,7 +365,7 @@ private fun AnimatedTrophyIcon(color: Color) {
     val shimmer by transition.animateFloat(
         initialValue = 0.6f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "trophy_shimmer",
     )
 
@@ -437,7 +437,7 @@ private fun AnimatedHotspotIcon(color: Color) {
             initialValue = 0f,
             targetValue = 3f,
             animationSpec =
-                infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Restart),
+                infiniteRepeatable(axLoopTween(2000, easing = LinearEasing), RepeatMode.Restart),
             label = "hotspot_sweep",
         )
     Canvas(modifier = Modifier.size(SizeBadge)) {
@@ -468,7 +468,7 @@ private fun AnimatedNowPlayingIcon(color: Color) {
             initialValue = 0f,
             targetValue = 1f,
             animationSpec =
-                infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "np_bounce",
         )
     Canvas(modifier = Modifier.size(SizeBadge)) {
@@ -498,7 +498,7 @@ private fun AnimatedBluetoothIcon(color: Color) {
             initialValue = 0.5f,
             targetValue = 1f,
             animationSpec =
-                infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "bt_alpha",
         )
     Canvas(modifier = Modifier.size(SizeBadge)) {
@@ -523,7 +523,7 @@ private fun AnimatedShieldIcon(color: Color) {
             initialValue = 0.5f,
             targetValue = 1f,
             animationSpec =
-                infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "shield_glow",
         )
     val shieldPath = remember { Path() }
@@ -556,7 +556,7 @@ private fun AnimatedClipboardIcon(color: Color) {
             targetValue = 1f,
             animationSpec =
                 infiniteRepeatable(
-                    tween(1500, easing = FastOutSlowInEasing),
+                    axLoopTween(1500, easing = FastOutSlowInEasing),
                     RepeatMode.Reverse,
                 ),
             label = "clip_slide",
@@ -598,7 +598,7 @@ private fun AnimatedBoltIcon(color: Color) {
             initialValue = 0.5f,
             targetValue = 1f,
             animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "bolt_glow",
         )
     val boltPath = remember { Path() }
@@ -627,7 +627,7 @@ private fun AnimatedBellIcon(color: Color, isAnimating: Boolean = true) {
                 initialValue = -8f,
                 targetValue = 8f,
                 animationSpec =
-                    infiniteRepeatable(tween(400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                    infiniteRepeatable(axLoopTween(400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "bell_swing",
             )
         swing = animatedSwing
@@ -667,7 +667,7 @@ private fun AnimatedHourglassIcon(color: Color, isAnimating: Boolean = true) {
                 initialValue = 0f,
                 targetValue = 180f,
                 animationSpec =
-                    infiniteRepeatable(tween(2000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                    infiniteRepeatable(axLoopTween(2000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "hg_angle",
             )
         angle = animatedAngle
@@ -710,7 +710,7 @@ private fun AnimatedTickIcon(color: Color, isRunning: Boolean) {
                 targetValue = 360f,
                 animationSpec =
                     infiniteRepeatable(
-                        tween(1500, easing = LinearEasing),
+                        axLoopTween(1500, easing = LinearEasing),
                         RepeatMode.Restart,
                     ),
                 label = "tick_angle",
@@ -760,7 +760,7 @@ private fun RingerIcon(event: IslandEvent.RingerMode, tint: Color? = null) {
             val scale by transition.animateFloat(
                 initialValue = 1f,
                 targetValue = 1.12f,
-                animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                animationSpec = infiniteRepeatable(axLoopTween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "ringer_normal_scale",
             )
             Icon(
@@ -778,7 +778,7 @@ private fun RingerIcon(event: IslandEvent.RingerMode, tint: Color? = null) {
             val alpha by transition.animateFloat(
                 initialValue = 1f,
                 targetValue = AlphaDisabled,
-                animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                animationSpec = infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "ringer_silent_alpha",
             )
             Icon(
@@ -800,7 +800,7 @@ private fun AnimatedOngoingIcon(color: Color) {
             initialValue = 0f,
             targetValue = 360f,
             animationSpec =
-                infiniteRepeatable(tween(2500, easing = LinearEasing), RepeatMode.Restart),
+                infiniteRepeatable(axLoopTween(2500, easing = LinearEasing), RepeatMode.Restart),
             label = "ongoing_rot",
         )
     Canvas(modifier = Modifier.size(SizeBadge)) {
@@ -916,7 +916,7 @@ private fun AnimatedDownloadIcon(color: Color) {
         initialValue = -1.5f,
         targetValue = 1.5f,
         animationSpec = infiniteRepeatable(
-            tween(800, easing = FastOutSlowInEasing),
+            axLoopTween(800, easing = FastOutSlowInEasing),
             RepeatMode.Reverse,
         ),
         label = "arrow_bounce",
@@ -1078,7 +1078,7 @@ private fun KeyguardIndicationIcon(event: IslandEvent.KeyguardIndication, tint: 
             val transition = rememberInfiniteTransition(label = "kg_bio")
             val sweep by transition.animateFloat(
                 initialValue = 60f, targetValue = 300f,
-                animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                animationSpec = infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "kg_bio_sweep",
             )
             Canvas(modifier = Modifier.size(SizeBadge)) {
@@ -1335,7 +1335,7 @@ private fun AudioRecordingPillIcon(event: IslandEvent.AudioRecording, tint: Colo
         val pulseAlpha by transition.animateFloat(
             initialValue = 1f,
             targetValue = AlphaSubtle,
-            animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(axLoopTween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "audio_rec_alpha",
         )
         Icon(
@@ -1544,7 +1544,7 @@ fun PulsingDot(color: Color, size: Dp = 8.dp, durationMs: Int = 600, minAlpha: F
             initialValue = 1f,
             targetValue = minAlpha,
             animationSpec =
-                infiniteRepeatable(tween(durationMs, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(durationMs, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "pulse_alpha",
         )
     Box(modifier = Modifier.size(size).clip(CircleShape).background(color.copy(alpha = alpha)))
@@ -1560,7 +1560,7 @@ fun WaveformAnimation(color: Color, modifier: Modifier = Modifier.size(34.dp, 20
                 initialValue = 0f,
                 targetValue = 2f * PI.toFloat(),
                 animationSpec =
-                    infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                    infiniteRepeatable(axLoopTween(900, easing = LinearEasing), RepeatMode.Restart),
                 label = "wave_phase",
             )
     } else {

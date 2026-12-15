@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.os.BatteryManager
+import com.android.systemui.axdynamicbar.ui.compose.axLoopTween
 import android.widget.TextClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -862,7 +863,7 @@ private fun Modifier.lunarisBarStatusPulse(enabled: Boolean): Modifier {
             initialValue = 1f,
             targetValue = 0.45f,
             animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "lunarisbar_status_icon_alpha",
         )
     return graphicsLayer { alpha = pulseAlpha }
