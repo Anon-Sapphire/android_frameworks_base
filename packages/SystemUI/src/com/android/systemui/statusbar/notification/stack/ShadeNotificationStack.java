@@ -44,9 +44,9 @@ class ShadeNotificationStack {
     /** Number of card edges that stay fully visible below the front card. */
     private static final int VISIBLE_EDGES = 2;
     /** How far each edge sticks out below the card in front of it. */
-    private static final float PEEK_DP = 10f;
+    private static final float PEEK_DP = 13f;
     private static final float SCALE_STEP = 0.05f;
-    private static final float ALPHA_STEP = 0.18f;
+    private static final float ALPHA_STEP = 0.1f;
     /** Only used for the drawing order, too small to cast a visible shadow. */
     private static final float Z_STEP = 0.1f;
 
