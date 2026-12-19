@@ -55,6 +55,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         ExpandableNotificationRow.DismissButtonTargetVisibilityListener {
 
     private final BlurEngine mAxBlur;
+    private final NotificationRim mRim;
     private float mTransientBlurFraction = 1f;
     private final Rect mBackgroundBounds = new Rect();
     private final boolean mDontModifyCorners;
@@ -91,6 +92,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     public NotificationBackgroundView(Context context, AttributeSet attrs) {
         super(context, attrs);
         mAxBlur = new BlurEngine(this);
+        mRim = NotificationRim.getInstance(context);
         mAxBlur.setOverlayColor(SurfaceEffectColors.surfaceEffect1(getContext()));
         mDontModifyCorners = getResources().getBoolean(R.bool.config_clipNotificationsToOutline);
         mLightColoredStatefulColors = getResources().getColorStateList(
@@ -109,7 +111,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        mRim.addView(this);
         updateAxBlurOverlayColor();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        mRim.removeView(this);
     }
 
     @Override
@@ -168,6 +177,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                     mBackground.setBounds(backgroundBounds);
                     mBackground.draw(canvas);
                 }
+                drawRim(canvas, backgroundBounds);
             }
 
             canvas.restore();
@@ -275,6 +285,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                     drawable.setAlpha(savedAlpha);
                 }
             }
+            drawRim(canvas, mBackgroundBounds);
         }
     }
 
@@ -304,6 +315,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 bounds.bottom,
                 mCornerRadii,
                 effectiveAlpha);
+    }
+
+    private void drawRim(Canvas canvas, Rect bounds) {
+        mRim.draw(canvas, bounds, mCornerRadii[0], mCornerRadii[4],
+                getResources().getDisplayMetrics().density, mBackground.getAlpha());
     }
 
     private boolean shouldDrawFallbackBackground(boolean drewAxBlur) {
