@@ -10748,6 +10748,16 @@ public final class Settings {
                 "doze_always_on_wallpaper_enabled";
 
         /**
+         * Indicates whether doze should show only the fingerprint icon.
+         * <p>
+         * Type: int (0 for false, 1 for true)
+         *
+         * @hide
+         */
+        @Readable
+        public static final String DOZE_FP_ONLY = "doze_fp_only";
+
+        /**
          * Whether the device should pulse on pick up gesture.
          * @hide
          */
@@ -13444,6 +13454,14 @@ public final class Settings {
          * @hide
          */
         public static final String DOZE_PICK_UP_GESTURE_AMBIENT = "doze_pick_up_gesture_ambient";
+
+        /**
+         * Whether pickup gestures that show ambient display should show only the fingerprint icon.
+         * @hide
+         */
+        @Readable
+        public static final String DOZE_PICK_UP_GESTURE_AMBIENT_FP_ONLY =
+                "doze_pick_up_gesture_ambient_fp_only";
 
         /**
          * Keys we no longer back up under the current schema, but want to continue to
