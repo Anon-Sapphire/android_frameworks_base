@@ -257,7 +257,13 @@ fun SmallTileContent(
     val loadedDrawable =
         remember(icon, context, themeVer) {
             when (icon) {
-                is Icon.Loaded -> icon.drawable
+                // The same icon can be on screen at two sizes (tile, stack, brightness card), and
+                // an animated drawable holds its size and animation, so do not share it.
+                is Icon.Loaded ->
+                    (icon.drawable as? AnimatedVectorDrawable)
+                        ?.constantState
+                        ?.newDrawable(context.resources, context.theme)
+                        ?: icon.drawable
                 is Icon.Resource -> ThemeIconController.getThemedQsIcon(context, icon.resId)
                     ?: context.getDrawable(icon.resId)
             }

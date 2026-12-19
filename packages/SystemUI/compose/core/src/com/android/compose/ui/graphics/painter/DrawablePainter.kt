@@ -129,8 +129,12 @@ public class DrawablePainter(public val drawable: Drawable) : Painter(), Remembe
             // Reading this ensures that we invalidate when invalidateDrawable() is called
             drawInvalidateTick
 
-            // Update the Drawable's bounds
+            // Update the Drawable's bounds. It is drawn right below, so a change must not ask for
+            // another frame: two painters that share a drawable would redraw each other forever.
+            val currentCallback = drawable.callback
+            drawable.callback = null
             drawable.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+            drawable.callback = currentCallback
 
             canvas.withSave { drawable.draw(canvas.nativeCanvas) }
         }
