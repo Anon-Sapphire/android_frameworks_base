@@ -119,6 +119,8 @@ constructor(
 
     var activeMediaPackageProvider: (() -> String?)? = null
 
+    private var restoring = false
+
     private val seenNotificationKeys = mutableSetOf<String>()
     private val seenMessagingTimestamps = mutableMapOf<String, Long>()
 
@@ -559,7 +561,7 @@ constructor(
                     )
                 activeNotifications[sbn.key] = sbn
                 onNotificationPosted?.invoke(event)
-                notificationFlow.tryEmit(event)
+                if (!restoring) notificationFlow.tryEmit(event)
             }
         }
 
@@ -599,6 +601,32 @@ constructor(
         recorderNotifKey = null
         pauseStartMs = 0L
         accumulatedPauseMs = 0L
+    }
+
+    /**
+     * Adds the events of notifications that are already in the shade but have none: they were
+     * posted before this class started listening or, with [includeDismissed], their event was
+     * dismissed while the notification stayed. Never alerts. Must be called on the main thread.
+     */
+    fun restoreNotifications(sbns: Collection<StatusBarNotification>, includeDismissed: Boolean) {
+        if (!listening) return
+        val shown = _notificationEvents.value.mapTo(HashSet()) { it.sbn.key }
+        val missing = sbns.filter { sbn ->
+            !sbn.isOngoing && sbn.key !in shown &&
+                (includeDismissed || sbn.key !in activeNotifications)
+        }
+        if (missing.isEmpty()) return
+        restoring = true
+        try {
+            missing.sortedBy { it.postTime }.forEach { sbn ->
+                seenNotificationKeys.remove(sbn.key)
+                seenMessagingTimestamps.remove(sbn.key)
+                scrimListener.onNotificationPosted(sbn)
+            }
+        } finally {
+            restoring = false
+        }
+        _notificationEvents.value = _notificationEvents.value.sortedByDescending { it.sbn.postTime }
     }
 
     fun dismissNotification(event: IslandEvent.Notification) {

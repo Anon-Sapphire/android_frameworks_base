@@ -24,6 +24,7 @@ import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
 import com.android.systemui.statusbar.notification.interruption.KeyguardNotificationVisibilityProvider
@@ -135,6 +136,7 @@ constructor(
     companion object {
         private const val TAG = "AxDynamicBarInteractor"
         private const val NOTIF_ALERT_DURATION_MS = 4500L
+        private const val NOTIF_RESTORE_DELAY_MS = 500L
 
         private fun IslandEvent.Notification.isActiveCall(): Boolean {
             val extras = sbn.notification?.extras ?: return false
@@ -246,6 +248,15 @@ constructor(
                         _lockscreenPrivacyTick.update { it + 1 }
                     }
                 }
+
+                override fun onEntryAdded(entry: NotificationEntry) {
+                    applicationScope.launch {
+                        // Let a new notification reach the repository the normal way first, so it
+                        // still alerts. Only the ones SystemUI finds at startup are left then.
+                        delay(NOTIF_RESTORE_DELAY_MS)
+                        restoreNotificationEvents(includeDismissed = false)
+                    }
+                }
             }
         )
 
@@ -258,6 +269,9 @@ constructor(
                 override fun onStateChanged(newState: Int) {
                     _isOnKeyguard.value = newState == StatusBarState.KEYGUARD
                     if (newState != StatusBarState.SHADE) dismissNotificationAlert()
+                    if (newState == StatusBarState.KEYGUARD) {
+                        restoreNotificationEvents(includeDismissed = true)
+                    }
                     updateChipVisibility()
                 }
 
@@ -309,8 +323,10 @@ constructor(
                 Triple(enabled, keyguardEnabled, pillEnabled)
             }.collect { (enabled, keyguardEnabled, pillEnabled) ->
                 if (!settings.isNotificationEventsActive()) dismissNotificationAlert()
-                if (enabled || keyguardEnabled || pillEnabled) repository.startListening()
-                else {
+                if (enabled || keyguardEnabled || pillEnabled) {
+                    repository.startListening()
+                    restoreNotificationEvents(includeDismissed = false)
+                } else {
                     repository.stopListening()
                     autoDismissJobs.values.forEach { it.cancel() }
                     autoDismissJobs.clear()
@@ -467,6 +483,14 @@ constructor(
                     )
             }
         }
+    }
+
+    /** The lock screen hides notifications only while the pill has an event for them. */
+    private fun restoreNotificationEvents(includeDismissed: Boolean) {
+        repository.notification.restoreNotifications(
+            notifCollection.allNotifs.map { it.sbn },
+            includeDismissed,
+        )
     }
 
     fun cycleNext() {
