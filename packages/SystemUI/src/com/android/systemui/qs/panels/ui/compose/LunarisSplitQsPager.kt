@@ -414,6 +414,7 @@ internal fun ContentScope.LunarisSplitQsPager(
                             expansionFromLeft = expansionFromLeft,
                             animationResetSequence = animationResetSequence,
                             layoutOverride = AxQsLayout.QS_NETWORK,
+                            pageVisible = isPageVisible,
                             modifier = Modifier.fillMaxSize().padding(top = topPadding),
                         )
                         SplitPageQuickEditButton(
@@ -453,6 +454,7 @@ internal fun ContentScope.LunarisSplitQsPager(
                             expansionFromLeft = expansionFromLeft,
                             animationResetSequence = animationResetSequence,
                             layoutOverride = AxQsLayout.QS_CUSTOM,
+                            pageVisible = isPageVisible,
                             modifier = Modifier.fillMaxSize().padding(top = topPadding),
                         )
                         SplitPageQuickEditButton(

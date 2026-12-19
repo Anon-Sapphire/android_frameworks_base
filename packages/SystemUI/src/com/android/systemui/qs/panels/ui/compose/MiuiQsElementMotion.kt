@@ -330,6 +330,48 @@ internal fun rememberMiuiQsPanelMotion(
     return motion
 }
 
+private data class MiuiQsItemPlacement(
+    val ready: Boolean,
+    val withinViewport: Boolean,
+    val center: Offset,
+    val panel: Rect,
+) {
+    fun cornerX(fromLeft: Boolean): Float = if (fromLeft) panel.left else panel.right
+
+    fun distance(motion: MiuiQsPanelMotion, originY: Float, fromLeft: Boolean): Float {
+        if (!ready) return 0f
+        val viewport = motion.viewportSize()
+        return MiuiQsMotion.distance(
+            center.x, center.y, cornerX(fromLeft), originY,
+            if (viewport.width > 0f) viewport.width else panel.width,
+            if (viewport.height > 0f) viewport.height else panel.height,
+        )
+    }
+}
+
+private fun miuiQsItemPlacement(
+    motion: MiuiQsPanelMotion,
+    geometry: MiuiQsGridGeometry,
+    itemId: String,
+): MiuiQsItemPlacement {
+    val itemBounds = geometry.itemBounds[itemId]
+    val origin = geometry.origin
+    val panel = motion.bounds
+    return MiuiQsItemPlacement(
+        ready =
+            geometry.placed && itemBounds != null && itemBounds.width > 0f &&
+                itemBounds.height > 0f && panel.width > 0f && panel.height > 0f,
+        withinViewport =
+            itemBounds != null &&
+                origin.x + itemBounds.left < panel.right &&
+                origin.x + itemBounds.right > panel.left &&
+                origin.y + itemBounds.top < panel.bottom &&
+                origin.y + itemBounds.bottom > panel.top,
+        center = origin + (itemBounds?.center ?: Offset.Zero),
+        panel = panel,
+    )
+}
+
 @Composable
 internal fun Modifier.miuiQsElementMotion(
     motion: MiuiQsPanelMotion,
@@ -338,7 +380,7 @@ internal fun Modifier.miuiQsElementMotion(
     canAnimate: () -> Boolean,
     rowTranslationX: () -> Float,
     rowTranslationY: () -> Float = { 0f },
-    originY: Float = motion.headerY,
+    originY: () -> Float = { motion.headerY },
 ): Modifier {
     val resetSequence = motion.resetSequence()
     return miuiQsElementMotionLayer(
@@ -354,39 +396,23 @@ private fun Modifier.miuiQsElementMotionLayer(
     canAnimate: () -> Boolean,
     rowTranslationX: () -> Float,
     rowTranslationY: () -> Float,
-    originY: Float,
+    originY: () -> Float,
     resetSequence: Int,
 ): Modifier {
     var lastResetSequence by remember(motion) { mutableIntStateOf(resetSequence) }
-    val freshCycle = lastResetSequence != resetSequence
-    val itemBounds = geometry.itemBounds[itemId]
-    val panel = motion.bounds
-    val ready =
-        geometry.placed && itemBounds != null && itemBounds.width > 0f && itemBounds.height > 0f &&
-            panel.width > 0f && panel.height > 0f
-    val withinViewport =
-        itemBounds != null &&
-            geometry.origin.x + itemBounds.left < panel.right &&
-            geometry.origin.x + itemBounds.right > panel.left &&
-            geometry.origin.y + itemBounds.top < panel.bottom &&
-            geometry.origin.y + itemBounds.bottom > panel.top
-    val center = geometry.origin + (itemBounds?.center ?: Offset.Zero)
-    val fromLeft = if (freshCycle) motion.gestureFromLeft() else motion.fromLeft
-    val cornerX = if (fromLeft) panel.left else panel.right
-    val viewport = motion.viewportSize()
-    val distance =
-        if (ready) {
-            MiuiQsMotion.distance(
-                center.x, center.y, cornerX, originY,
-                if (viewport.width > 0f) viewport.width else panel.width,
-                if (viewport.height > 0f) viewport.height else panel.height,
-            )
-        } else 0f
+    // Not read during composition: the grid moves while the panel opens and scrolls, and reading
+    // its position here would recompose every tile each time.
+    val currentOriginY by rememberUpdatedState(originY)
+    val placement =
+        remember(motion, geometry, itemId) {
+            derivedStateOf { miuiQsItemPlacement(motion, geometry, itemId) }
+        }
+    val ready by remember(placement) { derivedStateOf { placement.value.ready } }
     val currentCanAnimate by rememberUpdatedState(canAnimate)
-    val currentReady by rememberUpdatedState(ready)
-    val currentVisibleInViewport by rememberUpdatedState(!ready || withinViewport)
-    val active by remember(motion) {
-        derivedStateOf { currentCanAnimate() && currentVisibleInViewport }
+    val active by remember(motion, placement) {
+        derivedStateOf {
+            currentCanAnimate() && placement.value.let { !it.ready || it.withinViewport }
+        }
     }
     val initial = remember(motion) {
         when {
@@ -403,14 +429,14 @@ private fun Modifier.miuiQsElementMotionLayer(
     val swiping by remember(motion) { derivedStateOf { motion.swiping() } }
     val closed by remember(motion) { derivedStateOf { motion.expansion() <= 0f } }
     val fullyExpanded by remember(motion) { derivedStateOf { motion.expansion() >= 1f } }
-    val target by remember(motion) {
+    val target by remember(motion, placement) {
         derivedStateOf {
             MiuiQsMotion.itemTarget(
                 closed, fullyExpanded, motion.showing, active, currentCanAnimate(), swiping
             )
         }
     }
-    val resetNow by remember(motion) {
+    val resetNow by remember(motion, placement) {
         derivedStateOf { closed || swiping || !active }
     }
     val jobs = remember(motion) { MiuiQsAnimationJobs() }
@@ -424,15 +450,15 @@ private fun Modifier.miuiQsElementMotionLayer(
             }
         }
     }
-    val running = remember(motion) {
+    val running = remember(motion, placement) {
         derivedStateOf {
-            active && currentReady &&
+            active && placement.value.ready &&
                 (delaying || appearanceProgress.isRunning || horizontal.isRunning ||
                     vertical.isRunning || appearanceProgress.value != target ||
                     horizontal.value != target || vertical.value != target)
         }
     }
-    DisposableEffect(motion) {
+    DisposableEffect(motion, running) {
         val token = Any()
         motion.registerAnimation(
             token,
@@ -448,6 +474,11 @@ private fun Modifier.miuiQsElementMotionLayer(
     LaunchedEffect(motion, resetSequence, ready, target, resetNow, motion.interacting) {
         jobs.animation = currentCoroutineContext().job
         val cycleChanged = lastResetSequence != resetSequence
+        val distance =
+            placement.value.distance(
+                motion, currentOriginY(),
+                fromLeft = if (cycleChanged) motion.gestureFromLeft() else motion.fromLeft,
+            )
         if (cycleChanged) {
             lastResetSequence = resetSequence
             if (!motion.interacting && !swiping && currentCanAnimate()) {
@@ -486,6 +517,9 @@ private fun Modifier.miuiQsElementMotionLayer(
         }
     }
     return graphicsLayer {
+        val item = placement.value
+        val fromLeft =
+            if (lastResetSequence != resetSequence) motion.gestureFromLeft() else motion.fromLeft
         val holdExpanded = motion.swiping() || !active
         val currentAppearance = appearanceProgress.value
         val currentHorizontal = horizontal.value
@@ -499,19 +533,21 @@ private fun Modifier.miuiQsElementMotionLayer(
         val hValue = if (pendingReset) 0f else currentHorizontal
         val vValue = if (pendingReset) 0f else currentVertical
         alpha =
-            if (ready && !withinViewport && motion.animationsRunning) 0f
+            if (item.ready && !item.withinViewport && motion.animationsRunning) 0f
             else if (holdExpanded) 1f
-            else if (ready || initial == 1f) MiuiQsMotion.clamp(aValue)
+            else if (item.ready || initial == 1f) MiuiQsMotion.clamp(aValue)
             else 0f
         scaleX = if (holdExpanded) 1f else MiuiQsMotion.scale(aValue)
         scaleY = scaleX
         transformOrigin = TransformOrigin.Center
         translationX =
             (if (holdExpanded) 0f
-            else MiuiQsMotion.translation(center.x, cornerX, hValue)) + rowTranslationX()
+            else MiuiQsMotion.translation(item.center.x, item.cornerX(fromLeft), hValue)) +
+                rowTranslationX()
         translationY =
             (if (holdExpanded) 0f
-            else MiuiQsMotion.translation(center.y, originY, vValue)) + rowTranslationY()
+            else MiuiQsMotion.translation(item.center.y, currentOriginY(), vValue)) +
+                rowTranslationY()
     }
 }
 
@@ -530,7 +566,7 @@ internal fun Modifier.miuiQsHeaderMotion(
                 itemId = "header",
                 canAnimate = { true },
                 rowTranslationX = { 0f },
-                originY = motion.bounds.top,
+                originY = { motion.bounds.top },
             )
         )
 }

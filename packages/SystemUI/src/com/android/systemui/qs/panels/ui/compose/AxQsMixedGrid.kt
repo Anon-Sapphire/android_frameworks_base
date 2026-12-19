@@ -38,6 +38,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +108,7 @@ internal fun ContentScope.AxQsMixedGrid(
     layoutOverride: AxQsLayout? = null,
     centerVertically: Boolean = false,
     endPaddingOverride: Dp? = null,
+    pageVisible: () -> Boolean = { true },
 ) {
     val splitShade = viewModel.isInSplitShade && layoutOverride == null
     val landscapeLayout = !qqs && !splitShade && layoutOverride == null && axQsViewModel.useLandscapeLayout
@@ -320,10 +322,12 @@ internal fun ContentScope.AxQsMixedGrid(
     val separateQqs =
         qqs && !splitShade && axQsViewModel.panelMode == AxQsPanelMode.SEPARATE
     val qqsHideBypass = separateQqs && axQsViewModel.isQsBypassingShade
+    val currentPageVisible by rememberUpdatedState(pageVisible)
     val contentVisible by
         remember(viewModel, qqs, splitShade, qqsHideBypass, sharedLayout, holdExpandedContent) {
             derivedStateOf {
-                viewModel.isQsVisibleAndAnyShadeExpanded && !viewModel.isEditing &&
+                currentPageVisible() &&
+                    viewModel.isQsVisibleAndAnyShadeExpanded && !viewModel.isEditing &&
                     if (qqs) !qqsHideBypass && !viewModel.isQsFullyExpanded
                     else sharedLayout || splitShade || holdExpandedContent() ||
                         !viewModel.isQsFullyCollapsed
