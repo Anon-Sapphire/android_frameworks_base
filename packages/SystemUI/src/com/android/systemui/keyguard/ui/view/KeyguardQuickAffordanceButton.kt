@@ -21,11 +21,14 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
+import com.android.axion.blur.AxBlurConfig
 import com.android.axion.blur.BlurEngine
 import com.android.internal.R as AndroidR
 import com.android.systemui.animation.view.LaunchableImageView
 import com.android.systemui.common.shared.colors.SurfaceEffectColors
+import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur
 
 class KeyguardQuickAffordanceButton @JvmOverloads constructor(
     context: Context,
@@ -33,6 +36,8 @@ class KeyguardQuickAffordanceButton @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : LaunchableImageView(context, attrs, defStyleAttr) {
     private val blur = BlurEngine(this)
+    // Blurred once per wake; the live blur above is only used until the picture is ready.
+    private val stillBlur = KeyguardStaticBlur.Painter(this, /* underScrim= */ true)
     private var overlayColor = SurfaceEffectColors.surfaceEffect1(context)
 
     init {
@@ -48,6 +53,7 @@ class KeyguardQuickAffordanceButton @JvmOverloads constructor(
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         blur.onVisibilityAggregated(isVisible)
+        stillBlur.onVisibilityAggregated(isVisible)
         if (isVisible) {
             updateThemeColors()
         }
@@ -104,10 +110,28 @@ class KeyguardQuickAffordanceButton @JvmOverloads constructor(
             blur.clear()
             return
         }
+        if (drawStillBlur(canvas)) {
+            blur.setEnabled(false)
+            return
+        }
+        blur.setEnabled(true)
         blur.setOverlayColor(overlayColor)
         if (!blur.draw(canvas, this, 255)) {
             background?.let { it.setBounds(0, 0, width, height); it.draw(canvas) }
         }
+    }
+
+    private fun drawStillBlur(canvas: Canvas): Boolean {
+        val shape = background as? GradientDrawable ?: return false
+        if (shape.cornerRadii != null) return false
+        return stillBlur.draw(
+            canvas,
+            width,
+            height,
+            AxBlurConfig.getSystemBlurRadiusPx(context),
+            shape.cornerRadius,
+            overlayColor,
+        )
     }
 
     private fun textColorPrimary(): ColorStateList? {

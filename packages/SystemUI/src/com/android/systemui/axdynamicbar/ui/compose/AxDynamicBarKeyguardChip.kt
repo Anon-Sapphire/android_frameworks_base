@@ -10,6 +10,7 @@ import android.view.View
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.axion.blur.AxBlurColors
+import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur
 import com.android.systemui.statusbar.featurepods.popups.ui.view.IslandBlurRenderer
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
@@ -149,6 +150,10 @@ private val CountBadgeHeight = ChipHeight / 2
 
 private class MusicPillBlurHost(context: Context) : View(context) {
     private val blur = IslandBlurRenderer(this)
+    // Blurred once per wake; the live blur above is only used until the picture is ready.
+    private val stillBlur = KeyguardStaticBlur.Painter(this, /* underScrim= */ false)
+    // Same radius as IslandBlurRenderer.
+    private val blurRadiusPx = context.resources.displayMetrics.density * 20f
     // Axion ax_blur has no surfaceLightTint: same bright surface color at Lunaris's 0.4 alpha.
     private val overlayColor = AxBlurColors.surfaceBright(context) and 0x00FFFFFF or (0x66 shl 24)
 
@@ -170,6 +175,7 @@ private class MusicPillBlurHost(context: Context) : View(context) {
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         blur.onVisibilityAggregated(isVisible)
+        stillBlur.onVisibilityAggregated(isVisible)
     }
 
     override fun verifyDrawable(who: Drawable): Boolean =
@@ -177,6 +183,11 @@ private class MusicPillBlurHost(context: Context) : View(context) {
 
     override fun draw(canvas: Canvas) {
         if (width > 0 && height > 0) {
+            if (stillBlur.draw(
+                    canvas, width, height, blurRadiusPx, bgDrawable.cornerRadius, overlayColor)) {
+                blur.clear()
+                return
+            }
             bgDrawable.setBounds(0, 0, width, height)
             if (!blur.draw(canvas, 0, 0, width, height, bgDrawable.cornerRadius, overlayColor)) {
                 bgDrawable.setColor(overlayColor and 0x00FFFFFF or (0xCC shl 24))
