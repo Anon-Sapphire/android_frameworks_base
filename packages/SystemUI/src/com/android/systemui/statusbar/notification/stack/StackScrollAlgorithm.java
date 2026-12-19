@@ -85,6 +85,7 @@ public class StackScrollAlgorithm {
     private float mSmallCornerRadius;
     private float mLargeCornerRadius;
     private int mHeadsUpCyclingPadding;
+    private final ShadeNotificationStack mShadeNotificationStack;
 
     public StackScrollAlgorithm(
             Context context,
@@ -92,6 +93,7 @@ public class StackScrollAlgorithm {
             @Nullable HeadsUpAnimator headsUpAnimator) {
         mHostView = hostView;
         mHeadsUpAnimator = headsUpAnimator;
+        mShadeNotificationStack = new ShadeNotificationStack(hostView);
         initView(context);
     }
 
@@ -128,6 +130,16 @@ public class StackScrollAlgorithm {
         mSmallCornerRadius = res.getDimension(R.dimen.notification_corner_radius_small);
         mLargeCornerRadius = res.getDimension(R.dimen.notification_corner_radius);
         mHeadsUpAnimator.updateResources(context);
+        mShadeNotificationStack.updateResources(context);
+    }
+
+    /** Stack the notifications that do not fit in the shade instead of showing the shelf. */
+    void setShadeNotificationStackEnabled(boolean enabled) {
+        mShadeNotificationStack.setEnabled(enabled);
+    }
+
+    boolean isShadeNotificationStackEnabled() {
+        return mShadeNotificationStack.isEnabled();
     }
 
     /**
@@ -137,6 +149,8 @@ public class StackScrollAlgorithm {
         // The state of the local variables are saved in an algorithmState to easily subdivide it
         // into multiple phases.
         StackScrollAlgorithmState algorithmState = mTempAlgorithmState;
+
+        mShadeNotificationStack.updateActive(ambientState);
 
         // First we reset the view states to their default values.
         resetChildViewStates();
@@ -152,6 +166,7 @@ public class StackScrollAlgorithm {
         updateShelfState(algorithmState, ambientState);
         updateShelfIconContainerState(ambientState);
         updateAlphaState(algorithmState, ambientState);
+        mShadeNotificationStack.apply(algorithmState.visibleChildren, ambientState);
         getNotificationChildrenStates(algorithmState);
     }
 
@@ -544,7 +559,7 @@ public class StackScrollAlgorithm {
                 }
             }
 
-            if (ambientState.getShelf() != null) {
+            if (ambientState.getShelf() != null && !mShadeNotificationStack.isActive()) {
                 // TODO(b/443808383): the shelfStart calculated here does not equal to the value
                 //  calculated in updateChildState() when a notification is pulsing
                 final float shelfStart = ambientState.getStackEndHeight()
@@ -791,7 +806,8 @@ public class StackScrollAlgorithm {
                     viewState.inShelf = algorithmState.firstViewInShelf != null
                             && i >= algorithmState.visibleChildren.indexOf(
                             algorithmState.firstViewInShelf);
-                } else if (ambientState.getShelf() != null) {
+                } else if (ambientState.getShelf() != null
+                        && !mShadeNotificationStack.isActive()) {
                     // When pulsing (incoming notification on AOD), innerHeight is 0; clamp all
                     // to shelf start, thereby hiding all notifications (except the first one, which
                     // we later unhide in updatePulsingState)

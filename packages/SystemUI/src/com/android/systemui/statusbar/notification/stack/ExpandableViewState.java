@@ -96,6 +96,18 @@ public class ExpandableViewState extends ViewState {
     public boolean inShelf;
 
     /**
+     * How many cards this view is behind the front card of the shade notification stack.
+     * 0 if it is not part of it.
+     */
+    public float shadeStackDepth;
+
+    /** Bottom edge, in stack coordinates, the shade notification stack clips this view to. */
+    public float shadeStackClipEnd = Float.MAX_VALUE;
+
+    /** The scale of the view belongs to the shade notification stack and has to be undone. */
+    public boolean shadeStackScaleApplied;
+
+    /**
      * A state indicating whether a headsup is currently fully visible, even when not scrolled.
      * Only valid if the view is heads upped.
      */

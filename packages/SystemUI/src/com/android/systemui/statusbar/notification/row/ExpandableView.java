@@ -817,7 +817,10 @@ public abstract class ExpandableView extends FrameLayout implements Dumpable, Ro
         mViewState.notGoneIndex = -1;
         mViewState.setXTranslation(getTranslationX());
         mViewState.hidden = false;
-        mViewState.setScaleX(getScaleX());
+        mViewState.setScaleX(mViewState.shadeStackScaleApplied ? 1f : getScaleX());
+        mViewState.shadeStackScaleApplied &= getScaleX() != 1f;
+        mViewState.shadeStackDepth = 0f;
+        mViewState.shadeStackClipEnd = Float.MAX_VALUE;
         mViewState.setScaleY(getScaleY());
         mViewState.inShelf = false;
         mViewState.headsUpIsVisible = false;

@@ -1543,7 +1543,8 @@ public class NotificationStackScrollLayout
      */
     @VisibleForTesting
     void avoidNotificationOverlaps() {
-        if (!physicalNotificationMovement()) {
+        if (!physicalNotificationMovement()
+                && !mStackScrollAlgorithm.isShadeNotificationStackEnabled()) {
             return;
         }
         createSortedNotificationLists(mTmpSortedChildren, mTmpNonOverlapChildren);
@@ -1700,6 +1701,10 @@ public class NotificationStackScrollLayout
                         mTmpStack.add(childRow);
                     }
                 }
+            }
+            if (child.getViewState().shadeStackDepth > 0f) {
+                // The card in front may be transparent, never let this one show through.
+                canClip = true;
             }
             if (canClip && child.getVisibility() == VISIBLE && child.getAlpha() != 0.0f) {
                 // This view should be clipped!
@@ -6859,6 +6864,21 @@ public class NotificationStackScrollLayout
 
     public void setHighPriorityBeforeSpeedBump(boolean highPriorityBeforeSpeedBump) {
         mHighPriorityBeforeSpeedBump = highPriorityBeforeSpeedBump;
+    }
+
+    void setShadeNotificationStackEnabled(boolean enabled) {
+        if (mStackScrollAlgorithm.isShadeNotificationStackEnabled() == enabled) {
+            return;
+        }
+        mStackScrollAlgorithm.setShadeNotificationStackEnabled(enabled);
+        if (!enabled && !physicalNotificationMovement()) {
+            // Nobody else resets the overlaps in this case.
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAtIndex(i).setTopOverlap(0);
+                getChildAtIndex(i).setBottomOverlap(0);
+            }
+        }
+        requestChildrenUpdate();
     }
 
     void setClearAllFinishedWhilePanelExpandedRunnable(Runnable runnable) {

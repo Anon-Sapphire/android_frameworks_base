@@ -158,6 +158,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private static final String TAG = "StackScrollerController";
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
     private static final String HIGH_PRIORITY = "high_priority";
+    private static final String SHADE_NOTIFICATION_STACK = "ax_shade_notification_stack";
     /** Delay in milli-seconds before shade closes for clear all. */
     private static final int DELAY_BEFORE_SHADE_CLOSE = 200;
 
@@ -1019,9 +1020,13 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                         case HIGH_PRIORITY:
                             mView.setHighPriorityBeforeSpeedBump("1".equals(newValue));
                             break;
+                        case SHADE_NOTIFICATION_STACK:
+                            mView.setShadeNotificationStackEnabled("1".equals(newValue));
+                            break;
                     }
                 },
                 HIGH_PRIORITY,
+                SHADE_NOTIFICATION_STACK,
                 Settings.Secure.NOTIFICATION_HISTORY_ENABLED);
 
         mKeyguardMediaController.setVisibilityChangedListener(visible -> {

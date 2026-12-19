@@ -817,6 +817,8 @@ public class NotificationShelf extends ActivatableNotificationView {
      */
     private int updateNotificationClipHeight(ExpandableView view,
                                              float notificationClipEnd, int childIndex) {
+        notificationClipEnd =
+                Math.min(notificationClipEnd, view.getViewState().shadeStackClipEnd);
         float viewEnd = view.getTranslationY() + view.getActualHeight();
         boolean isPinned = (view.isPinned() || view.isHeadsUpAnimatingAway())
                 && !mAmbientState.isDozingAndNotPulsing(view);
