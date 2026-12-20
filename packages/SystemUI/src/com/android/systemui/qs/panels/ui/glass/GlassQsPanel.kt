@@ -850,7 +850,7 @@ private fun GlassQsTopRow(
             AxHeaderButton(
                 onClick = { onEdit() },
                 onLongClick = { editViewModel.onButtonClick() },
-                buttonSize = GlassQsGrid.TopRowHeight,
+                buttonSize = TopButtonSize,
                 minimumInteractiveSize = GlassQsGrid.TopRowHeight,
                 containerColor = Color.Transparent,
                 modifier = Modifier.sysuiResTag("qs_edit_mode_button"),
@@ -859,7 +859,7 @@ private fun GlassQsTopRow(
                     imageVector = Icons.Default.Add,
                     contentDescription = stringResource(R.string.accessibility_quick_settings_edit),
                     tint = tint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         } else {
@@ -870,7 +870,7 @@ private fun GlassQsTopRow(
             onLongClick = { expandable ->
                 viewModel.settingsButtonViewModel?.onClick?.invoke(expandable)
             },
-            buttonSize = GlassQsGrid.TopRowHeight,
+            buttonSize = TopButtonSize,
             minimumInteractiveSize = GlassQsGrid.TopRowHeight,
             containerColor = Color.Transparent,
             modifier = Modifier.sysuiResTag("pm_lite"),
@@ -878,7 +878,7 @@ private fun GlassQsTopRow(
             SystemUiIcon(
                 icon = viewModel.powerButtonViewModel.icon,
                 tint = tint,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -887,6 +887,7 @@ private fun GlassQsTopRow(
 private const val CLOSING_PROGRESS = 0.98f
 private const val SECOND_PAGE_DELAY_MS = 400L
 private val TileIconSize = 37.dp
+private val TopButtonSize = 32.dp
 private val PageSwipeDistance = 60.dp
 private val PageFlingVelocity = 500.dp
 private val DotsHeight = 31.dp
