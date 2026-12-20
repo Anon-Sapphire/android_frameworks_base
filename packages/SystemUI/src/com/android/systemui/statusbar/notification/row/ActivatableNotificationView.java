@@ -360,6 +360,22 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected void updateAxBlurEnabled() {
         if (mBackgroundNormal != null) {
             mBackgroundNormal.setAxBlurEnabled(shouldUseAxBlurBackground());
+            updateLensState();
+        }
+    }
+
+    /** Whether this row may be an iOS style card now. */
+    protected void updateLensState() {
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.setLensState(
+                    !mIsDozing && !isPinned() && !hasAxBlurBlockingTint(), mOnKeyguard);
+        }
+    }
+
+    /** See {@link NotificationBackgroundView#setGroupEdges}. */
+    public void setGroupEdges(int count, int height) {
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.setGroupEdges(count, height);
         }
     }
 

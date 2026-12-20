@@ -23,6 +23,8 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -54,8 +56,17 @@ import java.util.Arrays;
 public class NotificationBackgroundView extends View implements Dumpable,
         ExpandableNotificationRow.DismissButtonTargetVisibilityListener {
 
+    /** How much narrower each card of a collapsed group is than the one in front of it. */
+    private static final float GROUP_EDGE_INSET_DP = 13f;
+    private static final int GROUP_EDGE_ALPHA = 0x38;
+
     private final BlurEngine mAxBlur;
     private final NotificationRim mRim;
+    private final NotificationLens mLens;
+    private final Paint mGroupEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int mGroupEdgeCount;
+    private int mGroupEdgeHeight;
+    private boolean mLensReplacedBlur;
     private float mTransientBlurFraction = 1f;
     private final Rect mBackgroundBounds = new Rect();
     private final boolean mDontModifyCorners;
@@ -93,6 +104,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         super(context, attrs);
         mAxBlur = new BlurEngine(this);
         mRim = NotificationRim.getInstance(context);
+        mLens = new NotificationLens(this);
         mAxBlur.setOverlayColor(SurfaceEffectColors.surfaceEffect1(getContext()));
         mDontModifyCorners = getResources().getBoolean(R.bool.config_clipNotificationsToOutline);
         mLightColoredStatefulColors = getResources().getColorStateList(
@@ -112,6 +124,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         mRim.addView(this);
+        mLens.onAttached();
         updateAxBlurOverlayColor();
     }
 
@@ -119,12 +132,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mRim.removeView(this);
+        mLens.onDetached();
     }
 
     @Override
     public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
         mAxBlur.onVisibilityAggregated(isVisible);
+        mLens.onVisibilityAggregated(isVisible);
     }
 
     @Override
@@ -172,12 +187,15 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
 
             if (mBackground != null) {
-                boolean drewAxBlur = drawAxBlurBackground(canvas, backgroundBounds);
-                if (shouldDrawFallbackBackground(drewAxBlur)) {
-                    mBackground.setBounds(backgroundBounds);
-                    mBackground.draw(canvas);
+                drawGroupEdges(canvas, backgroundBounds);
+                if (!drawLens(canvas, backgroundBounds)) {
+                    boolean drewAxBlur = drawAxBlurBackground(canvas, backgroundBounds);
+                    if (shouldDrawFallbackBackground(drewAxBlur)) {
+                        mBackground.setBounds(backgroundBounds);
+                        mBackground.draw(canvas);
+                    }
+                    drawRim(canvas, backgroundBounds);
                 }
-                drawRim(canvas, backgroundBounds);
             }
 
             canvas.restore();
@@ -216,10 +234,13 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
         int top = 0;
         int bottom = getActualHeight();
+        final int edges = getGroupEdgesHeight();
         if (mBottomIsRounded
                 && mBottomAmountClips
                 && !mExpandAnimationRunning) {
-            bottom -= Math.max(mClipBottomAmount, mBottomOverlap);
+            bottom -= Math.max(edges, Math.max(mClipBottomAmount, mBottomOverlap));
+        } else {
+            bottom -= edges;
         }
         final boolean alignedToRight = isAlignedToRight();
         final int width = getWidth();
@@ -252,10 +273,13 @@ public class NotificationBackgroundView extends View implements Dumpable,
         if (drawable != null) {
             int top = 0;
             int bottom = getActualHeight();
+            final int edges = getGroupEdgesHeight();
             if (mBottomIsRounded
                     && mBottomAmountClips
                     && !mExpandAnimationRunning) {
-                bottom -= Math.max(mClipBottomAmount, mBottomOverlap);
+                bottom -= Math.max(edges, Math.max(mClipBottomAmount, mBottomOverlap));
+            } else {
+                bottom -= edges;
             }
 
             final boolean alignedToRight = isAlignedToRight();
@@ -271,6 +295,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 right = (int) (left + actualWidth);
             }
             mBackgroundBounds.set(left, top, right, bottom);
+            drawGroupEdges(canvas, mBackgroundBounds);
+            if (drawLens(canvas, mBackgroundBounds)) {
+                return;
+            }
             boolean drewAxBlur = drawAxBlurBackground(canvas, mBackgroundBounds);
             if (shouldDrawFallbackBackground(drewAxBlur)) {
                 drawable.setBounds(left, top, right, bottom);
@@ -286,6 +314,64 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 }
             }
             drawRim(canvas, mBackgroundBounds);
+        }
+    }
+
+    private boolean drawLens(Canvas canvas, Rect bounds) {
+        final int alpha = Math.round(mBackground.getAlpha() * mTransientBlurFraction);
+        if (!mLens.draw(canvas, bounds, mCornerRadii[0], mCornerRadii[4], alpha)) {
+            mLensReplacedBlur = false;
+            return false;
+        }
+        if (mAxBlurEnabled && !mLensReplacedBlur) {
+            // The live blur would go on behind the card.
+            mLensReplacedBlur = true;
+            mAxBlur.clear();
+        }
+        return true;
+    }
+
+    /** See {@link NotificationLens#setState}. */
+    void setLensState(boolean allowed, boolean onKeyguard) {
+        mLens.setState(allowed, onKeyguard);
+    }
+
+    /**
+     * Shows the edges of more cards below this one, within the height of this view.
+     *
+     * @param count how many, 0 for none
+     * @param height how far each of them sticks out, in pixels
+     */
+    void setGroupEdges(int count, int height) {
+        if (mGroupEdgeCount == count && mGroupEdgeHeight == height) {
+            return;
+        }
+        mGroupEdgeCount = count;
+        mGroupEdgeHeight = height;
+        invalidate();
+    }
+
+    private int getGroupEdgesHeight() {
+        return mExpandAnimationRunning || !mLens.isActive()
+                ? 0 : mGroupEdgeCount * mGroupEdgeHeight;
+    }
+
+    private void drawGroupEdges(Canvas canvas, Rect card) {
+        if (getGroupEdgesHeight() <= 0 || card.isEmpty()) {
+            return;
+        }
+        final float inset = GROUP_EDGE_INSET_DP * getResources().getDisplayMetrics().density;
+        final float radius = Math.min(mCornerRadii[4], card.height() / 2f);
+        for (int i = 1; i <= mGroupEdgeCount; i++) {
+            final int top = card.bottom + (i - 1) * mGroupEdgeHeight;
+            final int bottom = top + mGroupEdgeHeight;
+            mGroupEdgePaint.setColor(Color.WHITE);
+            mGroupEdgePaint.setAlpha(mBackground.getAlpha() * GROUP_EDGE_ALPHA / 255 / i);
+            canvas.save();
+            canvas.clipRect(card.left, top, card.right, bottom);
+            canvas.drawRoundRect(card.left + inset * i, bottom - radius * 2f,
+                    card.right - inset * i, bottom, radius, radius, mGroupEdgePaint);
+            canvas.restore();
         }
     }
 
@@ -395,6 +481,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mAxBlurEnabled = enabled;
         mAxBlur.setEnabled(enabled);
+        mLensReplacedBlur = false;
         if (enabled) {
             final int baseAlpha = mBackground != null ? mBackground.getAlpha() : 255;
             final int effectiveAlpha = mTransientBlurFraction < 1f

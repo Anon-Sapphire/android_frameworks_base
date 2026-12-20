@@ -1403,6 +1403,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         } else if (mExpandedWhenPinned) {
             setUserExpanded(true);
         }
+        updateLensState();
 
         if (notificationRowTransparency()) {
             updateBackgroundTint();
@@ -4400,6 +4401,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
      * Updates the parent and children backgrounds in a group based on the expansion state.
      */
     public void updateBackgroundForGroupState() {
+        if (!mIsSummaryWithChildren) {
+            setGroupEdges(0, 0);
+        }
         if (mIsSummaryWithChildren && isBundle()) {
             // For Bundles we let the BundleHeader show its background permanently. This is
             // possible because collapsed Bundles don't preview their children unlike summaries.
@@ -4434,6 +4438,12 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
         updateOutline();
         updateBackground();
+    }
+
+    @Override
+    public void setGroupEdges(int count, int height) {
+        // The public version stands for the whole group and has a height of its own.
+        super.setGroupEdges(count > 0 && shouldShowPublic() ? 0 : count, height);
     }
 
     private void updateChildrenBackgroundForGroupState() {
