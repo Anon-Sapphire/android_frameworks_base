@@ -18,10 +18,15 @@ import android.util.ArraySet;
 /**
  * The look of the notification cards: One UI style if secure/ax_notification_style is 1.
  *
+ * Its cards have a bright edge and its groups are stacks, also on the lock screen. Both go away when
+ * the switch for the glass edge or for stacked notifications was turned off.
+ *
  * Main thread only.
  */
 public final class AxNotificationStyle {
     private static final String KEY = "ax_notification_style";
+    private static final String KEY_EDGE = "ax_notification_rim";
+    private static final String KEY_STACKS = "ax_shade_notification_stack";
     private static final int CARD_NIGHT = 0x5A23242B;
     private static final int CARD_DAY = 0x99F7F5F8;
 
@@ -35,17 +40,23 @@ public final class AxNotificationStyle {
     private final ContentResolver mResolver;
     private final ArraySet<Listener> mListeners = new ArraySet<>();
     private boolean mOneUiStyle;
+    private boolean mEdge;
+    private boolean mStacks;
 
     private AxNotificationStyle(Context context) {
         mResolver = context.getContentResolver();
-        mOneUiStyle = read();
-        mResolver.registerContentObserver(Settings.Secure.getUriFor(KEY), false,
+        read();
+        final ContentObserver observer =
                 new ContentObserver(new Handler(Looper.getMainLooper())) {
                     @Override
                     public void onChange(boolean selfChange) {
                         update();
                     }
-                }, UserHandle.USER_ALL);
+                };
+        for (String key : new String[] {KEY, KEY_EDGE, KEY_STACKS}) {
+            mResolver.registerContentObserver(
+                    Settings.Secure.getUriFor(key), false, observer, UserHandle.USER_ALL);
+        }
     }
 
     public static AxNotificationStyle get(Context context) {
@@ -57,6 +68,16 @@ public final class AxNotificationStyle {
 
     public boolean isOneUiStyle() {
         return mOneUiStyle;
+    }
+
+    /** Whether the cards of this style have a bright edge. */
+    boolean hasEdge() {
+        return mEdge;
+    }
+
+    /** Whether a collapsed group looks like a stack of cards. */
+    public boolean hasGroupStacks() {
+        return mOneUiStyle && mStacks;
     }
 
     /** The colour of the cards, which follows the dark theme. */
@@ -72,14 +93,24 @@ public final class AxNotificationStyle {
         mListeners.remove(listener);
     }
 
-    private boolean read() {
-        return Settings.Secure.getIntForUser(mResolver, KEY, 0, UserHandle.USER_CURRENT) == 1;
+    private void read() {
+        mOneUiStyle = isOn(KEY, 0);
+        // Part of the style until they are turned off.
+        mEdge = isOn(KEY_EDGE, 1);
+        mStacks = isOn(KEY_STACKS, 1);
+    }
+
+    private boolean isOn(String key, int defaultValue) {
+        return Settings.Secure.getIntForUser(
+                mResolver, key, defaultValue, UserHandle.USER_CURRENT) == 1;
     }
 
     private void update() {
-        final boolean oneUiStyle = read();
-        if (mOneUiStyle == oneUiStyle) return;
-        mOneUiStyle = oneUiStyle;
+        final boolean oneUiStyle = mOneUiStyle;
+        final boolean edge = mEdge;
+        final boolean stacks = mStacks;
+        read();
+        if (mOneUiStyle == oneUiStyle && mEdge == edge && mStacks == stacks) return;
         // A listener may remove itself.
         for (Listener listener : mListeners.toArray(new Listener[0])) {
             listener.onNotificationStyleChanged();

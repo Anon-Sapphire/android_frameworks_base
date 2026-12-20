@@ -1146,7 +1146,7 @@ public class NotificationChildrenContainer extends ViewGroup
 
     /** Whether this group looks like a stack of cards while it is collapsed. */
     private boolean isStacked() {
-        return mNotificationStyle.isOneUiStyle()
+        return mNotificationStyle.hasGroupStacks()
                 && !isBundle()
                 && !mIsMinimized
                 && mContainingNotification != null

@@ -85,6 +85,7 @@ final class NotificationCard implements AxNotificationStyle.Listener {
                 ColorUtils.setAlphaComponent(color, Color.alpha(color) * opacity / 255));
         drawShape(canvas, bounds, 0f, topRadius, bottomRadius, mPaint);
 
+        if (!mStyle.hasEdge()) return true;
         final float width = EDGE_DP * mView.getResources().getDisplayMetrics().density;
         mEdgePaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, EDGE_ALPHA * opacity / 255));
         mEdgePaint.setStrokeWidth(width);
