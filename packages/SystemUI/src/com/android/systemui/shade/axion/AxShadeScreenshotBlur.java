@@ -65,6 +65,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static AxShadeScreenshotBlur sInstance;
     /** The cards are gone, while the panel itself still closes. */
     private static boolean sContentGone;
+    /** How much of the iOS style panel is seen while it closes, or -1 while it does not close. */
+    private static float sPanelAlpha = -1f;
 
     private final Context mContext;
     private final ScreenshotDrawableHelper mHelper;
@@ -72,6 +74,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private final int[] mLocation = new int[2];
     private RenderEffect mRenderEffect;
     private boolean mEnabled;
+    private float mLastFraction;
     private boolean mCaptured;
     private boolean mSkipThisPull;
     /** The panel is closed: the ratio springs to 0, then the screenshot is destroyed. */
@@ -160,6 +163,20 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         }
     }
 
+    /**
+     * Main thread only. While the iOS style panel closes the picture fades with its tiles, so that
+     * it is gone when they are and does not go in the last frames at once. -1 when it does not close.
+     */
+    public static void setPanelAlpha(float alpha) {
+        if (sPanelAlpha == alpha) return;
+        sPanelAlpha = alpha;
+        final AxShadeScreenshotBlur blur = sInstance;
+        if (blur != null && blur.mEnabled && blur.mCaptured && !blur.mReleaseWhenSettled
+                && !sContentGone) {
+            blur.mSpring.animateTo(blur.blurRatio(blur.mLastFraction));
+        }
+    }
+
     private void setEnabled(boolean enabled) {
         mEnabled = enabled;
         sEnabled = enabled;
@@ -191,6 +208,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         if (!mEnabled) return;
         try {
             final float fraction = AxShadeEventAccess.fraction(event);
+            mLastFraction = fraction;
             if (fraction == 0f && !AxShadeEventAccess.expanded(event)) {
                 mSkipThisPull = false;
                 if (mCaptured) {
@@ -232,7 +250,10 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
      * fraction times the screen height (ASSUMPTION: this equals the finger travel in pixels).
      */
     private float blurRatio(float fraction) {
-        if (MistQsMode.isGlass()) return Math.max(0f, Math.min(1f, fraction / IOS_BLUR_SPAN));
+        if (MistQsMode.isGlass()) {
+            final float ratio = Math.max(0f, Math.min(1f, fraction / IOS_BLUR_SPAN));
+            return sPanelAlpha < 0f ? ratio : Math.min(ratio, sPanelAlpha);
+        }
         final float pulledPx = fraction * mContext.getResources().getDisplayMetrics().heightPixels;
         return Math.max(0f, Math.min(1f, pulledPx / EXPAND_THRESH));
     }

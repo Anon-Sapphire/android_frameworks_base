@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.android.systemui.shade.axion.AxShadeScreenshotBlur
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.flow.first
@@ -113,6 +114,7 @@ internal class GlassQsMotion(
             pullVelocity = 0f
             scrollPull = 0f
             settledInput = input.copy(pull = maxOf(overPull(), 0f))
+            AxShadeScreenshotBlur.setPanelAlpha(-1f)
             return false
         }
         if (lastProgress <= 0f) {
@@ -147,6 +149,8 @@ internal class GlassQsMotion(
             velocity = 0f
         }
         value = position
+        // The blur behind fades with the tiles while it closes, see AxShadeScreenshotBlur.
+        AxShadeScreenshotBlur.setPanelAlpha(if (closeBlend >= 0.5f) elementAlpha(position) else -1f)
         val pullRests = stepPull(input, steps, delta)
         val moving = !rests || !pullRests || closeBlend != goal
         if (!moving) settledInput = input
@@ -293,10 +297,13 @@ internal fun Modifier.glassQsElement(
         scaleX = (1f - FOLDED_WIDTH * folded) * wider
         scaleY = (1f - FOLDED_HEIGHT * folded) * longer
     }
-    alpha = (value * 1.7f - 0.05f).coerceIn(0f, 1f) * motion.tailAlpha()
+    alpha = elementAlpha(value) * motion.tailAlpha()
     // Fades each draw on its own instead of through an offscreen buffer per element.
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }
+
+/** How much of an element is seen at [value] of the motion: they are gone a little before it ends. */
+internal fun elementAlpha(value: Float): Float = (value * 1.7f - 0.05f).coerceIn(0f, 1f)
 
 /** Where the elements lie together, from the top edge. */
 private val FoldedTop = 34.dp
