@@ -143,6 +143,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val AxQuickSettingsHeaderContent = SceneKey("AxQuickSettingsHeader")
+private val AxGlassQsHeaderContent = SceneKey("AxGlassQsHeader")
 private const val COMPACT_HEADER_EXPANDED_TEXT_START = 0.7f
 
 @Composable
@@ -682,6 +683,48 @@ fun AxQuickSettingsHeader(
     }
 }
 
+/** Date, status icons and battery of the glass control panel, in white. */
+@Composable
+internal fun AxGlassQsStatusRow(viewModel: ShadeHeaderViewModel, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            AxHeaderDate(
+                longerDateText = viewModel.longerDateText,
+                shorterDateText = viewModel.shorterDateText,
+                textColor = Color.White,
+                textSize = 17f,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.size(8.dp))
+        if (viewModel.isPrivacyChipVisible) {
+            AxPrivacyChip(
+                privacyList = viewModel.privacyItems,
+                onClick = viewModel::onPrivacyChipClicked,
+            )
+        } else {
+            AxStatusIcons(
+                viewModel = viewModel,
+                isTransitioning = false,
+                foregroundColor = Color.White.toArgb(),
+                backgroundColor = Color.Transparent.toArgb(),
+                showMobileIcons = true,
+                contentKey = AxGlassQsHeaderContent,
+            )
+        }
+        Spacer(Modifier.size(4.dp))
+        AxBatteryInfo(
+            viewModel = viewModel,
+            showIcon = true,
+            useExpandedFormat = false,
+            textColor = Color.White,
+            iconTint = Color.White,
+            iconBackgroundColor = Color.Transparent,
+            onClick = viewModel::onBatteryClicked,
+        )
+    }
+}
+
 @Composable
 private fun AxStatusIcons(
     viewModel: ShadeHeaderViewModel,
@@ -690,6 +733,7 @@ private fun AxStatusIcons(
     @ColorInt backgroundColor: Int,
     modifier: Modifier = Modifier,
     showMobileIcons: Boolean = false,
+    contentKey: SceneKey = AxQuickSettingsHeaderContent,
 ) {
     val iconModifier = modifier.miuiQsHeaderMotion()
     if (SystemStatusIconsInCompose.isEnabled) {
@@ -701,8 +745,8 @@ private fun AxStatusIcons(
         )
     } else {
         val statusIconContext = LocalStatusIconContext.current
-        val iconContainer = statusIconContext.iconContainer(AxQuickSettingsHeaderContent)
-        val iconManager = statusIconContext.iconManager(AxQuickSettingsHeaderContent)
+        val iconContainer = statusIconContext.iconContainer(contentKey)
+        val iconManager = statusIconContext.iconManager(contentKey)
         val movableContent =
             remember(statusIconContext, iconManager) {
                 statusIconContext.movableContent(iconManager)
@@ -1042,10 +1086,12 @@ private fun AxHeaderDate(
     textColor: Color,
     modifier: Modifier = Modifier,
     textSize: Float = AX_DATE_TEXT_SIZE,
+    fontWeight: FontWeight? = null,
 ) {
     val textStyle =
         MaterialTheme.typography.bodyLarge.copy(
             fontSize = textSize.sp,
+            fontWeight = fontWeight ?: MaterialTheme.typography.bodyLarge.fontWeight,
             platformStyle = PlatformTextStyle(includeFontPadding = true),
         )
     Layout(

@@ -116,6 +116,39 @@ internal val DisabledLunarisQsTileBackgroundGradient =
         brush = TransparentGradientBrush,
     )
 
+/** A fill for active tiles and sliders that does not come from the gradient settings. */
+internal fun lunarisQsActiveFill(
+    startColor: Color,
+    endColor: Color,
+    contentColor: Color,
+    rotation: Int,
+) =
+    LunarisQsGradient(
+        enabled = true,
+        sliderOnly = false,
+        startColor = startColor,
+        endColor = endColor,
+        contentColor = contentColor,
+        rotation = rotation,
+        brush = RotatedLinearGradientBrush(startColor, endColor, rotation),
+    )
+
+/** A tile background that does not come from the gradient settings. */
+internal fun lunarisQsTileFill(
+    startColor: Color,
+    endColor: Color,
+    contentColor: Color,
+    rotation: Int,
+) =
+    LunarisQsTileBackgroundGradient(
+        enabled = true,
+        startColor = startColor,
+        endColor = endColor,
+        contentColor = contentColor,
+        rotation = rotation,
+        brush = RotatedLinearGradientBrush(startColor, endColor, rotation),
+    )
+
 @Composable
 internal fun rememberLunarisQsGradient(rotationOffset: Int = 0): LunarisQsGradient {
     val resolved = LocalLunarisQsGradient.current

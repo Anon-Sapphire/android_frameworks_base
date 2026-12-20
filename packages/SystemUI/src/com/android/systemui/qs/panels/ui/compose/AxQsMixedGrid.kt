@@ -800,7 +800,7 @@ internal fun ContentScope.AxQsMixedGrid(
 }
 
 @Composable
-private fun AxTileListeningEffects(
+internal fun AxTileListeningEffects(
     visibleTiles: List<TileViewModel>,
     enabled: Boolean,
     listening: () -> Boolean,

@@ -158,6 +158,9 @@ import kotlinx.coroutines.launch
 internal val LocalShowQsSliderPercentage = staticCompositionLocalOf { false }
 internal val LocalSmoothVolumeSlider = staticCompositionLocalOf { false }
 
+/** When set, slider icons have this size and stay at the start of the track. */
+internal val LocalAxQsSliderFixedIconSize = staticCompositionLocalOf<Dp?> { null }
+
 internal class AxQsSliderDrag<T : Any> {
     var value: T? by mutableStateOf(null)
         private set
@@ -783,10 +786,11 @@ private fun BoxScope.AxQsSliderReadout(
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val alpha = if (enabled) 1f else 0.38f
+    val fixedIconSize = LocalAxQsSliderFixedIconSize.current
     BoxWithConstraints(Modifier.matchParentSize().clearAndSetSemantics {}) {
         val slotSize = minOf(maxHeight, maxWidth / 2)
         val scale = sliderScale.coerceAtLeast(0.1f)
-        val iconSize = minOf(AxSliderIconSize * sliderScale, slotSize)
+        val iconSize = minOf(fixedIconSize ?: (AxSliderIconSize * sliderScale), slotSize)
         val iconHalfSize = iconSize / 2
         val percentageSize =
             DpSize(
@@ -805,15 +809,19 @@ private fun BoxScope.AxQsSliderReadout(
         val iconCenter =
             animateDpAsState(
                 targetValue =
-                    axQsSliderReadoutTarget(
-                        atStart = iconAtStart,
-                        trackLength = maxWidth,
-                        slotSize = slotSize,
-                        contentSize = iconSize,
-                        activeEnd = activeEnd,
-                        inactiveStart = inactiveStart,
-                        gap = readoutGap,
-                    ),
+                    if (fixedIconSize != null) {
+                        slotSize / 2
+                    } else {
+                        axQsSliderReadoutTarget(
+                            atStart = iconAtStart,
+                            trackLength = maxWidth,
+                            slotSize = slotSize,
+                            contentSize = iconSize,
+                            activeEnd = activeEnd,
+                            inactiveStart = inactiveStart,
+                            gap = readoutGap,
+                        )
+                    },
                 animationSpec = AxSliderReadoutAnimationSpec,
                 label = "AxQsSliderIconPosition",
             )

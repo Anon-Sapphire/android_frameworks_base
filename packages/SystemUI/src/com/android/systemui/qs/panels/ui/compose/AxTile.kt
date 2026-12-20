@@ -589,7 +589,7 @@ private fun Modifier.axTileCombinedClickable(
         }
 }
 
-private fun Context.getAxTileIcon(icon: IconProvider): Icon {
+internal fun Context.getAxTileIcon(icon: IconProvider): Icon {
     return icon.icon?.let {
         if (it is QSTileImpl.ResourceIcon) {
             Icon.Resource(it.resId, null)

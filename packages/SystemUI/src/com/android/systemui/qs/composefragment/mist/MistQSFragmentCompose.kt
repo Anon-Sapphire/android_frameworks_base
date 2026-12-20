@@ -19,6 +19,7 @@
 package com.android.systemui.qs.composefragment.mist
 
 import android.content.Intent
+import androidx.compose.ui.draw.drawBehind
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.composefragment.SceneKeys
 
@@ -154,6 +155,7 @@ import com.android.systemui.qs.composefragment.SceneKeys.toIdleSceneKey
 import com.android.systemui.qs.composefragment.ui.AxQsPanelSwipeTransition
 import com.android.systemui.qs.composefragment.ui.NotificationScrimClipParams
 import com.android.systemui.qs.composefragment.viewmodel.QSFragmentComposeViewModel
+import com.android.systemui.qs.flags.MistQsMode
 import com.android.systemui.qs.flags.QSComposeFragment
 import com.android.systemui.qs.panels.shared.model.QSFragmentComposeClippingTableLog
 import com.android.systemui.qs.panels.shared.model.AxMediaSurface
@@ -167,6 +169,10 @@ import com.android.systemui.qs.panels.ui.compose.AxSeparatePanelHeader
 import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.LocalQsTilePagerGestureStart
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
+import com.android.systemui.qs.panels.ui.glass.GlassQsColors
+import com.android.systemui.qs.panels.ui.glass.GlassQsPanel
+import com.android.systemui.qs.panels.ui.glass.GlassQsTheme
+import com.android.systemui.qs.panels.ui.glass.GlassQsTiles
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
@@ -280,6 +286,7 @@ constructor(
     private val shadeHeaderController: ShadeHeaderController,
     private val tintedIconManagerFactory: TintedIconManager.Factory,
     private val dialogTransitionAnimator: DialogTransitionAnimator,
+    private val glassTiles: GlassQsTiles,
 ) : LifecycleFragment(), QS, Dumpable {
 
     private val toolbarViewModel: ToolbarViewModel by lazy { toolbarViewModelFactory.create() }
@@ -327,6 +334,17 @@ constructor(
         get() =
             axQsViewModel.panelMode == AxQsPanelMode.SEPARATE && !viewModel.isInSplitShade &&
                 viewModel.statusBarState == StatusBarState.SHADE
+    /** Landscape and split shade keep the modular grid: the glass panel is made for portrait. */
+    private val useGlassPanel: Boolean
+        get() =
+            MistQsMode.isGlass && !viewModel.isInSplitShade && !axQsViewModel.useLandscapeLayout
+    private val glassPanelProgress: () -> Float = {
+        when {
+            !isSeparateShade -> viewModel.expansionState.progress
+            sceneExpansionState.progress >= 0.5f -> viewModel.panelExpansionFraction
+            else -> 0f
+        }
+    }
     private val useSplitQsPages: Boolean
         get() = isSeparateShade && axQsViewModel.splitQsPages && !axQsViewModel.useLandscapeLayout
 
@@ -683,12 +701,25 @@ constructor(
         val qqsSquishinessState =
             viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness
                 .collectAsStateWithLifecycle()
+        // The glass panel moves its elements one by one instead of as a whole.
+        val glassPanelShown by remember {
+            derivedStateOf { useGlassPanel && sceneExpansionState.progress >= 0.5f }
+        }
 
         Box(
-            Modifier.fillMaxSize().miuiQsMotionBounds(miuiHeaderMotion)
+            Modifier.fillMaxSize()
+                .thenIf(MistQsMode.isGlass) {
+                    Modifier.drawBehind {
+                        val alpha =
+                            if (useGlassPanel) (glassPanelProgress() * 2.6f).coerceIn(0f, 1f) else 0f
+                        if (alpha > 0f) drawRect(GlassQsColors.Backdrop, alpha = alpha)
+                    }
+                }
+                .miuiQsMotionBounds(miuiHeaderMotion)
                 .thenIf(sceneState.shouldComposeLiveAxQs()) {
                     when {
                         miuiAnimation -> Modifier
+                        separateShade && glassPanelShown -> Modifier
                         separateShade ->
                             Modifier.axSharedQsEntrance { viewModel.panelExpansionFraction }
                         sharedLayout -> Modifier.axSharedQsEntrance { qqsSquishinessState.value }
@@ -707,7 +738,13 @@ constructor(
                             QuickSettings.rootElementKey,
                             Modifier,
                         ) {
-                            QuickSettingsElement(sharedLayout = sharedLayout)
+                            if (MistQsMode.isGlass) {
+                                GlassQsTheme(axQsViewModel.glassBlueAccent) {
+                                    QuickSettingsElement(sharedLayout = sharedLayout)
+                                }
+                            } else {
+                                QuickSettingsElement(sharedLayout = sharedLayout)
+                            }
                         }
                     }
                 }
@@ -1297,7 +1334,7 @@ constructor(
         ) {
             if (viewModel.isQsEnabled) {
                 val splitPagesActive = useSplitQsPages && !sharedLayout
-                if (!splitPagesActive) {
+                if (!splitPagesActive && !useGlassPanel) {
                     if (dynamicCompactTopPadding) {
                         Spacer(
                             modifier =
@@ -1413,6 +1450,21 @@ constructor(
                                 modifier =
                                     Modifier.fillMaxSize()
                                         .sysuiResTag(ResIdTags.quickSettingsPanel),
+                            )
+                        } else if (useGlassPanel) {
+                            GlassQsPanel(
+                                viewModel = viewModel,
+                                toolbarViewModel = toolbarViewModel,
+                                mediaViewModel = axMediaViewModel,
+                                brightnessSliderViewModel =
+                                    viewModel.containerViewModel.brightnessSliderViewModel,
+                                volumeSliderViewModel = volumeSliderViewModel,
+                                glassTiles = glassTiles,
+                                progress = glassPanelProgress,
+                                listening = isListening,
+                                scrollState = scrollState,
+                                topPadding = quickSettingsHeaderTopPadding() + 20.dp,
+                                modifier = Modifier.sysuiResTag(ResIdTags.quickSettingsPanel),
                             )
                         } else {
                             AxQsMixedGrid(
@@ -1588,7 +1640,7 @@ constructor(
                         } ?: 0f
                     } else 0f
                 val pageHeaderAlpha = (1f - splitPageProgress * 1.45f).coerceIn(0f, 1f)
-                (1f - editProgress).coerceIn(0f, 1f) * pageHeaderAlpha > 0f
+                (1f - editProgress).coerceIn(0f, 1f) * pageHeaderAlpha * glassHeaderAlpha() > 0f
             }
         }
         if (!headerVisible) return
@@ -1612,7 +1664,10 @@ constructor(
                                 } ?: 0f
                             } else 0f
                         val pageHeaderAlpha = (1f - splitPageProgress * 1.45f).coerceIn(0f, 1f)
-                        alpha = (1f - editProgress).coerceIn(0f, 1f) * pageHeaderAlpha
+                        alpha =
+                            (1f - editProgress).coerceIn(0f, 1f) *
+                                pageHeaderAlpha *
+                                glassHeaderAlpha()
                         scaleX = 1f - (editProgress * 0.08f) - (splitPageProgress * 0.04f)
                         scaleY = 1f - (editProgress * 0.08f) - (splitPageProgress * 0.04f)
                         translationY = -editProgress * 40f - splitPageProgress * 28f
@@ -1620,6 +1675,10 @@ constructor(
             )
         }
     }
+
+    /** The glass panel has its own header, so the shared one leaves as the panel opens. */
+    private fun glassHeaderAlpha(): Float =
+        if (useGlassPanel) (1f - sceneExpansionState.progress * 4f).coerceIn(0f, 1f) else 1f
 
     @Composable
     private fun QuickSettingsStatusOverlayHeader(
