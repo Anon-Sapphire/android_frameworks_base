@@ -1648,9 +1648,16 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         mView.setMiuiShadeExpansion(expansion, enabled, fromLeft);
     }
 
+    /** Whether the cards move by themselves when the panel opens and closes. */
+    public boolean isOneUiShadeMotion() {
+        return mView.isOneUiShadeMotion();
+    }
+
     public void setSeparateShadeCollapsing(boolean collapsing) {
         if (com.android.systemui.qs.flags.MistQsMode.isEnabled()) {
-            mMistNotificationStackVisibility.setSeparateShadeCollapsing(mView, collapsing);
+            // One UI style cards fade out by themselves.
+            mMistNotificationStackVisibility.setSeparateShadeCollapsing(
+                    mView, collapsing && !mView.isOneUiShadeMotion());
             return;
         }
         mAxNotificationStackVisibility.setSeparateShadeCollapsing(

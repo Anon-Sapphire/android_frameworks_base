@@ -16,6 +16,8 @@ import com.android.internal.dynamicanimation.animation.SpringAnimation;
 import com.android.internal.dynamicanimation.animation.SpringForce;
 import com.android.systemui.qs.MiuiQsMotion;
 import com.android.systemui.statusbar.NotificationShelf;
+import com.android.systemui.shade.axion.AxShadeScreenshotBlur;
+import com.android.systemui.statusbar.notification.row.AxNotificationStyle;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
 
@@ -36,9 +38,35 @@ final class MiuiNotificationShadeAnimator {
     private boolean mFromLeft;
     private boolean mRunning;
     private boolean mInvalidatePending;
+    private final AxNotificationStyle mStyle;
+    /** Cards in the One UI style move like One UI. Changes only while the shade is closed. */
+    private boolean mOneUi;
+    private boolean mPanelFlinging;
+    private final float mDensity;
 
     MiuiNotificationShadeAnimator(NotificationStackScrollLayout host) {
         mHost = host;
+        mStyle = AxNotificationStyle.get(host.getContext());
+        mDensity = host.getResources().getDisplayMetrics().density;
+    }
+
+    /** Whether the cards move by themselves when the panel opens and closes. */
+    boolean isOneUiMotion() {
+        return mEnabled && !mSwiping && !mLaunching && mStyle.isOneUiStyle()
+                && ValueAnimator.areAnimatorsEnabled()
+                && mHost.getVisibility() == View.VISIBLE;
+    }
+
+    void setPanelFlinging(boolean flinging) {
+        mPanelFlinging = flinging;
+        updateBackground();
+    }
+
+    /** The background gets sharp as soon as the last card is gone. */
+    private void updateBackground() {
+        AxShadeScreenshotBlur.setContentGone(mOneUi && mPanelFlinging && mEnabled
+                && mExpansion > 0f && !mShowing && !mRunning && !mSwiping && !mLaunching
+                && mHost.getVisibility() == View.VISIBLE);
     }
 
     private void invalidateHost() {
@@ -61,7 +89,9 @@ final class MiuiNotificationShadeAnimator {
         }
         mExpansion = clamped;
         mEnabled = enabled;
+        if (!mShowing && !mRunning) mOneUi = mStyle.isOneUiStyle();
         updateAppearance(fromLeft);
+        if (mExpansion <= 0f || mShowing) updateBackground();
     }
 
     void setSwiping(boolean swiping) {
@@ -173,8 +203,9 @@ final class MiuiNotificationShadeAnimator {
             item.bounds.set(mChildBounds);
             item.update(active, true, width, height);
             float alpha = (!item.active || item.isAt(1f))
-                    ? 1f : MiuiQsMotion.clamp(item.appearance.value.getValue());
+                    ? 1f : item.alpha();
             item.applyAlpha(child, alpha);
+            if (mOneUi && alpha <= 0f && item.target == 0f) item.snap(0f);
         }
         mRunning = false;
         for (int i = 0; i < mItems.size(); i++) {
@@ -183,6 +214,7 @@ final class MiuiNotificationShadeAnimator {
                 break;
             }
         }
+        updateBackground();
     }
 
     boolean isRunning() {
@@ -194,8 +226,7 @@ final class MiuiNotificationShadeAnimator {
                 || mFinishedForInteraction) return true;
         ItemMotion item = mItems.get(child);
         return item == null || ((!mRunning || item.active)
-                && (!item.active || Math.round(255f * MiuiQsMotion.clamp(
-                        item.appearance.value.getValue())) > 0));
+                && (!item.active || Math.round(255f * item.alpha()) > 0));
     }
 
     int prepareCanvas(Canvas canvas, View child) {
@@ -203,6 +234,11 @@ final class MiuiNotificationShadeAnimator {
                 || mFinishedForInteraction) return -1;
         ItemMotion item = mItems.get(child);
         if (item == null || !item.active || item.isAt(1f)) return -1;
+        if (mOneUi) {
+            int saved = canvas.save();
+            canvas.translate(0f, item.offset());
+            return saved;
+        }
         float centerX = item.bounds.centerX();
         float centerY = item.bounds.centerY();
         float scale = MiuiQsMotion.scale(item.appearance.value.getValue());
@@ -221,6 +257,10 @@ final class MiuiNotificationShadeAnimator {
                 || mFinishedForInteraction) return;
         ItemMotion item = mItems.get(child);
         if (item == null || !item.active || item.isAt(1f)) return;
+        if (mOneUi) {
+            out[1] = y - item.offset();
+            return;
+        }
         float appearance = item.appearance.value.getValue();
         out[0] = MiuiQsMotion.inversePosition(x, item.bounds.centerX(), mCornerX,
                 item.horizontal.value.getValue(), appearance);
@@ -267,6 +307,18 @@ final class MiuiNotificationShadeAnimator {
             vertical = new Progress(invalidate, initial);
         }
 
+        float alpha() {
+            return mOneUi
+                    ? OneUiShadeMotion.alpha(vertical.value.getValue(),
+                            horizontal.value.getValue())
+                    : MiuiQsMotion.clamp(appearance.value.getValue());
+        }
+
+        /** In pixels, for One UI style cards. */
+        float offset() {
+            return OneUiShadeMotion.offsetDp(vertical.value.getValue()) * mDensity;
+        }
+
         void applyAlpha(View child, float alpha) {
             if (appliedAlpha != alpha) {
                 appliedAlpha = alpha;
@@ -296,7 +348,9 @@ final class MiuiNotificationShadeAnimator {
             }
             target = next;
             if (isAt(next)) return true;
-            if (next == 1f && isAt(0f)) {
+            if (mOneUi) {
+                animateOneUi();
+            } else if (next == 1f && isAt(0f)) {
                 delaying = true;
                 mHost.postDelayed(reveal, MiuiQsMotion.showDelayMillis(distance));
             } else {
@@ -310,6 +364,22 @@ final class MiuiNotificationShadeAnimator {
             appearance.animate(target, MiuiQsMotion.appearanceSpring(distance, target == 1f));
             horizontal.animate(target, MiuiQsMotion.horizontalSpring(distance));
             vertical.animate(target, MiuiQsMotion.verticalSpring(distance));
+        }
+
+        /** The horizontal value picks the curve of the fade: a card that leaves keeps it at 1. */
+        void animateOneUi() {
+            final boolean show = target == 1f;
+            final boolean hidden = isAt(0f);
+            appearance.snap(target);
+            horizontal.animate(1f, 1f, OneUiShadeMotion.CURVE_STIFFNESS);
+            if (show) {
+                if (hidden) vertical.animation.setStartVelocity(OneUiShadeMotion.SHOW_VELOCITY);
+                vertical.animate(1f, OneUiShadeMotion.SHOW_DAMPING_RATIO,
+                        OneUiShadeMotion.SHOW_STIFFNESS);
+            } else {
+                vertical.animate(OneUiShadeMotion.HIDE_TARGET,
+                        OneUiShadeMotion.HIDE_DAMPING_RATIO, OneUiShadeMotion.HIDE_STIFFNESS);
+            }
         }
 
         void snap(float value) {
@@ -345,8 +415,11 @@ final class MiuiNotificationShadeAnimator {
         }
 
         void animate(float target, MiuiQsMotion.SpringParameters parameters) {
-            animation.getSpring().setDampingRatio(parameters.dampingRatio)
-                    .setStiffness(parameters.stiffness);
+            animate(target, parameters.dampingRatio, parameters.stiffness);
+        }
+
+        void animate(float target, float dampingRatio, float stiffness) {
+            animation.getSpring().setDampingRatio(dampingRatio).setStiffness(stiffness);
             animation.animateToFinalPosition(target);
         }
 

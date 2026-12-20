@@ -188,6 +188,7 @@ import com.android.systemui.statusbar.notification.stack.AxAmbientStateEx;
 import com.android.systemui.statusbar.notification.stack.NotificationListContainer;
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout;
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController;
+import com.android.systemui.statusbar.notification.stack.OneUiShadeMotion;
 import com.android.systemui.statusbar.notification.stack.StackStateAnimator;
 import com.android.systemui.statusbar.notification.stack.domain.interactor.SharedNotificationContainerInteractor;
 import com.android.systemui.statusbar.phone.CentralSurfaces;
@@ -1507,7 +1508,9 @@ public final class NotificationPanelViewController implements
                 expand
                         && mStatusBarStateController.getState() != KEYGUARD
                         && mOverExpansion == 0.0f
-                        && vel >= 0;
+                        && vel >= 0
+                        // These cards already swing past their place.
+                        && !mNotificationStackScrollLayoutController.isOneUiShadeMotion();
         final boolean shouldSpringBack = addOverscroll || (mOverExpansion != 0.0f && expand);
         float overshootAmount = 0.0f;
         if (addOverscroll) {
@@ -1563,6 +1566,10 @@ public final class NotificationPanelViewController implements
             }
             if (mFixedDuration != NO_FIXED_DURATION) {
                 animator.setDuration(mFixedDuration);
+            }
+            if (animator.getDuration() < OneUiShadeMotion.MIN_CLOSE_MILLIS
+                    && mNotificationStackScrollLayoutController.isOneUiShadeMotion()) {
+                animator.setDuration(OneUiShadeMotion.MIN_CLOSE_MILLIS);
             }
 
             // Reset Predictive Back animation's transform after Shade is completely hidden.

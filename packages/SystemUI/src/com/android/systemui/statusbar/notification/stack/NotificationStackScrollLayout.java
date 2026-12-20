@@ -4316,6 +4316,11 @@ public class NotificationStackScrollLayout
         }
     }
 
+    /** Whether the cards move by themselves when the panel opens and closes, like in One UI. */
+    boolean isOneUiShadeMotion() {
+        return mQsExpansionFraction <= 0f && mMiuiShadeAnimator.isOneUiMotion();
+    }
+
     public boolean isMiuiShadeAnimationEnabled() {
         return mAmbientState.isMiuiShadeAnimationEnabled();
     }
@@ -6300,6 +6305,7 @@ public class NotificationStackScrollLayout
     }
 
     public void setPanelFlinging(boolean flinging) {
+        mMiuiShadeAnimator.setPanelFlinging(flinging);
         SceneContainerFlag.assertInLegacyMode();
         mAmbientState.setFlinging(flinging);
         if (!flinging) {

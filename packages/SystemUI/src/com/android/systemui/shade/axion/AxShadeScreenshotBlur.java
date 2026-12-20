@@ -62,6 +62,9 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static volatile View sShadeView;
     private static volatile boolean sActive;
     private static volatile boolean sEnabled;
+    private static AxShadeScreenshotBlur sInstance;
+    /** The cards are gone, while the panel itself still closes. */
+    private static boolean sContentGone;
 
     private final Context mContext;
     private final ScreenshotDrawableHelper mHelper;
@@ -120,6 +123,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             }
         });
         sShadeView = shadeView;
+        sInstance = this;
         context.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(KEY), false, mObserver);
         context.getContentResolver().registerContentObserver(
@@ -142,6 +146,17 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             drawable.setRatio(ratio);
         } else {
             mBackgroundView.setAlpha(ratio);
+        }
+    }
+
+    /** Main thread only. Lets the screen get sharp before the panel is closed to the end. */
+    public static void setContentGone(boolean gone) {
+        if (sContentGone == gone) return;
+        sContentGone = gone;
+        final AxShadeScreenshotBlur blur = sInstance;
+        if (gone && blur != null && blur.mEnabled && blur.mCaptured
+                && !blur.mReleaseWhenSettled) {
+            blur.mSpring.animateTo(0f);
         }
     }
 
@@ -204,7 +219,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 }
             }
             if (mCaptured) {
-                mSpring.animateTo(blurRatio(fraction));
+                mSpring.animateTo(sContentGone ? 0f : blurRatio(fraction));
             }
         } catch (Throwable t) {
             failSafe(t);
