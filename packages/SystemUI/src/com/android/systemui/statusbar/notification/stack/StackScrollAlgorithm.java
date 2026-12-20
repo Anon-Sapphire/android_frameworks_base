@@ -138,6 +138,11 @@ public class StackScrollAlgorithm {
         mShadeNotificationStack.setEnabled(enabled);
     }
 
+    /** See {@link ShadeNotificationStack#setBottomInset}. */
+    void setShadeNotificationStackBottomInset(float inset) {
+        mShadeNotificationStack.setBottomInset(inset);
+    }
+
     boolean isShadeNotificationStackEnabled() {
         return mShadeNotificationStack.isEnabled();
     }

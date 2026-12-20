@@ -52,6 +52,7 @@ class ShadeNotificationStack {
 
     private final ViewGroup mHostView;
     private float mPeek;
+    private float mBottomInset;
     private boolean mEnabled;
     private boolean mActive;
     private boolean mRoundnessApplied;
@@ -67,6 +68,11 @@ class ShadeNotificationStack {
 
     void setEnabled(boolean enabled) {
         mEnabled = enabled;
+    }
+
+    /** Room at the bottom of the shade that the deck leaves free, in pixels. */
+    void setBottomInset(float inset) {
+        mBottomInset = inset;
     }
 
     boolean isEnabled() {
@@ -100,9 +106,11 @@ class ShadeNotificationStack {
         }
         final float stackTop = SceneContainerFlag.isEnabled()
                 ? ambientState.getStackTop() : ambientState.getStackY();
-        final float stackBottom = stackTop + ambientState.getInterpolatedStackHeight();
+        final float stackBottom = stackTop
+                + Math.max(0f, ambientState.getInterpolatedStackHeight() - mBottomInset);
         // While the shade is opening everything is squished, so is the deck.
-        final float peek = mPeek * MathUtils.constrain(ambientState.getExpansionFraction(), 0f, 1f);
+        final float peek = ambientState.isMiuiShadeAnimationEnabled() ? mPeek
+                : mPeek * MathUtils.constrain(ambientState.getExpansionFraction(), 0f, 1f);
 
         float contentBottom = stackTop;
         for (int i = 0; i < children.size(); i++) {

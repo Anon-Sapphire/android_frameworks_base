@@ -330,6 +330,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
         return true;
     }
 
+    boolean isCardShown() {
+        return mCard.isShown();
+    }
+
     /** See {@link NotificationCard#setState}. */
     void setCardState(boolean allowed, boolean onKeyguard) {
         mCard.setState(allowed, onKeyguard);

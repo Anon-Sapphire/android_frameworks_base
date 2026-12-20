@@ -4446,6 +4446,12 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         super.setGroupEdges(count > 0 && shouldShowPublic() ? 0 : count, height);
     }
 
+    @Override
+    protected void onCardShownChanged() {
+        // The header of an open group has the colour of the cards.
+        if (mIsSummaryWithChildren) mChildrenContainer.updateHeaderForExpansion(mShowNoBackground);
+    }
+
     private void updateChildrenBackgroundForGroupState() {
         List<ExpandableNotificationRow> children = mChildrenContainer.getAttachedChildren();
         for (int i = 0; i < children.size(); i++) {

@@ -317,6 +317,9 @@ public class NotificationStackScrollLayout
     protected boolean mScrollingEnabled;
     protected FooterView mFooterView;
     private boolean mFooterReplaced;
+    /** Height of the fixed buttons and a gap above them, see GlassNotificationCenter. */
+    private static final float FIXED_BUTTONS_ROOM_DP = 84f;
+    private static final float FIXED_BUTTONS_GAP_DP = 4f;
     protected StackScrollerDecorView mEmptyShadeView;
     private boolean mClearAllInProgress;
     private boolean mFlingAfterUpEvent;
@@ -1969,6 +1972,8 @@ public class NotificationStackScrollLayout
 
     @VisibleForTesting
     float calculateInterpolatedStackHeight(float endHeight, float fraction) {
+        // These cards stay in place while the shade opens and closes.
+        if (mAmbientState.isMiuiShadeAnimationEnabled() && isOneUiShadeMotion()) return endHeight;
         return MathUtils.lerp(endHeight * StackScrollAlgorithm.START_FRACTION,
                 endHeight, fraction);
     }
@@ -3009,11 +3014,29 @@ public class NotificationStackScrollLayout
         // The topPadding can be bigger than the regular padding when qs is expanded, in that
         // state the maxPanelHeight and the contentHeight should be bigger
         setContentHeight(
-                (int) (height + Math.max(getIntrinsicPadding(), getTopPadding()) + mBottomPadding));
+                (int) (height + Math.max(getIntrinsicPadding(), getTopPadding()) + mBottomPadding
+                        + updateFixedButtonsRoom()));
         updateScrollability();
         clampScrollPosition();
         updateStackPosition();
         mAmbientState.setContentHeight(getContentHeight());
+    }
+
+    /**
+     * Keeps the cards above the buttons that replace the footer and stay at the bottom.
+     *
+     * @return what the list needs below the room of the footer to be scrolled clear of them
+     */
+    private int updateFixedButtonsRoom() {
+        final boolean fixed = mFooterReplaced && mStatusBarState == StatusBarState.SHADE;
+        final float density = getResources().getDisplayMetrics().density;
+        final float room = fixed ? FIXED_BUTTONS_ROOM_DP * density : 0f;
+        mStackScrollAlgorithm.setShadeNotificationStackBottomInset(room);
+        if (!fixed) return 0;
+        final int footer = mFooterView == null || mFooterView.getVisibility() == GONE
+                ? 0 : mFooterView.getIntrinsicHeight() + mPaddingBetweenElements;
+        return Math.max(0, Math.round(room + FIXED_BUTTONS_GAP_DP * density)
+                - footer - mBottomPadding);
     }
 
     @Override
@@ -5654,6 +5677,7 @@ public class NotificationStackScrollLayout
         if (mFooterReplaced == replaced) return;
         mFooterReplaced = replaced;
         if (mFooterView != null) mFooterView.setReplaced(replaced);
+        if (!SceneContainerFlag.isEnabled()) updateContentHeight();
         requestChildrenUpdate();
     }
 
@@ -6258,6 +6282,8 @@ public class NotificationStackScrollLayout
         updateSpeedBumpIndex();
         updateDismissBehavior();
         if (MistQsMode.isGlass()) updateDecorViews();
+        // The buttons that replace the footer are only there in the unlocked shade.
+        if (mFooterReplaced && !SceneContainerFlag.isEnabled()) updateContentHeight();
     }
 
     @Override

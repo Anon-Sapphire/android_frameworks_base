@@ -46,6 +46,11 @@ final class NotificationCard implements AxNotificationStyle.Listener {
         return mAllowed && mStyle.isOneUiStyle();
     }
 
+    /** Whether the card is drawn in this style now. */
+    boolean isShown() {
+        return isActive() && !mOnKeyguard;
+    }
+
     /**
      * @param allowed false for a card with a color of its own, a heads up and the always-on display
      * @param onKeyguard whether the card is on the lock screen, where it keeps its blur

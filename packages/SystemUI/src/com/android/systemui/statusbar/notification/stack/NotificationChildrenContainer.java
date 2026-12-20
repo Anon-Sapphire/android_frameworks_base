@@ -1140,6 +1140,7 @@ public class NotificationChildrenContainer extends ViewGroup
             return;
         }
         updateGroupOverflow();
+        mContainingNotification.updateBackgroundForGroupState();
         mContainingNotification.notifyHeightChanged(false /* needsAnimation */);
     }
 
@@ -1653,7 +1654,9 @@ public class NotificationChildrenContainer extends ViewGroup
         if (mGroupHeader != null) {
             if (expanded) {
                 ColorDrawable cd = new ColorDrawable();
-                cd.setColor(mContainingNotification.calculateBgColor());
+                cd.setColor(mContainingNotification.isCardShown()
+                        ? AxNotificationStyle.getCardColor(getResources().getConfiguration())
+                        : mContainingNotification.calculateBgColor());
                 mGroupHeader.setHeaderBackgroundDrawable(cd);
             } else {
                 mGroupHeader.setHeaderBackgroundDrawable(null);

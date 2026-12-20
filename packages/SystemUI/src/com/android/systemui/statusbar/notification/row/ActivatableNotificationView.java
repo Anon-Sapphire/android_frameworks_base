@@ -367,9 +367,18 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     /** Whether this row may be a One UI style card now. */
     protected void updateCardState() {
         if (mBackgroundNormal != null) {
+            final boolean wasShown = mBackgroundNormal.isCardShown();
             mBackgroundNormal.setCardState(
                     !mIsDozing && !isPinned() && !hasAxBlurBlockingTint(), mOnKeyguard);
+            if (wasShown != mBackgroundNormal.isCardShown()) onCardShownChanged();
         }
+    }
+
+    protected void onCardShownChanged() {}
+
+    /** Whether this row is drawn as a One UI style card now, which is always translucent. */
+    public boolean isCardShown() {
+        return mBackgroundNormal != null && mBackgroundNormal.isCardShown();
     }
 
     /** See {@link NotificationBackgroundView#setGroupEdges}. */
@@ -494,7 +503,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     @Override
     public boolean isBackgroundOpaque() {
-        if (Color.alpha(mCurrentBackgroundTint) == 255) {
+        if (Color.alpha(mCurrentBackgroundTint) == 255 && !isCardShown()) {
             return true;
         }
         return false;
