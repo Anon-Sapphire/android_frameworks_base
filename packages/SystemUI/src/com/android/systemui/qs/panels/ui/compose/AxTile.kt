@@ -380,7 +380,11 @@ fun ContentScope.AxTile(
                                     uiState.state != STATE_UNAVAILABLE,
                         ),
             ) {
-                val iconProvider: Context.() -> Icon = remember(icon) { { getAxTileIcon(icon = icon) } }
+                val iconOverride = LocalAxTileIconOverride.current(tile.spec.spec)
+                val iconProvider: Context.() -> Icon =
+                    remember(icon, iconOverride) {
+                        { iconOverride?.let { Icon.Resource(it, null) } ?: getAxTileIcon(icon = icon) }
+                    }
                 Box(Modifier.fillMaxSize()) {
                     if (compact) {
                         val iconModifier =

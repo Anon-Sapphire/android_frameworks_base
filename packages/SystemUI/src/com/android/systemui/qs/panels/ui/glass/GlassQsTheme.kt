@@ -35,6 +35,7 @@ import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import com.android.systemui.qs.panels.ui.compose.LocalAxQsSliderFixedIconSize
 import com.android.systemui.qs.panels.ui.compose.LocalAxQsTileStyle
+import com.android.systemui.qs.panels.ui.compose.LocalAxTileIconOverride
 import com.android.systemui.qs.panels.ui.compose.LocalFluidSliderAnimation
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsCosTileBackground
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradient
@@ -48,6 +49,7 @@ import com.android.systemui.qs.panels.ui.compose.LunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.lunarisQsActiveFill
 import com.android.systemui.qs.panels.ui.compose.lunarisQsTileFill
+import com.android.systemui.res.R
 
 /** The colours of the panel. */
 @Immutable
@@ -145,7 +147,7 @@ internal object GlassQsColors {
                 ),
             inset = tile(Color(0x33FFFFFF)),
             row = tile(Color(0x24FFFFFF)),
-            rim = rim(top = 62, bottom = 34, side = 18),
+            rim = rim(top = 34, bottom = 20, side = 10),
             slider = white(Sky),
             brightness = white(Amber),
             volume = white(Sky),
@@ -207,6 +209,26 @@ internal object GlassQsColors {
         }
 }
 
+/** Icons in two tones. The tiles that are not here keep their own. */
+private val GlassQsIcons: (String) -> Int? = { spec ->
+    when (spec) {
+        "flashlight" -> R.drawable.ax_qs_duo_flashlight
+        "battery",
+        "saver" -> R.drawable.ax_qs_duo_battery
+        "rotation" -> R.drawable.ax_qs_duo_rotation
+        "screenrecord" -> R.drawable.ax_qs_duo_screenrecord
+        "screenshot" -> R.drawable.ax_qs_duo_screenshot
+        "dark" -> R.drawable.ax_qs_duo_dark
+        "night" -> R.drawable.ax_qs_duo_night
+        "reduce_brightness" -> R.drawable.ax_qs_duo_dim
+        "location" -> R.drawable.ax_qs_duo_location
+        "alarm" -> R.drawable.ax_qs_duo_alarm
+        "cast" -> R.drawable.ax_qs_duo_cast
+        "caffeine" -> R.drawable.ax_qs_duo_caffeine
+        else -> null
+    }
+}
+
 internal val LocalGlassQsLook = staticCompositionLocalOf { GlassQsColors.clear }
 
 /** Draws what is on inside [content] with [fill], or with the accent if that is null. */
@@ -254,6 +276,7 @@ internal fun GlassQsTheme(dark: Boolean, blueAccent: Boolean, content: @Composab
                 LocalFluidSliderAnimation provides false,
                 LocalShowQsSliderPercentage provides false,
                 LocalAxQsSliderFixedIconSize provides 38.dp,
+                LocalAxTileIconOverride provides GlassQsIcons,
                 content = content,
             )
         }

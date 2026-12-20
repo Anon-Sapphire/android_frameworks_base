@@ -95,6 +95,8 @@ val LocalLunarisQsBluetoothTileStyle =
     staticCompositionLocalOf { LunarisQsBluetoothTileStyle.CLASSIC }
 val LocalAxTileAnimationStyle = staticCompositionLocalOf { 0 }
 val LocalAxTileHaptic = staticCompositionLocalOf { true }
+/** The icon for the tile with this spec, or null for its own. */
+val LocalAxTileIconOverride = staticCompositionLocalOf<(String) -> Int?> { { null } }
 val LocalAxBrightnessSliderHaptic = staticCompositionLocalOf { true }
 val LocalAxVolumeSliderHaptic = staticCompositionLocalOf { true }
 val LocalAxHeaderClockStyle = staticCompositionLocalOf { 0 }

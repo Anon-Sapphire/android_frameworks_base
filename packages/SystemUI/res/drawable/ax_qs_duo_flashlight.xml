@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 The Axion Project
+  ~ SPDX-License-Identifier: Apache-2.0
+  -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M7,2.5h10a1,1 0,0 1,1 1V5.5H6V3.5a1,1 0,0 1,1 -1z"
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.5" />
+    <path
+        android:pathData="M6,7.2h12c0,2.4 -3,3.4 -3,5.8v7a1.5,1.5 0,0 1,-1.5 1.5h-3A1.5,1.5 0,0 1,9 20v-7c0,-2.4 -3,-3.4 -3,-5.8z"
+        android:fillColor="#FFFFFFFF" />
+</vector>
