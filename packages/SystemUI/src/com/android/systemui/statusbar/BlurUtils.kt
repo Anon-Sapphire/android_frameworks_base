@@ -44,6 +44,7 @@ import com.android.systemui.res.R
 import java.io.PrintWriter
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
+import com.android.systemui.shade.axion.AxShadeScreenshotBlur
 
 @SysUISingleton
 open class BlurUtils
@@ -142,6 +143,9 @@ constructor(
         opaque: Boolean,
         scale: Float = 1.0f,
     ): Boolean {
+        // AXION: live blur of the shade window is 0 while the screenshot blur is showing
+        @Suppress("NAME_SHADOWING")
+        val radius = try { AxShadeScreenshotBlur.liveBlurRadius(viewRootImpl, radius) } catch (t: Throwable) { radius }
         if (viewRootImpl == null || !viewRootImpl.surfaceControl.isValid) {
             if (
                 earlyWakeupEnabled &&

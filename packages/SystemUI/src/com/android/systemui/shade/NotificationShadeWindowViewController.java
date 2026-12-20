@@ -104,6 +104,7 @@ import java.util.function.Consumer;
 
 import javax.inject.Inject;
 import javax.inject.Provider;
+import com.android.systemui.shade.axion.AxShadeScreenshotBlur;
 
 /**
  * Controller for {@link NotificationShadeWindowView}.
@@ -319,6 +320,13 @@ public class NotificationShadeWindowViewController implements Dumpable {
         }
 
         dumpManager.registerDumpable(this);
+        // AXION: screenshot blur behind the shade
+        try {
+            final AxShadeScreenshotBlur axShotBlur = new AxShadeScreenshotBlur(mView.getContext(), mView);
+            mShadeExpansionStateManager.addExpansionListener(axShotBlur);
+        } catch (Throwable ignored) {
+            // never break the shade
+        }
     }
 
     private void bindWindowRootView(BlurUtils blurUtils,
