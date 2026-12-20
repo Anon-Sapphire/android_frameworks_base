@@ -134,8 +134,8 @@ internal class GlassQsGrid(
     val islandTop = 5.dp
     val islandStart = (width - IslandWidth) / 2
 
-    /** The panel always opens from the top right corner, also in right to left languages. */
-    fun fromRight(centre: Dp): Dp = if (mirrored) centre else width - centre
+    /** How far [centre], a distance from the start, is right of the middle of the panel. */
+    fun fromMiddle(centre: Dp): Dp = if (mirrored) width / 2 - centre else centre - width / 2
 
     /** The place of [place] on screen, in pixels, when the panel is scrolled by [scroll]. */
     fun bounds(place: GlassQsCell, density: Density, scroll: Int): Rect =
@@ -191,7 +191,7 @@ internal fun Modifier.glassPlace(
 ): Modifier =
     offset(x, y)
         .size(width, height)
-        .glassQsElement(motion, fromRight = grid.fromRight(x + width / 2), fromTop = y + height / 2)
+        .glassQsElement(motion, fromMiddle = grid.fromMiddle(x + width / 2), fromTop = y + height / 2)
 
 /** Like [glassCell], but slides to a new place, and follows the finger while it is dragged. */
 @Composable
@@ -211,6 +211,6 @@ internal fun Modifier.glassMovingCell(
                 ?: IntOffset(currentX.roundToPx(), currentY.roundToPx())
         }
         .size(size)
-        .glassQsElement(motion, fromRight = grid.fromRight(x + size / 2), fromTop = y + size / 2)
+        .glassQsElement(motion, fromMiddle = grid.fromMiddle(x + size / 2), fromTop = y + size / 2)
         .glassBackdrop(grid, place)
 }
