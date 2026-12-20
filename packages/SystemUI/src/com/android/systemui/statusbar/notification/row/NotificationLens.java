@@ -21,8 +21,8 @@ import android.view.ViewTreeObserver;
 import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur;
 
 /**
- * Draws a notification on the lock screen in the One UI style: a clear pane that bends the wallpaper
- * at its edge. In the shade {@link NotificationCard} is drawn instead.
+ * Draws a notification on the lock screen: a clear pane that bends the wallpaper at its edge. Only
+ * there, see {@link AxNotificationStyle#isClearOnLockscreen}.
  *
  * The wallpaper comes from one small picture that was made before, so a card costs one texture read
  * per pixel and no blur. The card is only drawn again when it moved over the picture or when the
@@ -118,7 +118,7 @@ final class NotificationLens implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private boolean isActive() {
-        return mAllowed && mOnKeyguard && mStyle.isOneUiStyle();
+        return mAllowed && mOnKeyguard && mStyle.isClearOnLockscreen();
     }
 
     /**
@@ -129,7 +129,7 @@ final class NotificationLens implements ViewTreeObserver.OnPreDrawListener,
         if (mAllowed == allowed && mOnKeyguard == onKeyguard) return;
         mAllowed = allowed;
         mOnKeyguard = onKeyguard;
-        if (mStyle.isOneUiStyle()) {
+        if (mStyle.isClearOnLockscreen()) {
             startIfNeeded();
             mView.invalidate();
         }
@@ -171,14 +171,14 @@ final class NotificationLens implements ViewTreeObserver.OnPreDrawListener,
 
     /** Returns whether there is a new painter. */
     private boolean createKeyguardPainter() {
-        if (mKeyguardPainter != null || !mOnKeyguard || !mStyle.isOneUiStyle()) return false;
+        if (mKeyguardPainter != null || !mOnKeyguard || !mStyle.isClearOnLockscreen()) return false;
         mKeyguardPainter = new KeyguardStaticBlur.Painter(mView, /* underScrim= */ true);
         return true;
     }
 
     private void updateFollowing() {
         stopFollowing();
-        if (!mOnKeyguard || !mStyle.isOneUiStyle() || !mView.isAttachedToWindow()) return;
+        if (!mOnKeyguard || !mStyle.isClearOnLockscreen() || !mView.isAttachedToWindow()) return;
         mObserver = mView.getViewTreeObserver();
         mObserver.addOnPreDrawListener(this);
     }

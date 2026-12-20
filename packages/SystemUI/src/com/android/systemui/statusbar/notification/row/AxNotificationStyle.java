@@ -21,12 +21,16 @@ import android.util.ArraySet;
  * Its cards have a bright edge and its groups are stacks, also on the lock screen. Both go away when
  * the switch for the glass edge or for stacked notifications was turned off.
  *
+ * On the lock screen the cards are clear panes unless secure/ax_lockscreen_clear_notifications is 0,
+ * whatever the style is.
+ *
  * Main thread only.
  */
 public final class AxNotificationStyle {
     private static final String KEY = "ax_notification_style";
     private static final String KEY_EDGE = "ax_notification_rim";
     private static final String KEY_STACKS = "ax_shade_notification_stack";
+    private static final String KEY_CLEAR_LOCKSCREEN = "ax_lockscreen_clear_notifications";
     private static final int CARD_NIGHT = 0x5A23242B;
     private static final int CARD_DAY = 0x99F7F5F8;
 
@@ -42,6 +46,7 @@ public final class AxNotificationStyle {
     private boolean mOneUiStyle;
     private boolean mEdge;
     private boolean mStacks;
+    private boolean mClearLockscreen;
 
     private AxNotificationStyle(Context context) {
         mResolver = context.getContentResolver();
@@ -53,7 +58,7 @@ public final class AxNotificationStyle {
                         update();
                     }
                 };
-        for (String key : new String[] {KEY, KEY_EDGE, KEY_STACKS}) {
+        for (String key : new String[] {KEY, KEY_EDGE, KEY_STACKS, KEY_CLEAR_LOCKSCREEN}) {
             mResolver.registerContentObserver(
                     Settings.Secure.getUriFor(key), false, observer, UserHandle.USER_ALL);
         }
@@ -80,6 +85,11 @@ public final class AxNotificationStyle {
         return mOneUiStyle && mStacks;
     }
 
+    /** Whether the cards on the lock screen are clear panes. */
+    boolean isClearOnLockscreen() {
+        return mClearLockscreen;
+    }
+
     /** The colour of the cards, which follows the dark theme. */
     public static int getCardColor(Configuration configuration) {
         return configuration.isNightModeActive() ? CARD_NIGHT : CARD_DAY;
@@ -98,6 +108,7 @@ public final class AxNotificationStyle {
         // Part of the style until they are turned off.
         mEdge = isOn(KEY_EDGE, 1);
         mStacks = isOn(KEY_STACKS, 1);
+        mClearLockscreen = isOn(KEY_CLEAR_LOCKSCREEN, 1);
     }
 
     private boolean isOn(String key, int defaultValue) {
@@ -109,8 +120,12 @@ public final class AxNotificationStyle {
         final boolean oneUiStyle = mOneUiStyle;
         final boolean edge = mEdge;
         final boolean stacks = mStacks;
+        final boolean clearLockscreen = mClearLockscreen;
         read();
-        if (mOneUiStyle == oneUiStyle && mEdge == edge && mStacks == stacks) return;
+        if (mOneUiStyle == oneUiStyle && mEdge == edge && mStacks == stacks
+                && mClearLockscreen == clearLockscreen) {
+            return;
+        }
         // A listener may remove itself.
         for (Listener listener : mListeners.toArray(new Listener[0])) {
             listener.onNotificationStyleChanged();
