@@ -38,8 +38,11 @@ final class ScreenshotDrawable extends Drawable {
      * and keeps the brightest parts dark enough for white text. Costs no extra layer.
      */
     private static final float SATURATION = 2.4f;
-    private static final float GAIN = 0.9f;
-    private static final float OFFSET = -10f;
+    private static final float GAIN = 0.68f;
+    private static final float OFFSET = -14f;
+    /** The light picture has no tint. It gets dark too, so that the screen does so from the start. */
+    private static final float LIGHT_SATURATION = 1.2f;
+    private static final float LIGHT_GAIN = 0.55f;
     /** Part of the way in which the light picture comes in. The soft one starts before that is done. */
     private static final float LIGHT_END = 0.35f;
     private static final float SOFT_START = 0.2f;
@@ -61,7 +64,10 @@ final class ScreenshotDrawable extends Drawable {
         this.light = light;
         this.mInitRotation = initRotation;
         this.blurred = blurred;
-        if (MistQsMode.isGlass()) mPaint.setColorFilter(strongColors());
+        if (MistQsMode.isGlass()) {
+            mPaint.setColorFilter(colors(SATURATION, GAIN, OFFSET));
+            mLightPaint.setColorFilter(colors(LIGHT_SATURATION, LIGHT_GAIN, 0f));
+        }
         final int s = Math.max(1, drawScale);
         mRect = new Rect(-s, -s, bitmap.getWidth() * s + s, bitmap.getHeight() * s + s);
         mBitmapCenterX = bitmap.getWidth() * s / 2f;
@@ -92,13 +98,13 @@ final class ScreenshotDrawable extends Drawable {
         canvas.drawBitmap(bitmap, null, mRect, mPaint);
     }
 
-    private static ColorFilter strongColors() {
+    private static ColorFilter colors(float saturation, float gain, float offset) {
         final ColorMatrix matrix = new ColorMatrix();
-        matrix.setSaturation(SATURATION);
+        matrix.setSaturation(saturation);
         matrix.postConcat(new ColorMatrix(new float[] {
-                GAIN, 0f, 0f, 0f, OFFSET,
-                0f, GAIN, 0f, 0f, OFFSET,
-                0f, 0f, GAIN, 0f, OFFSET,
+                gain, 0f, 0f, 0f, offset,
+                0f, gain, 0f, 0f, offset,
+                0f, 0f, gain, 0f, offset,
                 0f, 0f, 0f, 1f, 0f,
         }));
         return new ColorMatrixColorFilter(matrix);

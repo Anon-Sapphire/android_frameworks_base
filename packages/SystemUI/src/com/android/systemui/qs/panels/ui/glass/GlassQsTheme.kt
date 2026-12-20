@@ -145,8 +145,8 @@ internal object GlassQsColors {
         GlassQsLook(
             glass =
                 lunarisQsTileFill(
-                    Color(0x4DFFFFFF),
-                    Color(0x29FFFFFF),
+                    Color(0x2EFFFFFF),
+                    Color(0x1AFFFFFF),
                     Color.White,
                     rotation = 65,
                 ),

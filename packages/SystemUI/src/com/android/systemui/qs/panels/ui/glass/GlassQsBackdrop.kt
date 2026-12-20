@@ -162,7 +162,7 @@ private val EdgeWidth = 1.dp
  * and its colours are made stronger.
  */
 private const val SATURATION = 3f
-private const val GAIN = 1.1f
+private const val GAIN = 0.95f
 private const val OFFSET = -20f
 
 private val StrongColors =
