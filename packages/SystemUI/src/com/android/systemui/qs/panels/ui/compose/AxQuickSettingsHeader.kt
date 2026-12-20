@@ -70,13 +70,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -132,6 +135,7 @@ import com.android.systemui.shade.ui.composable.ShadeHeader
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
 import com.android.systemui.statusbar.StatusBarIconView.STATE_ICON
 import com.android.systemui.statusbar.core.NewStatusBarIcons
+import com.android.systemui.statusbar.notification.row.AxNotificationStyle
 import com.android.systemui.statusbar.phone.StatusBarLocation
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithEstimate
@@ -797,17 +801,30 @@ internal fun AxNotificationCenterHeader(
 }
 
 @Composable
+private fun isIosNotificationStyle(): Boolean {
+    val style = AxNotificationStyle.get(LocalContext.current)
+    var iosStyle by remember(style) { mutableStateOf(style.isIosStyle) }
+    DisposableEffect(style) {
+        val listener = AxNotificationStyle.Listener { iosStyle = style.isIosStyle }
+        style.addListener(listener)
+        onDispose { style.removeListener(listener) }
+    }
+    return iosStyle
+}
+
+@Composable
 private fun AxNotificationCenterTitle(tint: Color, onClear: (() -> Unit)?) {
+    val large = isIosNotificationStyle()
     Row(
-        Modifier.fillMaxWidth().height(38.dp),
+        Modifier.fillMaxWidth().height(if (large) 46.dp else 38.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(R.string.glass_qs_notification_center),
             modifier = Modifier.weight(1f),
             color = tint,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = if (large) 28.sp else 18.sp,
+            fontWeight = if (large) FontWeight.Normal else FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
