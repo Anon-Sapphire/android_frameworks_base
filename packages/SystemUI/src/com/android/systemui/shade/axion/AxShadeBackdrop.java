@@ -7,6 +7,8 @@ package com.android.systemui.shade.axion;
 
 import android.graphics.Bitmap;
 
+import java.util.ArrayList;
+
 /**
  * What is behind the open shade right now, for surfaces that show a part of it themselves. The
  * pictures are prepared once, nothing is blurred while the shade moves.
@@ -35,6 +37,8 @@ public final class AxShadeBackdrop {
     private static float sAlpha;
     private static boolean sNotificationsSide;
     private static Runnable sSideListener;
+    private static Picture sQsPicture;
+    private static final ArrayList<Runnable> sQsListeners = new ArrayList<>();
 
     private AxShadeBackdrop() {}
 
@@ -61,6 +65,28 @@ public final class AxShadeBackdrop {
 
     static void setSideListener(Runnable listener) {
         sSideListener = listener;
+    }
+
+    /** The blurred screenshot, for Quick Settings. Null while the shade is closed or has none. */
+    public static Picture getQsPicture() {
+        return sQsPicture;
+    }
+
+    /** The listener runs whenever {@link #getQsPicture} changes. */
+    public static void addQsListener(Runnable listener) {
+        sQsListeners.add(listener);
+    }
+
+    public static void removeQsListener(Runnable listener) {
+        sQsListeners.remove(listener);
+    }
+
+    static void setQsPicture(Picture picture) {
+        if (sQsPicture == picture) return;
+        sQsPicture = picture;
+        for (Runnable listener : new ArrayList<>(sQsListeners)) {
+            listener.run();
+        }
     }
 
     static void setPicture(Picture picture) {

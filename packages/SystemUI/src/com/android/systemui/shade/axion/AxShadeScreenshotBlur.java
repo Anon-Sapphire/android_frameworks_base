@@ -152,6 +152,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             // Another size or rotation: what was made for the old one does not fit.
             reloadWallpaper();
             AxShadeBackdrop.setPicture(null);
+            AxShadeBackdrop.setQsPicture(null);
         });
         final IntentFilter filter = new IntentFilter();
         filter.addAction(Intent.ACTION_WALLPAPER_CHANGED);
@@ -270,6 +271,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             if (drawable == null) {
                 sActive = false;
                 mShot = null;
+                AxShadeBackdrop.setQsPicture(null);
                 mBackgroundView.setBackground(null);
                 mBackgroundView.setRenderEffect(null);
                 updateLayers();
@@ -278,6 +280,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 // Normally the bitmap is already blurred once (AxBlur / SurfaceFlinger); RenderEffect is only the fallback.
                 mBackgroundView.setRenderEffect(drawable.blurred ? null : renderEffect());
                 mShot = drawable;
+                mBackgroundView.getLocationInWindow(mLocation);
+                AxShadeBackdrop.setQsPicture(drawable.getPicture(mLocation[0], mLocation[1]));
                 updateLayers();
                 sActive = true;
             }
@@ -295,6 +299,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         mSpring.cancel();
         mShot = null;
         AxShadeBackdrop.setPicture(null);
+        AxShadeBackdrop.setQsPicture(null);
         try {
             mWallpaperView.setVisibility(View.INVISIBLE);
             mBackgroundView.setBackground(null);

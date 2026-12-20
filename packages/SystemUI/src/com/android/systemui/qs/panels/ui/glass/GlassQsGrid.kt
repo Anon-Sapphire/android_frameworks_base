@@ -19,6 +19,7 @@ package com.android.systemui.qs.panels.ui.glass
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -159,20 +160,25 @@ internal class GlassQsGrid(
     }
 }
 
+/** @param shape of the glass in the cell, or null if that draws its own backdrop */
 @Composable
 internal fun Modifier.glassCell(
     grid: GlassQsGrid,
     motion: GlassQsMotion,
     place: GlassQsCell,
-): Modifier =
-    glassPlace(
-        grid,
-        motion,
-        grid.start(place.column),
-        grid.top(place.row),
-        grid.length(place.columns),
-        grid.length(place.rows),
-    )
+    shape: RoundedCornerShape? = GlassShape,
+): Modifier {
+    val placed =
+        glassPlace(
+            grid,
+            motion,
+            grid.start(place.column),
+            grid.top(place.row),
+            grid.length(place.columns),
+            grid.length(place.rows),
+        )
+    return if (shape == null) placed else placed.glassBackdrop(grid, place, shape)
+}
 
 @Composable
 internal fun Modifier.glassPlace(
@@ -206,4 +212,5 @@ internal fun Modifier.glassMovingCell(
         }
         .size(size)
         .glassQsElement(motion, fromRight = grid.fromRight(x + size / 2), fromTop = y + size / 2)
+        .glassBackdrop(grid, place)
 }

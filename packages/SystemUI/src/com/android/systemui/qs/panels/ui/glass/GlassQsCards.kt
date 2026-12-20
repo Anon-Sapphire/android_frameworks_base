@@ -347,6 +347,7 @@ internal fun GlassQsFocusTile(
 internal fun GlassQsBrightnessSlider(
     viewModel: BrightnessSliderViewModel,
     modifier: Modifier = Modifier,
+    backdrop: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
 ) {
     val drag = LocalBrightnessDrag.current
@@ -358,6 +359,7 @@ internal fun GlassQsBrightnessSlider(
             )
         },
         modifier = modifier,
+        backdrop = backdrop,
         fill = LocalGlassQsLook.current.brightness,
         onLongPress = onLongPress,
     ) {
@@ -376,6 +378,7 @@ internal fun GlassQsBrightnessSlider(
 internal fun GlassQsVolumeSlider(
     viewModel: AudioStreamSliderViewModel,
     modifier: Modifier = Modifier,
+    backdrop: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
 ) {
     val state by viewModel.slider.collectAsStateWithLifecycle()
@@ -383,6 +386,7 @@ internal fun GlassQsVolumeSlider(
     GlassSliderFrame(
         percentage = { axQsSliderPercentage(drag?.value ?: state.value, state.valueRange) },
         modifier = modifier,
+        backdrop = backdrop,
         fill = LocalGlassQsLook.current.volume,
         onLongPress = onLongPress,
     ) {
@@ -399,12 +403,14 @@ internal fun GlassQsVolumeSlider(
 /**
  * Grows a little under the finger and shows the level above it meanwhile.
  *
+ * @param backdrop drawn behind the slider, and grows with it
  * @param onLongPress called when the finger rests on the slider instead of moving it
  */
 @Composable
 internal fun GlassSliderFrame(
     percentage: () -> Float,
     modifier: Modifier,
+    backdrop: Modifier = Modifier,
     fill: LunarisQsGradient = LocalGlassQsLook.current.slider,
     onLongPress: (() -> Unit)? = null,
     content: @Composable () -> Unit,
@@ -419,6 +425,7 @@ internal fun GlassSliderFrame(
                 scaleX = 1f + 0.05f * lift
                 scaleY = 1f + 0.05f * lift
             }
+            .then(backdrop)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

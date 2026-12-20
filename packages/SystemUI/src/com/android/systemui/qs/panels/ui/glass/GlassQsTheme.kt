@@ -88,8 +88,9 @@ internal object GlassQsColors {
     private val BlueTop = Color(0xFF3D9BFF)
     private val BlueBottom = Color(0xFF0A6CF5)
     private val DarkContent = Color(0xFF12161D)
-    private val WhiteTop = Color(0xFFFFFFFF)
-    private val WhiteBottom = Color(0xFFEEF1F5)
+    /** Lets a little of the colours behind through. */
+    private val WhiteTop = Color(0xE6FFFFFF)
+    private val WhiteBottom = Color(0xDEF3F5F8)
 
     private val Red = Color(0xFFFF4A3D)
     private val Orange = Color(0xFFFF9500)

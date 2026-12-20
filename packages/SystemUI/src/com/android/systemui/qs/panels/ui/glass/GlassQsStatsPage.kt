@@ -264,7 +264,7 @@ private fun barFraction(x: Float, width: Int, mirrored: Boolean): Float {
     return if (mirrored) 1f - part else part
 }
 
-private val WideShape = RoundedCornerShape(36.dp)
-private val StatShape = RoundedCornerShape(34.dp)
+internal val WideShape = RoundedCornerShape(36.dp)
+internal val StatShape = RoundedCornerShape(34.dp)
 private val BarShape = RoundedCornerShape(12.dp)
 private val BatteryBrush = Brush.verticalGradient(listOf(Color(0xFF46E08A), Color(0xFF14A34A)))

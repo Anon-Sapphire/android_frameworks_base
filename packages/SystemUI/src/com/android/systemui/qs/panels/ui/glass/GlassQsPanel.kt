@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -178,195 +179,200 @@ internal fun ContentScope.GlassQsPanel(
         }
     }
 
+    val backdrop = rememberGlassQsBackdrop { scrollState.value }
     QuickSettingsTheme {
-        BoxWithConstraints(modifier.fillMaxSize()) {
-            val panelWidth = maxWidth
-            val panelWidthPx = constraints.maxWidth
-            val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
-            val configuration = LocalConfiguration.current
-            val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-            val grid =
-                remember(panelWidth, topPadding, mirrored, landscape, size) {
-                    GlassQsGrid(panelWidth, topPadding, mirrored, landscape, size)
-                }
-            val density = LocalDensity.current
-            val openSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
-                if (!edit.active) {
-                    val locked = viewModel.statusBarState != StatusBarState.SHADE
-                    data.lists.runUnlocked(locked && sheet.needsUnlock) {
-                        sheets.open(sheet, grid.bounds(place, density, scrollState.value))
+        CompositionLocalProvider(LocalGlassQsBackdrop provides backdrop) {
+            BoxWithConstraints(modifier.fillMaxSize()) {
+                val panelWidth = maxWidth
+                val panelWidthPx = constraints.maxWidth
+                val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val configuration = LocalConfiguration.current
+                val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+                val grid =
+                    remember(panelWidth, topPadding, mirrored, landscape, size) {
+                        GlassQsGrid(panelWidth, topPadding, mirrored, landscape, size)
                     }
-                }
-            }
-            val shownTiles = tiles.size + if (edit.active) 1 else 0
-            val rows = maxOf(grid.tileRows(shownTiles), grid.statsRows)
-            val contentHeight = grid.bottom(rows) + DotsHeight
-
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer {
-                        val covered = sheets.progress
-                        alpha = (1f - covered * 1.25f).coerceIn(0f, 1f)
-                        scaleX = 1f - 0.07f * covered
-                        scaleY = 1f - 0.07f * covered
-                    }
-                    .qsTouchBounds()
-                    .pageSwipe(pager, panelWidthPx, mirrored, enabled = !edit.active)
-                    .verticalScroll(scrollState, overscrollEffect = null)
-            ) {
-                Spacer(Modifier.fillMaxWidth().height(contentHeight))
-                GlassQsTopRow(
-                    toolbarViewModel,
-                    editing = edit.active,
-                    onEdit = {
+                val density = LocalDensity.current
+                val openSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
+                    if (!edit.active) {
                         val locked = viewModel.statusBarState != StatusBarState.SHADE
-                        data.lists.runUnlocked(locked) {
-                            pager.settle(0)
-                            edit.active = !edit.active
+                        data.lists.runUnlocked(locked && sheet.needsUnlock) {
+                            sheets.open(sheet, grid.bounds(place, density, scrollState.value))
                         }
-                    },
-                    modifier =
-                        Modifier.glassPlace(
-                            grid,
-                            motion,
-                            grid.contentStart,
-                            grid.topPadding,
-                            grid.contentWidth,
-                            GlassQsGrid.TopRowHeight,
-                        ),
-                )
-                if (!landscape) {
-                    GlassQsIsland(
-                        mediaViewModel,
-                        Modifier.glassPlace(
-                            grid,
-                            motion,
-                            grid.islandStart,
-                            grid.islandTop,
-                            GlassQsGrid.IslandWidth,
-                            GlassQsGrid.IslandHeight,
-                        ),
-                    )
+                    }
                 }
-                AxGlassQsStatusRow(
-                    viewModel = viewModel.containerViewModel.shadeHeaderViewModel,
-                    modifier =
-                        Modifier.glassPlace(
-                            grid,
-                            motion,
-                            grid.contentStart + grid.statusInset,
-                            grid.statusTop,
-                            grid.contentWidth - grid.statusInset * 2,
-                            GlassQsGrid.StatusRowHeight,
-                        ),
-                )
-                GlassQsPage(index = 0, pager = pager, mirrored = mirrored, height = contentHeight) {
-                    scope.GlassQsConnectionsCard(
-                        tiles = fixedTiles,
-                        scale = grid.scale,
-                        listening = listening,
-                        onOpen = { openSheet(it, grid.connections) },
-                        modifier = Modifier.glassCell(grid, motion, grid.connections),
+                val shownTiles = tiles.size + if (edit.active) 1 else 0
+                val rows = maxOf(grid.tileRows(shownTiles), grid.statsRows)
+                val contentHeight = grid.bottom(rows) + DotsHeight
+
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            val covered = sheets.progress
+                            alpha = (1f - covered * 1.25f).coerceIn(0f, 1f)
+                            scaleX = 1f - 0.07f * covered
+                            scaleY = 1f - 0.07f * covered
+                        }
+                        .qsTouchBounds()
+                        .pageSwipe(pager, panelWidthPx, mirrored, enabled = !edit.active)
+                        .verticalScroll(scrollState, overscrollEffect = null)
+                ) {
+                    Spacer(Modifier.fillMaxWidth().height(contentHeight))
+                    GlassQsTopRow(
+                        toolbarViewModel,
+                        editing = edit.active,
+                        onEdit = {
+                            val locked = viewModel.statusBarState != StatusBarState.SHADE
+                            data.lists.runUnlocked(locked) {
+                                pager.settle(0)
+                                edit.active = !edit.active
+                            }
+                        },
+                        modifier =
+                            Modifier.glassPlace(
+                                grid,
+                                motion,
+                                grid.contentStart,
+                                grid.topPadding,
+                                grid.contentWidth,
+                                GlassQsGrid.TopRowHeight,
+                            ),
                     )
-                    GlassQsMediaCard(
-                        viewModel = mediaViewModel,
-                        scale = grid.scale,
-                        visible = { listening() && pager.position < 1f && !sheets.isOpen },
-                        onOpenOutputs = { openSheet(GlassQsSheet.OUTPUT, grid.media) },
-                        modifier = Modifier.glassCell(grid, motion, grid.media),
+                    if (!landscape) {
+                        GlassQsIsland(
+                            mediaViewModel,
+                            Modifier.glassPlace(
+                                grid,
+                                motion,
+                                grid.islandStart,
+                                grid.islandTop,
+                                GlassQsGrid.IslandWidth,
+                                GlassQsGrid.IslandHeight,
+                            ),
+                        )
+                    }
+                    AxGlassQsStatusRow(
+                        viewModel = viewModel.containerViewModel.shadeHeaderViewModel,
+                        modifier =
+                            Modifier.glassPlace(
+                                grid,
+                                motion,
+                                grid.contentStart + grid.statusInset,
+                                grid.statusTop,
+                                grid.contentWidth - grid.statusInset * 2,
+                                GlassQsGrid.StatusRowHeight,
+                            ),
                     )
-                    tiles.forEachIndexed { index, tile ->
-                        key(tile.spec.spec) {
-                            scope.GlassQsUserTile(
-                                tile = tile,
-                                index = index,
-                                tiles = tiles,
+                    GlassQsPage(index = 0, pager = pager, mirrored = mirrored, height = contentHeight) {
+                        scope.GlassQsConnectionsCard(
+                            tiles = fixedTiles,
+                            scale = grid.scale,
+                            listening = listening,
+                            onOpen = { openSheet(it, grid.connections) },
+                            modifier = Modifier.glassCell(grid, motion, grid.connections),
+                        )
+                        GlassQsMediaCard(
+                            viewModel = mediaViewModel,
+                            scale = grid.scale,
+                            visible = { listening() && pager.position < 1f && !sheets.isOpen },
+                            onOpenOutputs = { openSheet(GlassQsSheet.OUTPUT, grid.media) },
+                            modifier = Modifier.glassCell(grid, motion, grid.media),
+                        )
+                        tiles.forEachIndexed { index, tile ->
+                            key(tile.spec.spec) {
+                                scope.GlassQsUserTile(
+                                    tile = tile,
+                                    index = index,
+                                    tiles = tiles,
+                                    grid = grid,
+                                    motion = motion,
+                                    edit = edit,
+                                    canRemove = canRemove,
+                                    listening = listening,
+                                    onOpen = { openSheet(it, grid.tile(index)) },
+                                    onRemove = { editModeViewModel.removeTile(tile.spec) },
+                                    onReordered = {
+                                        editModeViewModel.setTiles(mergeOrder(userTiles, it))
+                                    },
+                                )
+                            }
+                        }
+                        if (edit.active) {
+                            val place = grid.tile(tiles.size)
+                            AddTileButton(
+                                onClick = {
+                                    sheets.open(
+                                        GlassQsSheet.ADD_TILE,
+                                        grid.bounds(place, density, scrollState.value),
+                                    )
+                                },
+                                modifier = Modifier.glassCell(grid, motion, place),
+                            )
+                        }
+                        fixedTiles[GlassQsTiles.FOCUS]?.let { tile ->
+                            GlassQsFocusTile(
+                                tile,
+                                scale = grid.scale,
+                                onOpenModes = { openSheet(GlassQsSheet.FOCUS, grid.focus) },
+                                modifier = Modifier.glassCell(grid, motion, grid.focus),
+                            )
+                        }
+                        GlassQsBrightnessSlider(
+                            brightnessSliderViewModel,
+                            Modifier.glassCell(grid, motion, grid.brightness, shape = null),
+                            backdrop = Modifier.glassBackdrop(grid, grid.brightness),
+                            onLongPress = { openSheet(GlassQsSheet.BRIGHTNESS, grid.brightness) },
+                        )
+                        GlassQsVolumeSlider(
+                            volumeSliderViewModel,
+                            Modifier.glassCell(grid, motion, grid.volume, shape = null),
+                            backdrop = Modifier.glassBackdrop(grid, grid.volume),
+                            onLongPress = { openSheet(GlassQsSheet.VOLUME, grid.volume) },
+                        )
+                    }
+                    if (rememberSecondPageReady(progress, pager)) {
+                        GlassQsPage(
+                            index = 1,
+                            pager = pager,
+                            mirrored = mirrored,
+                            height = contentHeight,
+                        ) {
+                            GlassQsStatsPage(
+                                stats = data.stats,
                                 grid = grid,
                                 motion = motion,
-                                edit = edit,
-                                canRemove = canRemove,
-                                listening = listening,
-                                onOpen = { openSheet(it, grid.tile(index)) },
-                                onRemove = { editModeViewModel.removeTile(tile.spec) },
-                                onReordered = {
-                                    editModeViewModel.setTiles(mergeOrder(userTiles, it))
-                                },
+                                visible = { pager.position > 0f && listening() },
+                                onOpenBattery = { openSheet(GlassQsSheet.BATTERY, grid.battery) },
                             )
                         }
                     }
-                    if (edit.active) {
-                        val place = grid.tile(tiles.size)
-                        AddTileButton(
-                            onClick = {
-                                sheets.open(
-                                    GlassQsSheet.ADD_TILE,
-                                    grid.bounds(place, density, scrollState.value),
-                                )
-                            },
-                            modifier = Modifier.glassCell(grid, motion, place),
-                        )
-                    }
-                    fixedTiles[GlassQsTiles.FOCUS]?.let { tile ->
-                        GlassQsFocusTile(
-                            tile,
-                            scale = grid.scale,
-                            onOpenModes = { openSheet(GlassQsSheet.FOCUS, grid.focus) },
-                            modifier = Modifier.glassCell(grid, motion, grid.focus),
-                        )
-                    }
-                    GlassQsBrightnessSlider(
-                        brightnessSliderViewModel,
-                        Modifier.glassCell(grid, motion, grid.brightness),
-                        onLongPress = { openSheet(GlassQsSheet.BRIGHTNESS, grid.brightness) },
-                    )
-                    GlassQsVolumeSlider(
-                        volumeSliderViewModel,
-                        Modifier.glassCell(grid, motion, grid.volume),
-                        onLongPress = { openSheet(GlassQsSheet.VOLUME, grid.volume) },
+                    PageDots(
+                        pager,
+                        Modifier.glassPlace(
+                            grid,
+                            motion,
+                            grid.contentStart + (grid.contentWidth - DotsWidth) / 2,
+                            contentHeight - DotsHeight,
+                            DotsWidth,
+                            DotsHeight,
+                        ),
                     )
                 }
-                if (rememberSecondPageReady(progress, pager)) {
-                    GlassQsPage(
-                        index = 1,
-                        pager = pager,
-                        mirrored = mirrored,
-                        height = contentHeight,
-                    ) {
-                        GlassQsStatsPage(
-                            stats = data.stats,
-                            grid = grid,
-                            motion = motion,
-                            visible = { pager.position > 0f && listening() },
-                            onOpenBattery = { openSheet(GlassQsSheet.BATTERY, grid.battery) },
-                        )
-                    }
-                }
-                PageDots(
-                    pager,
-                    Modifier.glassPlace(
-                        grid,
-                        motion,
-                        grid.contentStart + (grid.contentWidth - DotsWidth) / 2,
-                        contentHeight - DotsHeight,
-                        DotsWidth,
-                        DotsHeight,
-                    ),
+                scope.GlassQsSheetHost(
+                    state = sheets,
+                    data = data,
+                    tiles = fixedTiles,
+                    brightnessSliderViewModel = brightnessSliderViewModel,
+                    volumeSliders = volumeSliders,
+                    currentTiles = currentTiles,
+                    onAddTile = {
+                        editModeViewModel.addTile(it)
+                        sheets.close()
+                    },
+                    listening = listening,
+                    modifier = Modifier.graphicsLayer { alpha = motion.tailAlpha() },
                 )
             }
-            scope.GlassQsSheetHost(
-                state = sheets,
-                data = data,
-                tiles = fixedTiles,
-                brightnessSliderViewModel = brightnessSliderViewModel,
-                volumeSliders = volumeSliders,
-                currentTiles = currentTiles,
-                onAddTile = {
-                    editModeViewModel.addTile(it)
-                    sheets.close()
-                },
-                listening = listening,
-                modifier = Modifier.graphicsLayer { alpha = motion.tailAlpha() },
-            )
         }
     }
     AxTileListeningEffects(visibleTiles = listenedTiles, enabled = true, listening = listening)
@@ -458,41 +464,41 @@ private fun GlassQsStatsPage(
         info,
         scale = grid.scale,
         onClick = onOpenBattery,
-        modifier = Modifier.glassCell(grid, motion, grid.battery),
+        modifier = Modifier.glassCell(grid, motion, grid.battery, WideShape),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_memory),
         value = info.memory,
         scale = grid.scale,
         fraction = { info.memoryFraction },
-        modifier = Modifier.glassCell(grid, motion, grid.memory),
+        modifier = Modifier.glassCell(grid, motion, grid.memory, StatShape),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_internet),
         value = info.speed,
         detail = info.dataToday,
         scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.internet),
+        modifier = Modifier.glassCell(grid, motion, grid.internet, StatShape),
     )
     GlassQsAppVolumeCard(
         apps = info.apps,
         scale = grid.scale,
         onVolumeChange = stats::setAppVolume,
-        modifier = Modifier.glassCell(grid, motion, grid.apps),
+        modifier = Modifier.glassCell(grid, motion, grid.apps, WideShape),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_refresh_rate),
         value = info.refreshRate,
         detail = info.refreshMode,
         scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.refreshRate),
+        modifier = Modifier.glassCell(grid, motion, grid.refreshRate, StatShape),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_processor),
         value = info.processor,
         detail = info.processorState,
         scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.processor),
+        modifier = Modifier.glassCell(grid, motion, grid.processor, StatShape),
     )
 }
 
