@@ -29,7 +29,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -42,7 +41,7 @@ import kotlin.math.exp
 import kotlinx.coroutines.flow.first
 
 /**
- * Brings the panel in on a soft spring: it fades in near its place. While the finger is down the whole
+ * Brings the panel in like an elastic band that is let go. While the finger is down the whole
  * panel hangs on it, lower and a little longer, and swings back into place when it is let go. It goes
  * away faster.
  *
@@ -213,8 +212,9 @@ internal class GlassQsMotion(
     }
 
     private companion object {
-        const val OPEN_STIFFNESS = 210f
-        const val OPEN_DAMPING = 21f
+        /** Swings an eighth too far once, like a band that was let go. */
+        const val OPEN_STIFFNESS = 300f
+        const val OPEN_DAMPING = 19.4f
         const val CLOSE_STIFFNESS = 900f
         const val CLOSE_DAMPING = 58f
         /** Part of the shade's travel that opens the panel, so that a short pull is enough. */
@@ -233,8 +233,8 @@ internal class GlassQsMotion(
         const val PULL_REST_DISTANCE = 0.05f
         const val PULL_REST_VELOCITY = 1f
         const val TAIL_PROGRESS = 0.06f
-        const val REST_DISTANCE = 0.0008f
-        const val REST_VELOCITY = 0.01f
+        const val REST_DISTANCE = 0.0003f
+        const val REST_VELOCITY = 0.004f
         const val FIRST_FRAME_SECONDS = 1f / 120f
         const val MAX_FRAME_SECONDS = 0.034f
         const val MAX_STEP_SECONDS = 1f / 240f
@@ -266,9 +266,9 @@ internal fun rememberGlassQsMotion(
 }
 
 /**
- * Moves one element of the panel with [motion]: it fades in close to its place while it comes down a
- * little. While the panel hangs on the finger all elements stretch together, as one piece that is
- * fixed at the middle of the top edge.
+ * Moves one element of the panel with [motion]: all elements lie together at the top, flat, and are
+ * pulled apart like an elastic band. While the panel hangs on the finger they also stretch together,
+ * as one piece that is fixed at the middle of the top edge.
  *
  * @param fromMiddle how far the element's centre is right of the middle of the panel
  * @param fromTop distance of the element's centre from the top edge of the panel
@@ -282,24 +282,28 @@ internal fun Modifier.glassQsElement(
 ): Modifier = graphicsLayer {
     val value = motion.value
     if (moves) {
+        // Less than 0 while the spring swings too far: then they are a little too far apart.
+        val folded = 1f - value
         val pull = motion.pull
-        translationY = -StartOffset.toPx() * (1f - value) + pull.dp.toPx()
-        if (pull != 0f && size.width > 0f && size.height > 0f) {
-            transformOrigin =
-                TransformOrigin(
-                    0.5f - fromMiddle.toPx() / size.width,
-                    0.5f - fromTop.toPx() / size.height,
-                )
-            scaleX = 1f - NARROWER_PER_DP * pull
-            scaleY = 1f + LONGER_PER_DP * pull
-        }
+        val wider = 1f - NARROWER_PER_DP * pull
+        val longer = 1f + LONGER_PER_DP * pull
+        val middle = fromTop.value - (fromTop.value - FoldedTop.value) * FOLDED_TRAVEL * folded
+        translationX = (fromMiddle.value * (wider - 1f)).dp.toPx()
+        translationY = (middle * longer + pull - fromTop.value).dp.toPx()
+        scaleX = (1f - FOLDED_WIDTH * folded) * wider
+        scaleY = (1f - FOLDED_HEIGHT * folded) * longer
     }
-    alpha = (value * 1.2f - 0.1f).coerceIn(0f, 1f) * motion.tailAlpha()
+    alpha = (value * 1.7f - 0.05f).coerceIn(0f, 1f) * motion.tailAlpha()
     // Fades each draw on its own instead of through an offscreen buffer per element.
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
-private val StartOffset = 44.dp
+/** Where the elements lie together, from the top edge. */
+private val FoldedTop = 34.dp
+/** How much of the way to there they move, and how much narrower and flatter they are. */
+private const val FOLDED_TRAVEL = 0.74f
+private const val FOLDED_WIDTH = 0.16f
+private const val FOLDED_HEIGHT = 0.42f
 /** Measured: 93 dp lower is an eighth longer and 3 % narrower. */
 private const val LONGER_PER_DP = 0.00134f
 private const val NARROWER_PER_DP = 0.00032f
