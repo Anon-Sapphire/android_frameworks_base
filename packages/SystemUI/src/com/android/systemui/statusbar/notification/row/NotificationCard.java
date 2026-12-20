@@ -15,16 +15,20 @@ import android.view.View;
 import com.android.internal.graphics.ColorUtils;
 
 /**
- * Draws a One UI style notification card: one flat, translucent colour over the soft picture that the
- * shade already has behind it. There is no blur and no shader, and the card is never drawn again
- * only because it moved.
+ * Draws a One UI style notification card: a light, translucent colour with a bright line at its edge,
+ * over the soft picture that the shade already has behind it. There is no blur and no shader, and the
+ * card is never drawn again only because it moved.
  *
  * Main thread only.
  */
 final class NotificationCard implements AxNotificationStyle.Listener {
+    private static final float EDGE_DP = 1.1f;
+    private static final int EDGE_ALPHA = 0x80;
+
     private final View mView;
     private final AxNotificationStyle mStyle;
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path mPath = new Path();
     private final float[] mRadii = new float[8];
 
@@ -34,6 +38,7 @@ final class NotificationCard implements AxNotificationStyle.Listener {
     NotificationCard(View view) {
         mView = view;
         mStyle = AxNotificationStyle.get(view.getContext());
+        mEdgePaint.setStyle(Paint.Style.STROKE);
     }
 
     /** Whether the card may be drawn in this style at all. */
@@ -68,27 +73,37 @@ final class NotificationCard implements AxNotificationStyle.Listener {
     /** Returns false, and draws nothing, if the card has to be drawn without this style. */
     boolean draw(Canvas canvas, Rect bounds, float topRadius, float bottomRadius, int alpha) {
         if (!isActive() || mOnKeyguard || alpha <= 0 || bounds.isEmpty()) return false;
-        mPaint.setColor(getColor(alpha));
-        if (topRadius == bottomRadius) {
-            canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom,
-                    topRadius, topRadius, mPaint);
-            return true;
-        }
-        for (int i = 0; i < mRadii.length; i++) {
-            mRadii[i] = i < 4 ? topRadius : bottomRadius;
-        }
-        mPath.rewind();
-        mPath.addRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, mRadii,
-                Path.Direction.CW);
-        canvas.drawPath(mPath, mPaint);
+        final int opacity = Math.min(255, alpha);
+        final int color =
+                AxNotificationStyle.getCardColor(mView.getResources().getConfiguration());
+        mPaint.setColor(
+                ColorUtils.setAlphaComponent(color, Color.alpha(color) * opacity / 255));
+        drawShape(canvas, bounds, 0f, topRadius, bottomRadius, mPaint);
+
+        final float width = EDGE_DP * mView.getResources().getDisplayMetrics().density;
+        mEdgePaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, EDGE_ALPHA * opacity / 255));
+        mEdgePaint.setStrokeWidth(width);
+        drawShape(canvas, bounds, width / 2f, topRadius, bottomRadius, mEdgePaint);
         return true;
     }
 
-    /** The colour of a card that has this alpha, 0 to 255. */
-    int getColor(int alpha) {
-        final int color =
-                AxNotificationStyle.getCardColor(mView.getResources().getConfiguration());
-        return ColorUtils.setAlphaComponent(color,
-                Color.alpha(color) * Math.max(0, Math.min(255, alpha)) / 255);
+    private void drawShape(Canvas canvas, Rect bounds, float inset, float topRadius,
+            float bottomRadius, Paint paint) {
+        final float left = bounds.left + inset;
+        final float top = bounds.top + inset;
+        final float right = bounds.right - inset;
+        final float bottom = bounds.bottom - inset;
+        final float topCorner = Math.max(0f, topRadius - inset);
+        final float bottomCorner = Math.max(0f, bottomRadius - inset);
+        if (topCorner == bottomCorner) {
+            canvas.drawRoundRect(left, top, right, bottom, topCorner, topCorner, paint);
+            return;
+        }
+        for (int i = 0; i < mRadii.length; i++) {
+            mRadii[i] = i < 4 ? topCorner : bottomCorner;
+        }
+        mPath.rewind();
+        mPath.addRoundRect(left, top, right, bottom, mRadii, Path.Direction.CW);
+        canvas.drawPath(mPath, paint);
     }
 }

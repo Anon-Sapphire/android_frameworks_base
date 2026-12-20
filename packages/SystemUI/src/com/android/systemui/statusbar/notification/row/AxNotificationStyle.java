@@ -22,8 +22,8 @@ import android.util.ArraySet;
  */
 public final class AxNotificationStyle {
     private static final String KEY = "ax_notification_style";
-    private static final int CARD_NIGHT = 0x9423242B;
-    private static final int CARD_DAY = 0xC7F7F5F8;
+    private static final int CARD_NIGHT = 0x5A23242B;
+    private static final int CARD_DAY = 0x99F7F5F8;
 
     /** Told on the main thread when the style changes. */
     public interface Listener {

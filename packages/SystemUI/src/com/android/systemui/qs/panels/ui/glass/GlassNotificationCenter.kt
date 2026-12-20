@@ -27,6 +27,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -193,6 +194,7 @@ constructor(
             Modifier.height(44.dp)
                 .clip(CircleShape)
                 .background(color)
+                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,

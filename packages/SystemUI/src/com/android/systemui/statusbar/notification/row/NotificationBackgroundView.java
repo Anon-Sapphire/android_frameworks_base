@@ -23,6 +23,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -57,6 +58,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     /** How much narrower each card of a collapsed group is than the one in front of it. */
     private static final float GROUP_EDGE_INSET_DP = 13f;
+    private static final int GROUP_EDGE_ALPHA = 0x38;
 
     private final BlurEngine mAxBlur;
     private final NotificationRim mRim;
@@ -362,7 +364,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
         for (int i = 1; i <= mGroupEdgeCount; i++) {
             final int top = card.bottom + (i - 1) * mGroupEdgeHeight;
             final int bottom = top + mGroupEdgeHeight;
-            mGroupEdgePaint.setColor(mCard.getColor(mBackground.getAlpha() / (i + 1)));
+            mGroupEdgePaint.setColor(Color.WHITE);
+            mGroupEdgePaint.setAlpha(mBackground.getAlpha() * GROUP_EDGE_ALPHA / 255 / i);
             canvas.save();
             canvas.clipRect(card.left, top, card.right, bottom);
             canvas.drawRoundRect(card.left + inset * i, bottom - radius * 2f,
