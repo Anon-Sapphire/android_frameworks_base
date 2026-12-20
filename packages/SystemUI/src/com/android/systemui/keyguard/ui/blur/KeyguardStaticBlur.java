@@ -461,6 +461,24 @@ public final class KeyguardStaticBlur {
             return ColorUtils.setAlphaComponent(color, Math.round(mScrim.getViewAlpha() * 255));
         }
 
+        /**
+         * The picture for a caller that draws it itself, or null if there is none. It covers the
+         * whole window. The caller has to follow its own position and {@link #getShade}; the view
+         * is invalidated when there is another picture.
+         */
+        public Bitmap getPicture(float blurRadiusPx) {
+            if (mScrim == null || blurRadiusPx < 1f) return null;
+            KeyguardStaticBlur shared = get(mView.getContext());
+            if (!shared.mWindowManager.isCrossWindowBlurEnabled()) return null;
+            return shared.getBitmap(mView, Math.round(blurRadiusPx));
+        }
+
+        /** The color that the lockscreen has over the picture now. */
+        public int getShade() {
+            if (mScrim == null) return Color.TRANSPARENT;
+            return ColorUtils.compositeColors(Color.argb(darkness(), 0, 0, 0), scrimColor());
+        }
+
         /** Alpha of the black over the picture, 255 when the wallpaper is hidden in doze. */
         private int darkness() {
             Display display = mView.getDisplay();

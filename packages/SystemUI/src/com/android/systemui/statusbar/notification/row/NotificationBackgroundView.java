@@ -63,6 +63,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final BlurEngine mAxBlur;
     private final NotificationRim mRim;
     private final NotificationCard mCard;
+    private final NotificationLens mLens;
     private final Paint mGroupEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int mGroupEdgeCount;
     private int mGroupEdgeHeight;
@@ -105,6 +106,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         mAxBlur = new BlurEngine(this);
         mRim = NotificationRim.getInstance(context);
         mCard = new NotificationCard(this);
+        mLens = new NotificationLens(this);
         mAxBlur.setOverlayColor(SurfaceEffectColors.surfaceEffect1(getContext()));
         mDontModifyCorners = getResources().getBoolean(R.bool.config_clipNotificationsToOutline);
         mLightColoredStatefulColors = getResources().getColorStateList(
@@ -125,6 +127,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         super.onAttachedToWindow();
         mRim.addView(this);
         mCard.onAttached();
+        mLens.onAttached();
         updateAxBlurOverlayColor();
     }
 
@@ -133,12 +136,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
         super.onDetachedFromWindow();
         mRim.removeView(this);
         mCard.onDetached();
+        mLens.onDetached();
     }
 
     @Override
     public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
         mAxBlur.onVisibilityAggregated(isVisible);
+        mLens.onVisibilityAggregated(isVisible);
     }
 
     @Override
@@ -318,7 +323,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     private boolean drawCard(Canvas canvas, Rect bounds) {
         final int alpha = Math.round(mBackground.getAlpha() * mTransientBlurFraction);
-        if (!mCard.draw(canvas, bounds, mCornerRadii[0], mCornerRadii[4], alpha)) {
+        if (!mCard.draw(canvas, bounds, mCornerRadii[0], mCornerRadii[4], alpha)
+                && !mLens.draw(canvas, bounds, mCornerRadii[0], mCornerRadii[4], alpha)) {
             mCardReplacedBlur = false;
             return false;
         }
@@ -337,6 +343,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     /** See {@link NotificationCard#setState}. */
     void setCardState(boolean allowed, boolean onKeyguard) {
         mCard.setState(allowed, onKeyguard);
+        mLens.setState(allowed, onKeyguard);
     }
 
     /**

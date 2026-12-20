@@ -53,7 +53,7 @@ final class NotificationCard implements AxNotificationStyle.Listener {
 
     /**
      * @param allowed false for a card with a color of its own, a heads up and the always-on display
-     * @param onKeyguard whether the card is on the lock screen, where it keeps its blur
+     * @param onKeyguard whether the card is on the lock screen, see {@link NotificationLens}
      */
     void setState(boolean allowed, boolean onKeyguard) {
         if (mAllowed == allowed && mOnKeyguard == onKeyguard) return;
