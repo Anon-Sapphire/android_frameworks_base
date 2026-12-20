@@ -56,6 +56,9 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** NotificationPanelExpandController.expandThresh. */
     private static final float EXPAND_THRESH = 200f;
 
+    /** The iOS style shade gets soft together with the panel: part of the way that it takes. */
+    private static final float IOS_BLUR_SPAN = 0.4f;
+
     private static volatile View sShadeView;
     private static volatile boolean sActive;
     private static volatile boolean sEnabled;
@@ -94,7 +97,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         mSpring = new AxBlurSpring(new AxBlurSpring.Callback() {
             @Override
             public void onValue(float value) {
-                mBackgroundView.setAlpha(Math.max(0f, Math.min(1f, value)));
+                showRatio(Math.max(0f, Math.min(1f, value)));
             }
 
             @Override
@@ -130,6 +133,16 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             }
         });
         Log.d(TAG, "created, enabled=" + mEnabled);
+    }
+
+    /** A picture that is blurred already fades itself. Fading the view would need a full-screen layer. */
+    private void showRatio(float ratio) {
+        if (mBackgroundView.getBackground() instanceof ScreenshotDrawable drawable && drawable.blurred) {
+            mBackgroundView.setAlpha(1f);
+            drawable.setRatio(ratio);
+        } else {
+            mBackgroundView.setAlpha(ratio);
+        }
     }
 
     private void setEnabled(boolean enabled) {
@@ -185,6 +198,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                     mCaptured = true;
                     Log.d(TAG, "pull started, capturing (fraction=" + fraction + ")");
                     mSpring.setTo(0f);
+                    // No live blur until the picture is there, it would be seen to change.
+                    if (MistQsMode.isGlass()) sActive = true;
                     mHelper.createScreenshot(HyperScreenshotBlurConfig.CAPTURE_IN_BG);
                 }
             }
@@ -202,6 +217,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
      * fraction times the screen height (ASSUMPTION: this equals the finger travel in pixels).
      */
     private float blurRatio(float fraction) {
+        if (MistQsMode.isGlass()) return Math.max(0f, Math.min(1f, fraction / IOS_BLUR_SPAN));
         final float pulledPx = fraction * mContext.getResources().getDisplayMetrics().heightPixels;
         return Math.max(0f, Math.min(1f, pulledPx / EXPAND_THRESH));
     }
@@ -216,6 +232,9 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 mBackgroundView.setVisibility(View.INVISIBLE);
             } else {
                 mBackgroundView.setBackground(drawable);
+                // It comes a few frames late: start from the sharp screen instead of jumping in.
+                if (drawable.light != null && !mReleaseWhenSettled) mSpring.restart();
+                showRatio(Math.max(0f, Math.min(1f, mSpring.value())));
                 // Normally the bitmap is already blurred once (AxBlur / SurfaceFlinger); RenderEffect is only the fallback.
                 mBackgroundView.setRenderEffect(drawable.blurred ? null : renderEffect());
                 mBackgroundView.getLocationInWindow(mLocation);

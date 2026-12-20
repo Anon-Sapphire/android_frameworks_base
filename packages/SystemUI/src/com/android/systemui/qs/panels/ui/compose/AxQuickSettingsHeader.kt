@@ -756,7 +756,7 @@ internal fun AxGlassQsStatusRow(viewModel: ShadeHeaderViewModel, modifier: Modif
                 shorterDateText = viewModel.shorterDateText,
                 textColor = Color.White,
                 textSize = 17f,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
             )
         }
         Spacer(Modifier.size(8.dp))

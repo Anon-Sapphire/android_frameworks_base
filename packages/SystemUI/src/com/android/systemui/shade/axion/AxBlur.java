@@ -15,6 +15,9 @@ import android.graphics.Bitmap;
  * Three box-blur passes approximate a gaussian; edges are clamped like TileMode.CLAMP.
  */
 final class AxBlur {
+    /** Blur of the light bitmap, in its own pixels. */
+    private static final float LIGHT_SIGMA = 1.5f;
+
     private AxBlur() {}
 
     /** How much the screenshot is shrunk again before blurring, so the kernel stays small. */
@@ -26,9 +29,10 @@ final class AxBlur {
      * @param source   the screenshot (may be a hardware bitmap)
      * @param sigma    blur radius measured in pixels of {@code source}
      * @param tintArgb color blended over the result (BlendMode.SRC_ATOP on an opaque image)
-     * @return a new, small, already blurred and tinted bitmap, or null on failure
+     * @param light    also make a second, slightly blurred bitmap without the tint, of the same size
+     * @return a new, small, already blurred and tinted bitmap and, or null, the light one; null on failure
      */
-    static Bitmap blurAndTint(Bitmap source, float sigma, int tintArgb) {
+    static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, boolean light) {
         Bitmap soft = null;
         Bitmap small = null;
         try {
@@ -40,9 +44,15 @@ final class AxBlur {
             small = shrink == 1 ? soft : Bitmap.createScaledBitmap(soft, w, h, true);
             final int[] px = new int[w * h];
             small.getPixels(px, 0, w, 0, 0, w, h);
+            Bitmap lightBitmap = null;
+            if (light) {
+                final int[] copy = px.clone();
+                boxBlur3(copy, w, h, LIGHT_SIGMA);
+                lightBitmap = Bitmap.createBitmap(copy, w, h, Bitmap.Config.ARGB_8888);
+            }
             boxBlur3(px, w, h, sigma / shrink);
             tint(px, tintArgb);
-            return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+            return new Bitmap[] {Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), lightBitmap};
         } catch (Throwable t) {
             return null;
         } finally {

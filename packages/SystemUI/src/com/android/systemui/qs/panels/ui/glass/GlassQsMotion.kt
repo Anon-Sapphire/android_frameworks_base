@@ -36,8 +36,8 @@ import kotlin.math.exp
 import kotlinx.coroutines.flow.first
 
 /**
- * Brings the panel in as one piece: it grows out of the top of the screen on a soft spring, and
- * shrinks back into it faster.
+ * Unfolds the panel out of the top of the screen on a soft spring, the lower rows a little later, and
+ * folds it back faster.
  *
  * The progress of the shade is the only input, so a pull can stop or turn around at any point.
  * Elements move with layer transforms only, and no frame is requested once the panel rests.
@@ -134,8 +134,8 @@ internal class GlassQsMotion(
     }
 
     private companion object {
-        const val OPEN_STIFFNESS = 225f
-        const val OPEN_DAMPING = 26f
+        const val OPEN_STIFFNESS = 210f
+        const val OPEN_DAMPING = 22f
         const val CLOSE_STIFFNESS = 900f
         const val CLOSE_DAMPING = 58f
         /** Part of the shade's travel that opens the panel, so that a short pull is enough. */
@@ -163,7 +163,8 @@ internal fun rememberGlassQsMotion(progress: () -> Float, overPull: () -> Float)
 }
 
 /**
- * Moves one element of the panel with [motion], as a part of the whole panel.
+ * Moves one element of the panel with [motion]. The rows start close together below the top edge and
+ * spread while they grow.
  *
  * @param fromMiddle how far the element's centre is right of the middle of the panel
  * @param fromTop distance of the element's centre from the top edge of the panel
@@ -173,21 +174,30 @@ internal fun Modifier.glassQsElement(
     fromMiddle: Dp,
     fromTop: Dp,
 ): Modifier = graphicsLayer {
-    val value = motion.value
+    val shared = motion.value
+    val late = LAG * (fromTop / PanelHeight).coerceIn(0f, 1f)
+    val value = shared - late * shared.coerceIn(0f, 1f) * (1f - shared.coerceIn(0f, 1f))
     val scale = START_SCALE + (1f - START_SCALE) * value
     val stretch = motion.stretch(density)
-    translationX = fromMiddle.toPx() * (scale - 1f)
+    val spread = START_SPREAD + (1f - START_SPREAD) * value
+    translationX = fromMiddle.toPx() * (1f - START_WIDTH) * (value - 1f)
     translationY =
-        (fromTop - Pivot).toPx() * (scale - 1f) - StartOffset.toPx() * (1f - value) +
+        (fromTop - Pivot).toPx() * (spread - 1f) - StartOffset.toPx() * (1f - value) +
             stretch * (20.dp + fromTop * 0.22f).toPx()
     scaleX = scale * (1f - 0.12f * stretch)
     scaleY = scale * (1f + 0.22f * stretch)
-    alpha = (value * 1.5f - 0.1f).coerceIn(0f, 1f) * motion.tailAlpha()
+    alpha = (value * 1.7f - 0.15f).coerceIn(0f, 1f) * motion.tailAlpha()
     // Fades each draw on its own instead of through an offscreen buffer per element.
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
-private const val START_SCALE = 0.82f
+private const val START_SCALE = 0.7f
+/** Distance between the rows and between the columns at the start, as a part of the final one. */
+private const val START_SPREAD = 0.55f
+private const val START_WIDTH = 0.86f
+/** How much later the lowest row comes, at most 1. */
+private const val LAG = 0.6f
+private val PanelHeight = 760.dp
 /** The panel grows from this far below its top edge. */
 private val Pivot = 16.dp
 private val StartOffset = 36.dp

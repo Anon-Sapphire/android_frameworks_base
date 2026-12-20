@@ -324,7 +324,7 @@ internal fun GlassQsFocusTile(
             }
             Spacer(Modifier.width(10.dp * scale))
             Column(Modifier.weight(1f)) {
-                GlassText(label, 16.5f, FontWeight.SemiBold)
+                GlassText(label, 16.5f, FontWeight.Medium)
                 if (uiState.secondaryLabel.isNotEmpty()) {
                     GlassText(uiState.secondaryLabel, 12.5f, FontWeight.Normal, alpha = 0.7f)
                 }
@@ -459,7 +459,7 @@ internal fun GlassSliderFrame(
             GlassText(
                 "${level.roundToInt()}%",
                 15f,
-                FontWeight.SemiBold,
+                FontWeight.Medium,
                 color = if (level > 84f) LocalGlassQsLook.current.filledLevel else Color.White,
                 modifier =
                     Modifier.align(Alignment.TopCenter)
@@ -510,7 +510,7 @@ internal fun GlassQsMediaCard(
                 GlassText(
                     session?.title ?: stringResource(R.string.lunaris_qs_media_not_playing),
                     16f,
-                    FontWeight.SemiBold,
+                    FontWeight.Medium,
                 )
                 val artist = session?.subtitle
                 if (!artist.isNullOrEmpty()) {

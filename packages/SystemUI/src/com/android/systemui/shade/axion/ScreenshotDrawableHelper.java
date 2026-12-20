@@ -18,6 +18,8 @@ import android.view.IWindowManager;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
 
+import com.android.systemui.qs.flags.MistQsMode;
+
 /**
  * Creates / destroys the screenshot drawable: capture on a bg or main context, then swap the drawable on main (done
  * with a Handler). A generation counter drops a late bg result after a newer create/destroy.
@@ -32,6 +34,8 @@ final class ScreenshotDrawableHelper {
 
     private static final class Result {
         final Bitmap bitmap;
+        /** The same picture with little blur, for the first part of a pull, or null. */
+        final Bitmap light;
         final int rotation;
         /** The bitmap is already blurred (by SurfaceFlinger or AxBlur). */
         final boolean blurred;
@@ -39,7 +43,12 @@ final class ScreenshotDrawableHelper {
         final int drawScale;
 
         Result(Bitmap bitmap, int rotation, boolean blurred, int drawScale) {
+            this(bitmap, null, rotation, blurred, drawScale);
+        }
+
+        Result(Bitmap bitmap, Bitmap light, int rotation, boolean blurred, int drawScale) {
             this.bitmap = bitmap;
+            this.light = light;
             this.rotation = rotation;
             this.blurred = blurred;
             this.drawScale = drawScale;
@@ -108,6 +117,7 @@ final class ScreenshotDrawableHelper {
                                 apply(result);
                             } else if (result.bitmap != null) {
                                 result.bitmap.recycle();
+                                if (result.light != null) result.light.recycle();
                             }
                         }
                     });
@@ -131,9 +141,13 @@ final class ScreenshotDrawableHelper {
         final ScreenshotDrawable old = mDrawable;
         mDrawable = result.bitmap == null
                 ? null
-                : new ScreenshotDrawable(mContext, result.bitmap, result.rotation, result.blurred, result.drawScale);
+                : new ScreenshotDrawable(mContext, result.bitmap, result.light, result.rotation, result.blurred,
+                        result.drawScale);
         if (mListener != null) mListener.onDrawable(mDrawable);
-        if (old != null && !old.bitmap.isRecycled()) old.bitmap.recycle();
+        if (old != null) {
+            if (!old.bitmap.isRecycled()) old.bitmap.recycle();
+            if (old.light != null && !old.light.isRecycled()) old.light.recycle();
+        }
     }
 
     /** Original: createScreenshot$1$1.invoke(). Returns (bitmap, display rotation at capture time). */
@@ -163,10 +177,11 @@ final class ScreenshotDrawableHelper {
             // AOSP: blur and tint ONCE on a small copy instead of a RenderEffect on every frame.
             // SurfaceFlinger turns a blur RADIUS into a gaussian sigma like this; the blur ratio is a radius.
             final float sigma = 0.57735f * ((float) HyperScreenshotBlurConfig.ratio(mContext) / scale) + 0.5f;
-            final Bitmap blurred = AxBlur.blurAndTint(bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR);
+            final Bitmap[] blurred = AxBlur.blurAndTint(
+                    bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, MistQsMode.isGlass());
             if (blurred != null) {
                 bitmap.recycle();
-                return new Result(blurred, rotation, true, scale * AxBlur.shrinkFor(sigma));
+                return new Result(blurred[0], blurred[1], rotation, true, scale * AxBlur.shrinkFor(sigma));
             }
             return new Result(bitmap, rotation, false, scale); // fallback: facade uses the RenderEffect
         } catch (Throwable t) {

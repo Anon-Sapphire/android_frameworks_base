@@ -29,27 +29,36 @@ import com.android.systemui.qs.flags.MistQsMode;
  */
 final class ScreenshotDrawable extends Drawable {
     final Bitmap bitmap;
+    /** The same picture with little blur and no tint, or null. */
+    final Bitmap light;
     /** True when the bitmap is already blurred (by SurfaceFlinger or by AxBlur). */
     final boolean blurred;
     /**
      * Brings back the colours that the grey tint of the picture took (see HyperScreenshotBlurConfig),
      * and keeps the brightest parts dark enough for white text. Costs no extra layer.
      */
-    private static final float SATURATION = 1.8f;
+    private static final float SATURATION = 2.4f;
     private static final float GAIN = 0.9f;
     private static final float OFFSET = -10f;
+    /** Part of the way in which the light picture comes in. The soft one starts before that is done. */
+    private static final float LIGHT_END = 0.35f;
+    private static final float SOFT_START = 0.2f;
 
     private final Context mContext;
     private final int mInitRotation;
     private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     // The bitmap is drawn drawScale times bigger and bleeds drawScale px over every edge, so edges stay filled.
     private final Rect mRect;
+    private final Paint mLightPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private float mRatio = 1f;
     private final float mBitmapCenterX;
     private final float mBitmapCenterY;
 
-    ScreenshotDrawable(Context context, Bitmap bitmap, int initRotation, boolean blurred, int drawScale) {
+    ScreenshotDrawable(Context context, Bitmap bitmap, Bitmap light, int initRotation, boolean blurred,
+            int drawScale) {
         this.mContext = context;
         this.bitmap = bitmap;
+        this.light = light;
         this.mInitRotation = initRotation;
         this.blurred = blurred;
         if (MistQsMode.isGlass()) mPaint.setColorFilter(strongColors());
@@ -57,6 +66,30 @@ final class ScreenshotDrawable extends Drawable {
         mRect = new Rect(-s, -s, bitmap.getWidth() * s + s, bitmap.getHeight() * s + s);
         mBitmapCenterX = bitmap.getWidth() * s / 2f;
         mBitmapCenterY = bitmap.getHeight() * s / 2f;
+    }
+
+    /**
+     * How far the blur has come, 0 to 1. With a light picture the blur grows: that one covers the sharp
+     * screen first, and the soft one covers it. Each is drawn with its own alpha, without a layer.
+     */
+    void setRatio(float ratio) {
+        if (mRatio == ratio) return;
+        mRatio = ratio;
+        invalidateSelf();
+    }
+
+    private void drawPictures(Canvas canvas) {
+        float soft = mRatio;
+        if (light != null) {
+            soft = Math.max(0f, (mRatio - SOFT_START) / (1f - SOFT_START));
+            if (soft < 1f && !light.isRecycled()) {
+                mLightPaint.setAlpha(Math.round(255f * Math.min(1f, mRatio / LIGHT_END)));
+                canvas.drawBitmap(light, null, mRect, mLightPaint);
+            }
+        }
+        if (soft <= 0f) return;
+        mPaint.setAlpha(Math.round(255f * Math.min(1f, soft)));
+        canvas.drawBitmap(bitmap, null, mRect, mPaint);
     }
 
     private static ColorFilter strongColors() {
@@ -90,14 +123,14 @@ final class ScreenshotDrawable extends Drawable {
             if (!blurred) canvas.drawColor(Color.BLACK);
             if (bitmap.isRecycled()) return;
             if (degrees == 0f) {
-                canvas.drawBitmap(bitmap, null, mRect, mPaint);
+                drawPictures(canvas);
             } else {
                 canvas.save();
                 final Rect b = getBounds();
                 canvas.translate(b.width() / 2f, b.height() / 2f);
                 canvas.rotate(-degrees);
                 canvas.translate(-mBitmapCenterX, -mBitmapCenterY);
-                canvas.drawBitmap(bitmap, null, mRect, mPaint);
+                drawPictures(canvas);
                 canvas.restore();
             }
         } catch (Throwable t) {
@@ -109,7 +142,7 @@ final class ScreenshotDrawable extends Drawable {
 
     @Override
     public int getOpacity() {
-        return PixelFormat.OPAQUE;
+        return PixelFormat.TRANSLUCENT;
     }
 
     @Override

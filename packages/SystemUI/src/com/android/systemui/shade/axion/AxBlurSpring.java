@@ -69,6 +69,13 @@ final class AxBlurSpring {
         }
     }
 
+    /** Goes to the same target again, from 0. */
+    void restart() {
+        final float target = mTarget;
+        setTo(0f);
+        animateTo(target);
+    }
+
     void cancel() {
         if (mRunning) {
             mRunning = false;
