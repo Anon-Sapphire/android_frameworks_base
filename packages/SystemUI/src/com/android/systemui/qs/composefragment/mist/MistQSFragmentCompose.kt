@@ -1487,6 +1487,7 @@ constructor(
                                 volumeSliderViewModel = volumeSliderViewModel,
                                 volumeSliders = { volumeSliders },
                                 data = glassQsData,
+                                size = axQsViewModel.glassPanelSize / 100f,
                                 progress = glassPanelProgress,
                                 listening = isListening,
                                 scrollState = scrollState,

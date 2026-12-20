@@ -151,6 +151,12 @@ constructor(
             initialValue = repository.glassBlueAccent.value,
             source = repository.glassBlueAccent,
         )
+    val glassPanelSize by
+        hydrator.hydratedStateOf(
+            traceName = "glassPanelSize",
+            initialValue = repository.glassPanelSize.value,
+            source = repository.glassPanelSize,
+        )
     val sharedQqsRows by
         hydrator.hydratedStateOf(
             traceName = "sharedQqsRows",

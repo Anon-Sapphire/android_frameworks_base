@@ -52,18 +52,22 @@ internal class GlassQsGrid(
     val topPadding: Dp,
     val mirrored: Boolean,
     val landscape: Boolean,
+    size: Float,
 ) {
     val columns = if (landscape) 8 else 4
 
+    /** Landscape is already limited by its height. */
+    private val gap: Dp = if (landscape) CellGap else CellGap * size
+
     private val cell: Dp =
         ((width - MinSideMargin * 2 - CellGap * (columns - 1)) / columns).let {
-            if (landscape) min(it, DesignCell) else it
+            if (landscape) min(it, DesignCell) else it * size
         }
 
     /** Everything inside a cell grows and shrinks with it. */
     val scale = cell / DesignCell
 
-    val contentWidth = cell * columns + CellGap * (columns - 1)
+    val contentWidth = cell * columns + gap * (columns - 1)
     val contentStart = (width - contentWidth) / 2
 
     /** The date and the status icons: below the buttons, or between them in landscape. */
@@ -116,14 +120,14 @@ internal class GlassQsGrid(
             dx * dx + dy * dy
         } ?: 0
 
-    fun start(column: Int): Dp = contentStart + (cell + CellGap) * column
+    fun start(column: Int): Dp = contentStart + (cell + gap) * column
 
-    fun top(row: Int): Dp = gridTop + (cell + CellGap) * row
+    fun top(row: Int): Dp = gridTop + (cell + gap) * row
 
-    fun length(cells: Int): Dp = cell * cells + CellGap * (cells - 1)
+    fun length(cells: Int): Dp = cell * cells + gap * (cells - 1)
 
     /** The bottom of a page with [rows] rows, without the gap below the last one. */
-    fun bottom(rows: Int): Dp = top(rows) - CellGap
+    fun bottom(rows: Int): Dp = top(rows) - gap
 
     /** The panel always opens from the top right corner, also in right to left languages. */
     fun fromRight(centre: Dp): Dp = if (mirrored) centre else width - centre
@@ -140,7 +144,7 @@ internal class GlassQsGrid(
 
     companion object {
         const val TOP_TILES = 2
-        val CellGap = 16.dp
+        private val CellGap = 16.dp
         val TopRowHeight = 40.dp
         val StatusRowHeight = 26.dp
         private val DesignCell = 80.dp

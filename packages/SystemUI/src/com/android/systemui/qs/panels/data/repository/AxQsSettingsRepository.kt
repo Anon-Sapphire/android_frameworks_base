@@ -194,6 +194,13 @@ constructor(
     /** Whether the glass panel marks active tiles in blue instead of the wallpaper colour. */
     val glassBlueAccent: StateFlow<Boolean> = boolSetting(GLASS_BLUE_ACCENT, false)
 
+    /** Size of the iOS style panel, in percent of the width of the screen. */
+    val glassPanelSize: StateFlow<Int> =
+        intSetting(GLASS_PANEL_SIZE, DEFAULT_GLASS_PANEL_SIZE)
+            .map { it.coerceIn(60, 100) }
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, DEFAULT_GLASS_PANEL_SIZE)
+
     val splitNotificationEnabled: StateFlow<Boolean> =
         selectedUserId
             .flatMapLatest { userId ->
@@ -1388,6 +1395,8 @@ constructor(
         const val SPLIT_SHADE_SPANS = "ax_qs_split_shade_spans"
         const val QUICK_PANEL_ON_LEFT = "ax_qs_quick_panel_on_left"
         const val GLASS_BLUE_ACCENT = "ax_glass_qs_blue_accent"
+        const val GLASS_PANEL_SIZE = "ax_glass_qs_size"
+        const val DEFAULT_GLASS_PANEL_SIZE = 82
         const val PANEL_SWIPE_ENABLED = "lunaris_qs_panel_swipe_enabled"
         const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"
         const val TWO_ROW_HEADER = "lunaris_qs_two_row_header"

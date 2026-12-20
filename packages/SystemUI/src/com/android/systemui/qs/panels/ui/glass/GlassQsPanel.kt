@@ -130,6 +130,7 @@ internal fun ContentScope.GlassQsPanel(
     volumeSliderViewModel: AudioStreamSliderViewModel,
     volumeSliders: () -> List<Pair<Int, AudioStreamSliderViewModel>>,
     data: GlassQsData,
+    size: Float,
     progress: () -> Float,
     listening: () -> Boolean,
     scrollState: ScrollState,
@@ -183,8 +184,8 @@ internal fun ContentScope.GlassQsPanel(
             val configuration = LocalConfiguration.current
             val landscape = configuration.screenWidthDp > configuration.screenHeightDp
             val grid =
-                remember(panelWidth, topPadding, mirrored, landscape) {
-                    GlassQsGrid(panelWidth, topPadding, mirrored, landscape)
+                remember(panelWidth, topPadding, mirrored, landscape, size) {
+                    GlassQsGrid(panelWidth, topPadding, mirrored, landscape, size)
                 }
             val density = LocalDensity.current
             val openSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
