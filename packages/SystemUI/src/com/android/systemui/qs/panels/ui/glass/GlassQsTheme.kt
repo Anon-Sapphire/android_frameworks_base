@@ -123,6 +123,9 @@ internal object GlassQsColors {
     /** Darkens what is behind the panel in the dark look. */
     val darkBackdrop = Color(0x9E04060A)
 
+    /** Behind the panel without blur, where the shade has a light colour in the light theme. */
+    val solidBackdrop = Color(0xFF26272D)
+
     private fun tile(color: Color) = lunarisQsTileFill(color, color, Color.White, rotation = 0)
 
     private fun white(content: Color) =

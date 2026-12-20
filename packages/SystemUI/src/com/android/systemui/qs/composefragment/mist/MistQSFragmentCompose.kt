@@ -175,6 +175,7 @@ import com.android.systemui.qs.panels.ui.glass.GlassQsColors
 import com.android.systemui.qs.panels.ui.glass.GlassQsData
 import com.android.systemui.qs.panels.ui.glass.GlassQsPanel
 import com.android.systemui.qs.panels.ui.glass.GlassQsTheme
+import com.android.systemui.shade.axion.AxShadeScreenshotBlur
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
@@ -741,13 +742,21 @@ constructor(
             Modifier.fillMaxSize()
                 .thenIf(MistQsMode.isGlass) {
                     Modifier.drawBehind {
+                        // Read here, so that a change of the blur setting is seen on the next pull.
+                        val picture = AxShadeScreenshotBlur.keepsColors()
                         val alpha =
-                            if (useGlassPanel && axQsViewModel.glassDark) {
+                            if (useGlassPanel && (axQsViewModel.glassDark || !picture)) {
                                 (glassPanelProgress() * 2.6f).coerceIn(0f, 1f)
                             } else {
                                 0f
                             }
-                        if (alpha > 0f) drawRect(GlassQsColors.darkBackdrop, alpha = alpha)
+                        if (alpha > 0f) {
+                            drawRect(
+                                if (picture) GlassQsColors.darkBackdrop
+                                else GlassQsColors.solidBackdrop,
+                                alpha = alpha,
+                            )
+                        }
                     }
                 }
                 .miuiQsMotionBounds(miuiHeaderMotion)
