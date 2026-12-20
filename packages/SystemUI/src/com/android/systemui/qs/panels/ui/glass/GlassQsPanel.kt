@@ -207,7 +207,10 @@ internal fun ContentScope.GlassQsPanel(
 
     val backdrop = rememberGlassQsBackdrop { scrollState.value }
     QuickSettingsTheme {
-        CompositionLocalProvider(LocalGlassQsBackdrop provides backdrop) {
+        CompositionLocalProvider(
+            LocalGlassQsBackdrop provides backdrop,
+            LocalGlassQsSheets provides sheets,
+        ) {
             BoxWithConstraints(modifier.fillMaxSize()) {
                 val panelWidth = maxWidth
                 val panelWidthPx = constraints.maxWidth
@@ -223,7 +226,7 @@ internal fun ContentScope.GlassQsPanel(
                     if (!edit.active) {
                         val locked = viewModel.statusBarState != StatusBarState.SHADE
                         data.lists.runUnlocked(locked && sheet.needsUnlock) {
-                            sheets.open(sheet, grid.bounds(place, density, scrollState.value))
+                            sheets.open(sheet, grid.bounds(place, density, scrollState.value), place)
                         }
                     }
                 }
@@ -260,7 +263,8 @@ internal fun ContentScope.GlassQsPanel(
                 Box(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
-                            val covered = sheets.progress
+                            // Only what was held swings past its place.
+                            val covered = sheets.progress.coerceAtLeast(0f)
                             alpha = (1f - covered * 1.25f).coerceIn(0f, 1f)
                             scaleX = 1f - 0.07f * covered
                             scaleY = 1f - 0.07f * covered

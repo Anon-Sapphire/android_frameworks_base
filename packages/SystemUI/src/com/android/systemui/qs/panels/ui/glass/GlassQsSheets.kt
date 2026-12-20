@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
@@ -100,6 +103,7 @@ import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.Au
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -115,7 +119,10 @@ internal enum class GlassQsSheet {
     BATTERY,
 }
 
-/** Grows a sheet out of what was held, and shrinks it back into it. */
+/**
+ * Grows a sheet out of what was held. On the way back its width, its height and its place each have
+ * their own spring, so what was held takes the sheet in and wobbles like jelly.
+ */
 @Stable
 internal class GlassQsSheetState(private val scope: CoroutineScope) {
     var sheet by mutableStateOf<GlassQsSheet?>(null)
@@ -125,28 +132,58 @@ internal class GlassQsSheetState(private val scope: CoroutineScope) {
     var source by mutableStateOf(Rect.Zero)
         private set
 
+    /** Where the open sheet lies in the panel. */
+    var target by mutableStateOf(Rect.Zero)
+
+    /** What the sheet comes from, while that moves along with the closing sheet. */
+    private var takesIn by mutableStateOf<GlassQsCell?>(null)
+    private var place: GlassQsCell? = null
+
     private var closing by mutableStateOf(false)
-    private val animation = Animatable(0f)
+    private val width = Animatable(0f)
+    private val height = Animatable(0f)
+    private val position = Animatable(0f)
     private var job: Job? = null
 
-    /** 0 is closed, 1 is open. Slightly more while the spring swings. */
+    /** 0 is closed, 1 is open. Slightly less or more while the spring swings. */
     val progress: Float
-        get() = animation.value
+        get() = position.value
 
     val isOpen: Boolean
         get() = sheet != null && !closing
 
-    fun open(target: GlassQsSheet, from: Rect) {
-        val elsewhere = closing && from != source
+    /** The edge of the sheet now. */
+    val edge: Rect
+        get() {
+            val to = if (target.isEmpty) source else target
+            val middle = lerp(source.center, to.center, position.value)
+            val halfWidth = (lerp(source.width, to.width, width.value) / 2f).coerceAtLeast(0f)
+            val halfHeight = (lerp(source.height, to.height, height.value) / 2f).coerceAtLeast(0f)
+            return Rect(
+                middle.x - halfWidth,
+                middle.y - halfHeight,
+                middle.x + halfWidth,
+                middle.y + halfHeight,
+            )
+        }
+
+    fun open(target: GlassQsSheet, from: Rect, cell: GlassQsCell) {
+        val elsewhere = closing && cell != place
+        if (elsewhere) takesIn = null
+        if (sheet == null) this.target = Rect.Zero
         source = from
+        place = cell
         sheet = target
         closing = false
-        job?.cancel()
-        job =
-            scope.launch {
-                if (elsewhere) animation.snapTo(0f)
-                animation.animateTo(1f, spring(OPEN_DAMPING, OPEN_STIFFNESS))
+        animate {
+            val spec = spring<Float>(OPEN_DAMPING, OPEN_STIFFNESS)
+            for (part in listOf(width, height, position)) {
+                launch {
+                    if (elsewhere) part.snapTo(0f)
+                    part.animateTo(1f, spec)
+                }
             }
+        }
     }
 
     /** Shows another list in the sheet that is already open. */
@@ -157,23 +194,78 @@ internal class GlassQsSheetState(private val scope: CoroutineScope) {
     fun close() {
         if (!isOpen) return
         closing = true
+        takesIn = place
+        animate {
+            launch { width.animateTo(0f, spring(WIDTH_DAMPING, WIDTH_STIFFNESS, CLOSE_REST)) }
+            launch { height.animateTo(0f, spring(HEIGHT_DAMPING, HEIGHT_STIFFNESS, CLOSE_REST)) }
+            launch {
+                position.animateTo(0f, spring(PLACE_DAMPING, PLACE_STIFFNESS, CLOSE_REST)) {
+                    // The panel can be touched again while the cell still swings.
+                    if (value <= 0f) sheet = null
+                }
+            }
+        }
+    }
+
+    private fun animate(parts: CoroutineScope.() -> Unit) {
         job?.cancel()
         job =
             scope.launch {
-                animation.animateTo(0f, spring(CLOSE_DAMPING, CLOSE_STIFFNESS, CLOSE_REST))
-                sheet = null
-                closing = false
+                coroutineScope { parts() }
+                takesIn = null
+                if (closing) {
+                    sheet = null
+                    closing = false
+                }
             }
+    }
+
+    /** Above its neighbours, while the cell is larger than its place. */
+    fun order(cell: GlassQsCell): Float = if (takesIn == cell) 1f else 0f
+
+    /** Lets [cell] have the size and place of the closing sheet, and swing with it at the end. */
+    fun transform(cell: GlassQsCell, layer: GraphicsLayerScope) {
+        if (takesIn != cell || source.isEmpty) return
+        val wide = width.value
+        val high = height.value
+        val now = edge
+        // Past the end, one side gets shorter and the other one longer.
+        val x =
+            if (wide > 0f && high > 0f) now.width / source.width
+            else 1f + SQUASH * minOf(wide, 0f) - BULGE * minOf(high, 0f)
+        val y =
+            if (wide > 0f && high > 0f) now.height / source.height
+            else 1f + SQUASH * minOf(high, 0f) - BULGE * minOf(wide, 0f)
+        with(layer) {
+            // Icons must not look stretched where the sheet has another shape.
+            scaleX = minOf(x, y * MAX_STRETCH)
+            scaleY = minOf(y, x * MAX_STRETCH)
+            translationX = now.center.x - source.center.x
+            translationY = now.center.y - source.center.y
+            alpha = (1f - position.value / TAKES_OVER).coerceIn(0f, 1f)
+        }
     }
 
     private companion object {
         const val OPEN_DAMPING = 0.7f
         const val OPEN_STIFFNESS = 290f
-        const val CLOSE_DAMPING = 1f
-        const val CLOSE_STIFFNESS = 190f
-        const val CLOSE_REST = 0.004f
+        const val WIDTH_DAMPING = 0.58f
+        const val WIDTH_STIFFNESS = 330f
+        const val HEIGHT_DAMPING = 0.5f
+        const val HEIGHT_STIFFNESS = 220f
+        const val PLACE_DAMPING = 0.7f
+        const val PLACE_STIFFNESS = 300f
+        const val CLOSE_REST = 0.003f
+        const val SQUASH = 1.6f
+        const val BULGE = 0.5f
+        const val MAX_STRETCH = 1.25f
+        /** From here on, what was held shows up in the sheet. */
+        const val TAKES_OVER = 0.45f
     }
 }
+
+/** The sheets of the panel that a cell is in. */
+internal val LocalGlassQsSheets = staticCompositionLocalOf<GlassQsSheetState?> { null }
 
 /** Shows the open sheet over the panel. A tap next to it closes it. */
 @Composable
@@ -203,10 +295,7 @@ internal fun ContentScope.GlassQsSheetHost(
         val place = {
             Offset((panelWidth - sheetSize.width) / 2f, (panelHeight - sheetSize.height) / 2f)
         }
-        val edge = {
-            if (sheetSize == IntSize.Zero) state.source
-            else lerp(state.source, Rect(place(), sheetSize.toSize()), state.progress)
-        }
+        val edge = { state.edge }
         // The glass changes its size instead of being scaled, so that its corners stay round.
         Spacer(
             Modifier.layout { measurable, constraints ->
@@ -229,7 +318,10 @@ internal fun ContentScope.GlassQsSheetHost(
         Column(
             Modifier.width(SheetWidth)
                 .heightIn(max = sheetMaxHeight)
-                .onSizeChanged { sheetSize = it }
+                .onSizeChanged {
+                    sheetSize = it
+                    state.target = Rect(place(), it.toSize())
+                }
                 .drawWithContent {
                     if (state.progress >= 1f) {
                         drawContent()

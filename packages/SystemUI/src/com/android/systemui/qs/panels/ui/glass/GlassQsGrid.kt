@@ -26,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -160,6 +162,15 @@ internal class GlassQsGrid(
     }
 }
 
+/** Like zIndex, but no cell is composed again when a sheet closes. */
+private fun Modifier.sheetOrder(sheets: GlassQsSheetState?, place: GlassQsCell): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) {
+            placeable.place(0, 0, zIndex = sheets?.order(place) ?: 0f)
+        }
+    }
+
 /** @param shape of the glass in the cell, or null if that draws its own backdrop */
 @Composable
 internal fun Modifier.glassCell(
@@ -168,14 +179,16 @@ internal fun Modifier.glassCell(
     place: GlassQsCell,
     shape: RoundedCornerShape? = GlassShape,
 ): Modifier {
+    val sheets = LocalGlassQsSheets.current
     val placed =
-        glassPlace(
+        sheetOrder(sheets, place).glassPlace(
             grid,
             motion,
             grid.start(place.column),
             grid.top(place.row),
             grid.length(place.columns),
             grid.length(place.rows),
+            inPlace = Modifier.graphicsLayer { sheets?.transform(place, this) },
         )
     return if (shape == null) placed else placed.glassBackdrop(grid, place, shape)
 }
@@ -188,9 +201,11 @@ internal fun Modifier.glassPlace(
     width: Dp,
     height: Dp,
     moves: Boolean = true,
+    inPlace: Modifier = Modifier,
 ): Modifier =
     offset(x, y)
         .size(width, height)
+        .then(inPlace)
         .glassQsElement(
             motion,
             fromMiddle = grid.fromMiddle(x + width / 2),
@@ -211,11 +226,14 @@ internal fun Modifier.glassMovingCell(
     val size = grid.length(1)
     val currentX by animateDpAsState(x, label = "GlassTileX")
     val currentY by animateDpAsState(y, label = "GlassTileY")
-    return offset {
+    val sheets = LocalGlassQsSheets.current
+    return sheetOrder(sheets, place)
+        .offset {
             dragged()?.let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) }
                 ?: IntOffset(currentX.roundToPx(), currentY.roundToPx())
         }
         .size(size)
+        .graphicsLayer { sheets?.transform(place, this) }
         .glassQsElement(
             motion,
             fromMiddle = grid.fromMiddle(x + size / 2),
