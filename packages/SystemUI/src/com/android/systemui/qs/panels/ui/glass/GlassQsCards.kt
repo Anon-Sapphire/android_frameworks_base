@@ -19,6 +19,7 @@ package com.android.systemui.qs.panels.ui.glass
 import android.service.quicksettings.Tile.STATE_ACTIVE
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import android.view.HapticFeedbackConstants
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -43,10 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,7 +63,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -94,7 +90,6 @@ import com.android.compose.animation.scene.ContentScope
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.shared.model.asImageBitmap
-import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
@@ -117,7 +112,6 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.lunarisSliderLongPress
 import com.android.systemui.qs.panels.ui.media.playPauseDescription
-import com.android.systemui.qs.panels.ui.media.playPauseIcon
 import com.android.systemui.qs.panels.ui.media.rememberAxMediaArtwork
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
@@ -501,23 +495,30 @@ internal fun GlassQsMediaCard(
                         if (session != null) viewModel.openSession(session, expandable)
                         else viewModel.openLastMediaApp(expandable)
                     }
-                    .padding(horizontal = 16.dp * scale, vertical = 14.dp * scale),
+                    .padding(start = 17.dp * scale, top = 17.dp * scale, end = 17.dp * scale, bottom = 14.dp * scale),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                MediaCover(session, 58.dp * scale)
+                MediaCover(session, 63.dp * scale)
                 Spacer(Modifier.weight(1f))
-                if (session != null) MediaOutputButton(session, onOpenOutputs, 38.dp * scale)
+                if (session != null) {
+                    MediaOutputButton(
+                        session,
+                        onOpenOutputs,
+                        size = 35.dp * scale,
+                        modifier = Modifier.padding(top = 3.dp * scale, end = 3.dp * scale),
+                    )
+                }
             }
             Column {
                 GlassText(
-                    session?.title ?: stringResource(R.string.lunaris_qs_media_not_playing),
-                    16f,
-                    FontWeight.Medium,
+                    session?.title ?: stringResource(R.string.glass_qs_not_playing),
+                    17f * scale,
+                    FontWeight.Normal,
                 )
                 val artist = session?.subtitle
                 if (!artist.isNullOrEmpty()) {
-                    GlassText(artist, 12.5f, FontWeight.Normal, alpha = 0.7f)
+                    GlassText(artist, 14f * scale, FontWeight.Normal, alpha = 0.55f)
                 }
             }
             if (!clear) {
@@ -534,21 +535,25 @@ internal fun GlassQsMediaCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MediaButton(
-                    if (clear) Icons.Filled.FastRewind else Icons.Filled.SkipPrevious,
+                    R.drawable.ax_qs_media_rewind,
+                    Alignment.CenterStart,
                     stringResource(R.string.controls_media_button_prev),
                     session?.leftAction,
                     viewModel,
                     scale,
                 )
                 MediaButton(
-                    playPauseIcon(session),
+                    if (session?.state == MediaSessionState.Playing) R.drawable.ax_qs_media_pause
+                    else R.drawable.ax_qs_media_play,
+                    Alignment.Center,
                     stringResource(playPauseDescription(session)),
                     session?.playPauseAction,
                     viewModel,
                     scale,
                 )
                 MediaButton(
-                    if (clear) Icons.Filled.FastForward else Icons.Filled.SkipNext,
+                    R.drawable.ax_qs_media_forward,
+                    Alignment.CenterEnd,
                     stringResource(R.string.controls_media_button_next),
                     session?.rightAction,
                     viewModel,
@@ -636,28 +641,35 @@ private fun MediaCover(
 }
 
 @Composable
-private fun MediaOutputButton(session: MediaSessionModel, onClick: () -> Unit, size: Dp) {
-    val device = session.outputDevice
-    val description = device.name.ifEmpty { stringResource(R.string.ax_dynamic_bar_media_output) }
+private fun MediaOutputButton(
+    session: MediaSessionModel,
+    onClick: () -> Unit,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val description = session.outputDevice.name.ifEmpty { stringResource(R.string.ax_dynamic_bar_media_output) }
     Box(
-        Modifier.size(size)
+        modifier
+            .size(size)
             .background(LocalGlassQsLook.current.inset.brush, CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        SystemUiIcon(
-            icon = device.icon,
+        Icon(
+            painter = painterResource(R.drawable.ax_qs_media_output),
+            contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(size * 0.5f).clearAndSetSemantics {},
+            modifier = Modifier.size(size * 0.68f),
         )
     }
 }
 
 @Composable
 private fun MediaButton(
-    icon: ImageVector,
+    @DrawableRes icon: Int,
+    alignment: Alignment,
     description: String,
     action: MediaActionModel?,
     viewModel: AxMediaViewModel,
@@ -666,18 +678,18 @@ private fun MediaButton(
     val available = action as? MediaActionModel.Action
     val enabled = available?.onClick != null
     Box(
-        Modifier.size(width = 44.dp * scale, height = 32.dp * scale)
-            .clip(CircleShape)
+        Modifier.size(width = 46.dp * scale, height = 34.dp * scale)
+            .clip(MediaButtonShape)
             .clickable(enabled = enabled, role = Role.Button) {
                 available?.let(viewModel::runAction)
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = alignment,
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(icon),
             contentDescription = description,
-            tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
-            modifier = Modifier.size(29.dp * scale),
+            tint = Color.White.copy(alpha = if (enabled) 1f else 0.5f),
+            modifier = Modifier.size(26.dp * scale),
         )
     }
 }
@@ -724,7 +736,8 @@ internal fun GlassText(
 }
 
 internal val GlassShape = RoundedCornerShape(40.dp)
-private val CoverShape = RoundedCornerShape(18.dp)
+private val MediaButtonShape = RoundedCornerShape(8.dp)
+private val CoverShape = RoundedCornerShape(15.dp)
 private val IslandBars = floatArrayOf(0.5f, 0.85f, 1f, 0.7f, 0.45f)
 private val IslandBarColor = Color(0xFFA9D18E)
 private val Corners =

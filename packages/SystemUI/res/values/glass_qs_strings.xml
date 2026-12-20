@@ -22,6 +22,7 @@
     <string name="glass_qs_focus_off_summary">Calls and notifications ring</string>
     <string name="glass_qs_wifi">Wi‑Fi</string>
     <string name="glass_qs_bluetooth">Bluetooth</string>
+    <string name="glass_qs_not_playing">Not playing</string>
     <string name="glass_qs_output">Play on</string>
     <string name="glass_qs_brightness">Screen</string>
     <string name="glass_qs_volume">Volume</string>
