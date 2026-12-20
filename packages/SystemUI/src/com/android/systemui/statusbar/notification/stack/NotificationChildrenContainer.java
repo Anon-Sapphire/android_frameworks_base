@@ -56,6 +56,7 @@ import com.android.systemui.statusbar.notification.NotificationUtils;
 import com.android.systemui.statusbar.notification.Roundable;
 import com.android.systemui.statusbar.notification.RoundableState;
 import com.android.systemui.statusbar.notification.SourceType;
+import com.android.systemui.statusbar.notification.row.AxNotificationStyle;
 import com.android.systemui.statusbar.notification.row.BundleHeaderBlurView;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
@@ -102,6 +103,15 @@ public class NotificationChildrenContainer extends ViewGroup
         }
     }.setDuration(200);
     private static final SourceType FROM_PARENT = SourceType.from("FromParent(NCC)");
+
+    /** iOS style: a collapsed group shows one notification and the edges of this many more. */
+    private static final int MAX_GROUP_EDGES = 2;
+    private static final float GROUP_EDGE_HEIGHT_DP = 8f;
+
+    private final AxNotificationStyle mNotificationStyle;
+    private final AxNotificationStyle.Listener mNotificationStyleListener =
+            this::onNotificationStyleChanged;
+    private int mGroupEdgeHeight;
 
     private final List<View> mDividers = new ArrayList<>();
     private final List<ExpandableNotificationRow> mAttachedChildren = new ArrayList<>();
@@ -186,6 +196,7 @@ public class NotificationChildrenContainer extends ViewGroup
             int defStyleAttr,
             int defStyleRes) {
         super(context, attrs, defStyleAttr, defStyleRes);
+        mNotificationStyle = AxNotificationStyle.get(context);
         mHybridGroupManager = new HybridGroupManager(getContext());
         mRoundableState = new RoundableState(this, this, 0f);
         initDimens();
@@ -211,6 +222,8 @@ public class NotificationChildrenContainer extends ViewGroup
             mHeaderHeight = getCollapsedHeaderMargin() + getAdditionalExpandedHeaderMargin();
         }
 
+        mGroupEdgeHeight =
+                Math.round(GROUP_EDGE_HEIGHT_DP * res.getDisplayMetrics().density);
         mCollapsedBottomPadding = res.getDimensionPixelOffset(
                 R.dimen.notification_children_collapsed_bottom_padding);
         mEnableShadowOnChildNotifications =
@@ -922,10 +935,10 @@ public class NotificationChildrenContainer extends ViewGroup
             visibleChildren++;
         }
         if (mUserLocked) {
-            intrinsicHeight += NotificationUtils.interpolate(mCollapsedBottomPadding, 0.0f,
+            intrinsicHeight += NotificationUtils.interpolate(getCollapsedBottomPadding(), 0.0f,
                     expandFactor);
         } else if (!childrenExpanded) {
-            intrinsicHeight += mCollapsedBottomPadding;
+            intrinsicHeight += getCollapsedBottomPadding();
         }
 
         if (Flags.notificationChildrenContainerMinHeight()) {
@@ -954,6 +967,8 @@ public class NotificationChildrenContainer extends ViewGroup
             expandFactor = getGroupExpandFraction();
             firstOverflowIndex = getMaxAllowedVisibleChildren(true /* likeCollapsed */);
         }
+
+        updateGroupEdges(expandFactor);
 
         boolean childrenExpandedAndNotAnimating = mChildrenExpanded
                 && !mContainingNotification.isGroupExpansionChanging();
@@ -1108,6 +1123,53 @@ public class NotificationChildrenContainer extends ViewGroup
         return viewState;
     }
 
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        mNotificationStyle.addListener(mNotificationStyleListener);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        mNotificationStyle.removeListener(mNotificationStyleListener);
+    }
+
+    private void onNotificationStyleChanged() {
+        if (mContainingNotification == null || mAttachedChildren.isEmpty()) {
+            return;
+        }
+        updateGroupOverflow();
+        mContainingNotification.notifyHeightChanged(false /* needsAnimation */);
+    }
+
+    /** Whether this group looks like a stack of cards while it is collapsed. */
+    private boolean isStacked() {
+        return mNotificationStyle.isIosStyle()
+                && !isBundle()
+                && !mIsMinimized
+                && mContainingNotification != null
+                && !mContainingNotification.isChildInGroup()
+                && !(mContainingNotification.isHeadsUpState()
+                        && mContainingNotification.canShowHeadsUp());
+    }
+
+    private int getGroupEdgeCount() {
+        return isStacked()
+                ? Math.max(0, Math.min(MAX_GROUP_EDGES, mAttachedChildren.size() - 1)) : 0;
+    }
+
+    private float getCollapsedBottomPadding() {
+        return mCollapsedBottomPadding + getGroupEdgeCount() * mGroupEdgeHeight;
+    }
+
+    /** The edges leave as the group opens, together with the room that they take. */
+    private void updateGroupEdges(float expandFactor) {
+        final float collapsed = mUserLocked ? 1f - expandFactor : mChildrenExpanded ? 0f : 1f;
+        final int height = Math.round(mGroupEdgeHeight * collapsed);
+        mContainingNotification.setGroupEdges(height > 0 ? getGroupEdgeCount() : 0, height);
+    }
+
     boolean isBundle() {
         return mBundleHeaderView != null;
     }
@@ -1132,6 +1194,9 @@ public class NotificationChildrenContainer extends ViewGroup
             return getNumberOfChildrenWhenExpanded();
         }
 
+        if (isStacked()) {
+            return 1;
+        }
         if (mIsMinimized
                 || (!mContainingNotification.isOnKeyguard() && mContainingNotification.isExpanded())
                 || (mContainingNotification.isHeadsUpState()
@@ -1156,6 +1221,9 @@ public class NotificationChildrenContainer extends ViewGroup
             if (NotificationBundleUi.isEnabled()
                     && getContainingNotification().getEntryAdapter().isBundled()) {
                 return NUMBER_OF_CHILDREN_WHEN_COLLAPSED_BUNDLED;
+            }
+            if (isStacked()) {
+                return 1;
             }
             return NUMBER_OF_CHILDREN_WHEN_COLLAPSED;
         }
@@ -1771,7 +1839,7 @@ public class NotificationChildrenContainer extends ViewGroup
             }
             visibleChildren++;
         }
-        minExpandHeight += mCollapsedBottomPadding;
+        minExpandHeight += getCollapsedBottomPadding();
 
         if (Flags.notificationChildrenContainerMinHeight()) {
             // The height should at the very minimum be able to accommodate the header.
