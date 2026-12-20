@@ -210,7 +210,7 @@ internal fun ContentScope.GlassQsSheetHost(
                     alpha = (progress * 3f).coerceIn(0f, 1f)
                 }
                 .background(SheetColor, SheetShape)
-                .glassSurface(SheetShape)
+                .glassSurface(SheetShape, LocalGlassQsLook.current.sheetRim)
                 .clip(SheetShape)
                 // Scrolling a list must not close the shade.
                 .pointerInput(view) {

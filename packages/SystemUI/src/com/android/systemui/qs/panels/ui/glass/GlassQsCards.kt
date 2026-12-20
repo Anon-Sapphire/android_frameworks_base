@@ -99,6 +99,7 @@ import com.android.systemui.media.remedia.domain.model.MediaActionModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.qs.panels.shared.model.AxMediaSurface
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
 import com.android.systemui.qs.panels.ui.compose.AxQsBrightnessControl
 import com.android.systemui.qs.panels.ui.compose.AxQsVolumeControl
@@ -131,8 +132,10 @@ import kotlin.math.sin
 
 /** Glass with a light edge. */
 @Composable
-internal fun Modifier.glassSurface(shape: RoundedCornerShape = GlassShape): Modifier =
-    background(LocalGlassQsLook.current.glass.brush, shape).lunarisQsRim(LocalGlassQsLook.current.rim, shape)
+internal fun Modifier.glassSurface(
+    shape: RoundedCornerShape = GlassShape,
+    rim: LunarisQsRimSettings = LocalGlassQsLook.current.rim,
+): Modifier = background(LocalGlassQsLook.current.glass.brush, shape).lunarisQsRim(rim, shape)
 
 /** Three large round switches and, in the last place, three small ones and "more". */
 @Composable

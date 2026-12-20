@@ -101,6 +101,7 @@ import com.android.systemui.qs.panels.ui.compose.AxGlassQsStatusRow
 import com.android.systemui.qs.panels.ui.compose.AxHeaderButton
 import com.android.systemui.qs.panels.ui.compose.AxTile
 import com.android.systemui.qs.panels.ui.compose.AxTileListeningEffects
+import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.qsTouchBounds
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
@@ -218,26 +219,31 @@ internal fun ContentScope.GlassQsPanel(
                         .verticalScroll(scrollState, overscrollEffect = null)
                 ) {
                     Spacer(Modifier.fillMaxWidth().height(contentHeight))
-                    GlassQsTopRow(
-                        toolbarViewModel,
-                        editing = edit.active,
-                        onEdit = {
-                            val locked = viewModel.statusBarState != StatusBarState.SHADE
-                            data.lists.runUnlocked(locked) {
-                                pager.settle(0)
-                                edit.active = !edit.active
-                            }
-                        },
-                        modifier =
-                            Modifier.glassPlace(
-                                grid,
-                                motion,
-                                grid.contentStart,
-                                grid.topPadding,
-                                grid.contentWidth,
-                                GlassQsGrid.TopRowHeight,
-                            ),
-                    )
+                    // These buttons have no backdrop that draws their edge.
+                    CompositionLocalProvider(
+                        LocalLunarisQsRim provides LocalGlassQsLook.current.sheetRim
+                    ) {
+                        GlassQsTopRow(
+                            toolbarViewModel,
+                            editing = edit.active,
+                            onEdit = {
+                                val locked = viewModel.statusBarState != StatusBarState.SHADE
+                                data.lists.runUnlocked(locked) {
+                                    pager.settle(0)
+                                    edit.active = !edit.active
+                                }
+                            },
+                            modifier =
+                                Modifier.glassPlace(
+                                    grid,
+                                    motion,
+                                    grid.contentStart,
+                                    grid.topPadding,
+                                    grid.contentWidth,
+                                    GlassQsGrid.TopRowHeight,
+                                ),
+                        )
+                    }
                     if (!landscape) {
                         GlassQsIsland(
                             mediaViewModel,
@@ -892,7 +898,7 @@ private fun GlassQsTopRow(
 
 private const val CLOSING_PROGRESS = 0.98f
 private const val SECOND_PAGE_DELAY_MS = 400L
-private val TileIconSize = 37.dp
+private val TileIconSize = 41.dp
 private val TopButtonSize = 32.dp
 private val PageSwipeDistance = 60.dp
 private val PageFlingVelocity = 500.dp

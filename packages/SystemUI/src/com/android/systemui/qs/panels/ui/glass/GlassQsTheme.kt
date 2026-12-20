@@ -62,6 +62,8 @@ internal class GlassQsLook(
     val row: LunarisQsTileBackgroundGradient,
     /** Light edge around everything that is made of glass. */
     val rim: LunarisQsRimSettings,
+    /** The same for what has no backdrop of its own. */
+    val sheetRim: LunarisQsRimSettings = rim,
     /** Filled part of a slider. */
     val slider: LunarisQsGradient,
     val brightness: LunarisQsGradient = slider,
@@ -136,6 +138,9 @@ internal object GlassQsColors {
 
     val green = lunarisQsActiveFill(Color(0xFF34D15F), Color(0xFF1FB84A), Color.White, rotation = 90)
 
+    // Above the looks, which use it.
+    val noRim = LunarisQsRimSettings()
+
     val clear =
         GlassQsLook(
             glass =
@@ -147,7 +152,9 @@ internal object GlassQsColors {
                 ),
             inset = tile(Color(0x33FFFFFF)),
             row = tile(Color(0x24FFFFFF)),
-            rim = rim(top = 34, bottom = 20, side = 10),
+            // The backdrop of the elements draws a thin edge instead.
+            rim = noRim,
+            sheetRim = rim(top = 34, bottom = 20, side = 10, glow = 0),
             slider = white(Sky),
             brightness = white(Amber),
             volume = white(Sky),
@@ -178,22 +185,20 @@ internal object GlassQsColors {
             clear = false,
         )
 
-    private fun rim(top: Int, bottom: Int, side: Int) =
+    private fun rim(top: Int, bottom: Int, side: Int, glow: Int = 12) =
         LunarisQsRimSettings(
             mapOf(
                 LunarisQsRimOption.ENABLED to 1,
                 LunarisQsRimOption.RADIUS to 40,
                 LunarisQsRimOption.THICKNESS to 13,
                 LunarisQsRimOption.GLOW_DEPTH to 60,
-                LunarisQsRimOption.GLOW_OPACITY to 12,
+                LunarisQsRimOption.GLOW_OPACITY to glow,
                 LunarisQsRimOption.TOP_OPACITY to top,
                 LunarisQsRimOption.BOTTOM_OPACITY to bottom,
                 LunarisQsRimOption.SIDE_OPACITY to side,
                 LunarisQsRimOption.INTENSITY to 100,
             )
         )
-
-    val noRim = LunarisQsRimSettings()
 
     /** Blue, or the accent of the wallpaper. Its icons turn dark when the wallpaper is pale. */
     fun accent(wallpaper: Color, blue: Boolean) =
