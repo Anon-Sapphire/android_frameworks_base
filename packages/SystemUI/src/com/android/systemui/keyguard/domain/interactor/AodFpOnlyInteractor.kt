@@ -73,7 +73,9 @@ constructor(
                 keyguardInteractor.isDozing,
                 keyguardInteractor.isPickupPulse,
             ) { settings, supported, enrolled, dozing, pickupPulse ->
-                dozing && supported && (settings.aod || (settings.pickup && pickupPulse && enrolled))
+                // Lifting the phone has a switch of its own, the one of the AOD must not override it.
+                val fpOnly = if (pickupPulse) settings.pickup && enrolled else settings.aod
+                dozing && supported && fpOnly
             }
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
