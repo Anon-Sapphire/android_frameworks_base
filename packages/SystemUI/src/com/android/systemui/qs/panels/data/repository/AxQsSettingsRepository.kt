@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -197,12 +198,11 @@ constructor(
     /** Dark glass with one accent instead of clear glass with white and coloured tiles. */
     val glassDark: StateFlow<Boolean> = boolSetting(GLASS_DARK, false)
 
-    /** Size of the iOS style panel, in percent of the width of the screen. */
-    val glassPanelSize: StateFlow<Int> =
-        intSetting(GLASS_PANEL_SIZE, DEFAULT_GLASS_PANEL_SIZE)
-            .map { it.coerceIn(60, 100) }
-            .distinctUntilChanged()
-            .stateIn(applicationScope, SharingStarted.Eagerly, DEFAULT_GLASS_PANEL_SIZE)
+    /**
+     * Size of the iOS style panel, in percent of the width of the screen. Always the medium size:
+     * the setting has no switch any more, and a size that was chosen before is not used.
+     */
+    val glassPanelSize: StateFlow<Int> = MutableStateFlow(DEFAULT_GLASS_PANEL_SIZE).asStateFlow()
 
     /** The tiles in the first card of the iOS style panel, or null for the usual ones. */
     val glassCardTiles: StateFlow<List<String>?> = orderSetting(GLASS_CARD_TILES)
