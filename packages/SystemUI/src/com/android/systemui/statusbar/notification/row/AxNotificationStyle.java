@@ -7,6 +7,7 @@ package com.android.systemui.statusbar.notification.row;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,12 +16,14 @@ import android.provider.Settings;
 import android.util.ArraySet;
 
 /**
- * The look of the notification cards: iOS style if secure/ax_notification_style is 1.
+ * The look of the notification cards: One UI style if secure/ax_notification_style is 1.
  *
  * Main thread only.
  */
 public final class AxNotificationStyle {
     private static final String KEY = "ax_notification_style";
+    private static final int CARD_NIGHT = 0x9423242B;
+    private static final int CARD_DAY = 0xC7F7F5F8;
 
     /** Told on the main thread when the style changes. */
     public interface Listener {
@@ -31,11 +34,11 @@ public final class AxNotificationStyle {
 
     private final ContentResolver mResolver;
     private final ArraySet<Listener> mListeners = new ArraySet<>();
-    private boolean mIosStyle;
+    private boolean mOneUiStyle;
 
     private AxNotificationStyle(Context context) {
         mResolver = context.getContentResolver();
-        mIosStyle = read();
+        mOneUiStyle = read();
         mResolver.registerContentObserver(Settings.Secure.getUriFor(KEY), false,
                 new ContentObserver(new Handler(Looper.getMainLooper())) {
                     @Override
@@ -52,8 +55,13 @@ public final class AxNotificationStyle {
         return sInstance;
     }
 
-    public boolean isIosStyle() {
-        return mIosStyle;
+    public boolean isOneUiStyle() {
+        return mOneUiStyle;
+    }
+
+    /** The colour of the cards, which follows the dark theme. */
+    public static int getCardColor(Configuration configuration) {
+        return configuration.isNightModeActive() ? CARD_NIGHT : CARD_DAY;
     }
 
     public void addListener(Listener listener) {
@@ -69,9 +77,9 @@ public final class AxNotificationStyle {
     }
 
     private void update() {
-        final boolean iosStyle = read();
-        if (mIosStyle == iosStyle) return;
-        mIosStyle = iosStyle;
+        final boolean oneUiStyle = read();
+        if (mOneUiStyle == oneUiStyle) return;
+        mOneUiStyle = oneUiStyle;
         // A listener may remove itself.
         for (Listener listener : mListeners.toArray(new Listener[0])) {
             listener.onNotificationStyleChanged();

@@ -6,19 +6,14 @@
 package com.android.systemui.shade.axion;
 
 import android.app.KeyguardManager;
-import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.os.SystemProperties;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.database.ContentObserver;
-import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.BlendModeColorFilter;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
-import android.graphics.drawable.BitmapDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -27,9 +22,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewRootImpl;
 
+import com.android.systemui.qs.flags.MistQsMode;
 import com.android.systemui.shade.ShadeExpansionChangeEvent;
 import com.android.systemui.shade.ShadeExpansionListener;
-import com.android.systemui.statusbar.notification.row.AxNotificationStyle;
 
 /**
  * Glue between the shade window and the screenshot blur (ScreenshotDrawableHelper).
@@ -63,19 +58,14 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
 
     private static volatile View sShadeView;
     private static volatile boolean sActive;
+    private static volatile boolean sEnabled;
 
     private final Context mContext;
     private final ScreenshotDrawableHelper mHelper;
     private final View mBackgroundView;
-    /** iOS style notifications: the sharp wallpaper, instead of the screenshot, behind them. */
-    private final View mWallpaperView;
-    private final AxShadeWallpaper mWallpaper;
-    private final AxNotificationStyle mStyle;
     private final int[] mLocation = new int[2];
-    /** The screenshot that is showing, null while there is none. */
-    private ScreenshotDrawable mShot;
     private RenderEffect mRenderEffect;
-    private volatile boolean mEnabled;
+    private boolean mEnabled;
     private boolean mCaptured;
     private boolean mSkipThisPull;
     /** The panel is closed: the ratio springs to 0, then the screenshot is destroyed. */
@@ -85,7 +75,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private final ContentObserver mObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
         @Override
         public void onChange(boolean selfChange) {
-            mEnabled = readEnabled();
+            setEnabled(readEnabled());
             Log.d(TAG, "setting changed, enabled=" + mEnabled);
             if (!mEnabled) {
                 sActive = false;
@@ -99,18 +89,12 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         mContext = context;
         mHelper = new ScreenshotDrawableHelper(context);
         mBackgroundView = new View(context);
-        mBackgroundView.setVisibility(View.GONE);
-        mWallpaperView = new View(context);
-        mWallpaperView.setVisibility(View.INVISIBLE);
-        mStyle = AxNotificationStyle.get(context);
-        mWallpaper = new AxShadeWallpaper(context, this::onWallpaperChanged);
+        // Not GONE: it has to keep its size, see the layout listener below.
+        mBackgroundView.setVisibility(View.INVISIBLE);
         mSpring = new AxBlurSpring(new AxBlurSpring.Callback() {
             @Override
             public void onValue(float value) {
-                final float alpha = Math.max(0f, Math.min(1f, value));
-                mBackgroundView.setAlpha(alpha);
-                mWallpaperView.setAlpha(alpha);
-                AxShadeBackdrop.setAlpha(alpha);
+                mBackgroundView.setAlpha(Math.max(0f, Math.min(1f, value)));
             }
 
             @Override
@@ -121,14 +105,17 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 }
             }
         });
-        mEnabled = readEnabled();
+        setEnabled(readEnabled());
         shadeView.addView(mBackgroundView, insertIndex(context, shadeView),
                 new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT));
-        shadeView.addView(mWallpaperView, shadeView.indexOfChild(mBackgroundView) + 1,
-                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
-        followWallpaper(context);
+        mBackgroundView.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop,
+                oldRight, oldBottom) -> {
+            // Another size or rotation: the picture for Quick Settings does not fit.
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                AxShadeBackdrop.setQsPicture(null);
+            }
+        });
         sShadeView = shadeView;
         context.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(KEY), false, mObserver);
@@ -145,64 +132,17 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         Log.d(TAG, "created, enabled=" + mEnabled);
     }
 
-    private void followWallpaper(Context context) {
-        mWallpaperView.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop,
-                oldRight, oldBottom) -> {
-            if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return;
-            // Another size or rotation: what was made for the old one does not fit.
-            reloadWallpaper();
-            AxShadeBackdrop.setPicture(null);
-            AxShadeBackdrop.setQsPicture(null);
-        });
-        final IntentFilter filter = new IntentFilter();
-        filter.addAction(Intent.ACTION_WALLPAPER_CHANGED);
-        filter.addAction(Intent.ACTION_USER_SWITCHED);
-        context.registerReceiver(new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context c, Intent intent) {
-                reloadWallpaper();
-            }
-        }, filter, null, new Handler(Looper.getMainLooper()), Context.RECEIVER_NOT_EXPORTED);
-        mStyle.addListener(this::reloadWallpaper);
-        AxShadeBackdrop.setSideListener(this::updateLayers);
+    private void setEnabled(boolean enabled) {
+        mEnabled = enabled;
+        sEnabled = enabled;
     }
 
-    private void reloadWallpaper() {
-        mWallpaper.clear();
-        loadWallpaper();
-    }
-
-    private void loadWallpaper() {
-        if (mStyle.isIosStyle()) {
-            mWallpaper.loadIfNeeded(mWallpaperView.getWidth(), mWallpaperView.getHeight());
-        }
-    }
-
-    private void onWallpaperChanged() {
-        final Bitmap sharp = mWallpaper.getSharp();
-        mWallpaperView.setBackground(
-                sharp == null ? null : new BitmapDrawable(mContext.getResources(), sharp));
-        updateLayers();
-    }
-
-    /** Shows either the screenshot or the wallpaper, never both on top of each other. */
-    private void updateLayers() {
-        final boolean shown = mShot != null;
-        final boolean iosStyle = mStyle.isIosStyle();
-        final boolean wallpaper = shown && iosStyle && AxShadeBackdrop.isNotificationsSide()
-                && mWallpaper.getSharp() != null;
-        mBackgroundView.setVisibility(
-                !shown ? View.GONE : wallpaper ? View.INVISIBLE : View.VISIBLE);
-        mWallpaperView.setVisibility(wallpaper ? View.VISIBLE : View.INVISIBLE);
-        AxShadeBackdrop.Picture picture = null;
-        if (shown && iosStyle) {
-            mWallpaperView.getLocationInWindow(mLocation);
-            picture = wallpaper
-                    ? new AxShadeBackdrop.Picture(mWallpaper.getSoft(), mLocation[0], mLocation[1],
-                            mWallpaperView.getWidth(), mWallpaperView.getHeight())
-                    : mShot.getPicture(mLocation[0], mLocation[1]);
-        }
-        AxShadeBackdrop.setPicture(picture);
+    /**
+     * Whether the unlocked shade shows the picture in its own colours. The picture is dark enough for
+     * white text then, so nothing has to darken it again.
+     */
+    public static boolean keepsColors() {
+        return sEnabled && MistQsMode.isGlass();
     }
 
     /**
@@ -270,19 +210,17 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         try {
             if (drawable == null) {
                 sActive = false;
-                mShot = null;
                 AxShadeBackdrop.setQsPicture(null);
                 mBackgroundView.setBackground(null);
                 mBackgroundView.setRenderEffect(null);
-                updateLayers();
+                mBackgroundView.setVisibility(View.INVISIBLE);
             } else {
                 mBackgroundView.setBackground(drawable);
                 // Normally the bitmap is already blurred once (AxBlur / SurfaceFlinger); RenderEffect is only the fallback.
                 mBackgroundView.setRenderEffect(drawable.blurred ? null : renderEffect());
-                mShot = drawable;
                 mBackgroundView.getLocationInWindow(mLocation);
                 AxShadeBackdrop.setQsPicture(drawable.getPicture(mLocation[0], mLocation[1]));
-                updateLayers();
+                mBackgroundView.setVisibility(View.VISIBLE);
                 sActive = true;
             }
         } catch (Throwable t) {
@@ -293,18 +231,15 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** Any error: switch the feature off for this process and hide the view. Never crash SystemUI. */
     private void failSafe(Throwable t) {
         Log.e(TAG, "error, turning the screenshot blur off until SystemUI restarts", t);
-        mEnabled = false;
+        setEnabled(false);
         sActive = false;
         mReleaseWhenSettled = false;
         mSpring.cancel();
-        mShot = null;
-        AxShadeBackdrop.setPicture(null);
         AxShadeBackdrop.setQsPicture(null);
         try {
-            mWallpaperView.setVisibility(View.INVISIBLE);
             mBackgroundView.setBackground(null);
             mBackgroundView.setRenderEffect(null);
-            mBackgroundView.setVisibility(View.GONE);
+            mBackgroundView.setVisibility(View.INVISIBLE);
             mCaptured = false;
         } catch (Throwable ignored) {
             // Nothing more to do.
@@ -345,7 +280,6 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         mCaptured = false;
         Log.d(TAG, "shade hidden, releasing screenshot");
         mHelper.destroyScreenshot();
-        loadWallpaper();
     }
 
     /**

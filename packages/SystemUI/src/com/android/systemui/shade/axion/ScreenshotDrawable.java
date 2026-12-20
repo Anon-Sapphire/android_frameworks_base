@@ -10,6 +10,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -17,6 +19,8 @@ import android.graphics.drawable.Drawable;
 import android.os.Trace;
 import android.util.Log;
 import android.view.Display;
+
+import com.android.systemui.qs.flags.MistQsMode;
 
 /**
  * Draws the screenshot as the shade background. {@code drawScale} is how many view pixels one bitmap pixel covers (the
@@ -27,6 +31,14 @@ final class ScreenshotDrawable extends Drawable {
     final Bitmap bitmap;
     /** True when the bitmap is already blurred (by SurfaceFlinger or by AxBlur). */
     final boolean blurred;
+    /**
+     * Brings back the colours that the grey tint of the picture took (see HyperScreenshotBlurConfig),
+     * and keeps the brightest parts dark enough for white text. Costs no extra layer.
+     */
+    private static final float SATURATION = 1.8f;
+    private static final float GAIN = 0.9f;
+    private static final float OFFSET = -10f;
+
     private final Context mContext;
     private final int mInitRotation;
     private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -40,10 +52,23 @@ final class ScreenshotDrawable extends Drawable {
         this.bitmap = bitmap;
         this.mInitRotation = initRotation;
         this.blurred = blurred;
+        if (MistQsMode.isGlass()) mPaint.setColorFilter(strongColors());
         final int s = Math.max(1, drawScale);
         mRect = new Rect(-s, -s, bitmap.getWidth() * s + s, bitmap.getHeight() * s + s);
         mBitmapCenterX = bitmap.getWidth() * s / 2f;
         mBitmapCenterY = bitmap.getHeight() * s / 2f;
+    }
+
+    private static ColorFilter strongColors() {
+        final ColorMatrix matrix = new ColorMatrix();
+        matrix.setSaturation(SATURATION);
+        matrix.postConcat(new ColorMatrix(new float[] {
+                GAIN, 0f, 0f, 0f, OFFSET,
+                0f, GAIN, 0f, 0f, OFFSET,
+                0f, 0f, GAIN, 0f, OFFSET,
+                0f, 0f, 0f, 1f, 0f,
+        }));
+        return new ColorMatrixColorFilter(matrix);
     }
 
     /** The blurred screenshot for surfaces above it, if it is drawn at left and top of the window. */

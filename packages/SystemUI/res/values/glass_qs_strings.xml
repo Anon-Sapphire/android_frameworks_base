@@ -28,9 +28,8 @@
     <string name="glass_qs_battery">Battery</string>
     <string name="glass_qs_add_tile">Add a tile</string>
     <string name="glass_qs_edit_done">Done</string>
-    <string name="glass_qs_camera">Camera</string>
-    <string name="glass_qs_notification_center">Notification Center</string>
-    <string name="glass_qs_clear_notifications">Clear all notifications</string>
+    <string name="glass_qs_notification_settings">Notification settings</string>
+    <string name="glass_qs_clear_notifications">Clear</string>
     <string name="glass_qs_open_settings">Open settings</string>
     <string name="glass_qs_remove_tile">Remove <xliff:g id="tile" example="Flashlight">%1$s</xliff:g></string>
 

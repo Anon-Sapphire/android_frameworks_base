@@ -67,6 +67,7 @@ public class FooterView extends StackScrollerDecorView {
     private FooterViewButton mSettingsButton;
     private FooterViewButton mHistoryButton;
     private boolean mShouldBeHidden;
+    private boolean mReplaced;
     private boolean mIsBlurSupported;
 
     // Footer label
@@ -140,7 +141,7 @@ public class FooterView extends StackScrollerDecorView {
 
     /** See {@link this#setShouldBeHidden} below. */
     public boolean shouldBeHidden() {
-        return mShouldBeHidden;
+        return mShouldBeHidden || mReplaced;
     }
 
     /**
@@ -150,6 +151,11 @@ public class FooterView extends StackScrollerDecorView {
      */
     public void setShouldBeHidden(boolean hide) {
         mShouldBeHidden = hide;
+    }
+
+    /** Hides this view, which keeps its room in the list, while something else has its buttons. */
+    public void setReplaced(boolean replaced) {
+        mReplaced = replaced;
     }
 
     @Override

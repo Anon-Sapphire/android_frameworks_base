@@ -33,39 +33,10 @@ public final class AxShadeBackdrop {
         }
     }
 
-    private static Picture sPicture;
-    private static float sAlpha;
-    private static boolean sNotificationsSide;
-    private static Runnable sSideListener;
     private static Picture sQsPicture;
     private static final ArrayList<Runnable> sQsListeners = new ArrayList<>();
 
     private AxShadeBackdrop() {}
-
-    /** Null while the shade is closed, or when there is no still picture behind it. */
-    public static Picture getPicture() {
-        return sPicture;
-    }
-
-    /** How far the backdrop has faded in, 0 to 1. */
-    public static float getAlpha() {
-        return sAlpha;
-    }
-
-    /** Whether the shade is on the notifications and not on Quick Settings, if they are apart. */
-    public static void setNotificationsSide(boolean notificationsSide) {
-        if (sNotificationsSide == notificationsSide) return;
-        sNotificationsSide = notificationsSide;
-        if (sSideListener != null) sSideListener.run();
-    }
-
-    static boolean isNotificationsSide() {
-        return sNotificationsSide;
-    }
-
-    static void setSideListener(Runnable listener) {
-        sSideListener = listener;
-    }
 
     /** The blurred screenshot, for Quick Settings. Null while the shade is closed or has none. */
     public static Picture getQsPicture() {
@@ -87,13 +58,5 @@ public final class AxShadeBackdrop {
         for (Runnable listener : new ArrayList<>(sQsListeners)) {
             listener.run();
         }
-    }
-
-    static void setPicture(Picture picture) {
-        sPicture = picture;
-    }
-
-    static void setAlpha(float alpha) {
-        sAlpha = alpha;
     }
 }

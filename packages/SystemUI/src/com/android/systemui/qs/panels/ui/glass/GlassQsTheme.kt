@@ -118,8 +118,8 @@ internal object GlassQsColors {
             "vpn" to Purple,
         )
 
-    /** Darkens what is behind the panel. */
-    fun backdrop(dark: Boolean) = if (dark) Color(0x9E04060A) else Color(0x33080B12)
+    /** Darkens what is behind the panel in the dark look. */
+    val darkBackdrop = Color(0x9E04060A)
 
     private fun tile(color: Color) = lunarisQsTileFill(color, color, Color.White, rotation = 0)
 

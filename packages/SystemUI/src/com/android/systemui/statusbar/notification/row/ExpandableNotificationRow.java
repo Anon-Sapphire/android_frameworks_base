@@ -1403,7 +1403,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         } else if (mExpandedWhenPinned) {
             setUserExpanded(true);
         }
-        updateLensState();
+        updateCardState();
 
         if (notificationRowTransparency()) {
             updateBackgroundTint();

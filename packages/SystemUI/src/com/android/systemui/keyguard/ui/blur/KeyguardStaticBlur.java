@@ -263,17 +263,6 @@ public final class KeyguardStaticBlur {
         }, COMMIT_DELAY_MS);
     }
 
-    /** The color with which a scrim covers what is behind it, or transparent. */
-    public static int getScrimColor(ScrimView scrim) {
-        if (scrim.getVisibility() != View.VISIBLE) return Color.TRANSPARENT;
-        int color = scrim.getTint();
-        if (scrim.shouldBlendWithMainColor()) {
-            color = ColorUtils.blendARGB(scrim.getColors().getMainColor(), color,
-                    Color.alpha(color) / 255f);
-        }
-        return ColorUtils.setAlphaComponent(color, Math.round(scrim.getViewAlpha() * 255));
-    }
-
     private boolean isLiveWallpaper() {
         // A negative id means that the lockscreen shows the home wallpaper.
         int which = mWallpaperManager.getWallpaperId(WallpaperManager.FLAG_LOCK) < 0
@@ -463,25 +452,13 @@ public final class KeyguardStaticBlur {
 
         /** The scrim to draw over the picture, or transparent. */
         private int scrimColor() {
-            return mUnderScrim ? getScrimColor(mScrim) : Color.TRANSPARENT;
-        }
-
-        /**
-         * The picture for a caller that draws it itself, or null if there is none. It covers the
-         * whole window. The caller has to follow its own position and {@link #getShade}; the view
-         * is invalidated when there is another picture.
-         */
-        public Bitmap getPicture(float blurRadiusPx) {
-            if (mScrim == null || blurRadiusPx < 1f) return null;
-            KeyguardStaticBlur shared = get(mView.getContext());
-            if (!shared.mWindowManager.isCrossWindowBlurEnabled()) return null;
-            return shared.getBitmap(mView, Math.round(blurRadiusPx));
-        }
-
-        /** The color that the lockscreen has over the picture now. */
-        public int getShade() {
-            if (mScrim == null) return Color.TRANSPARENT;
-            return ColorUtils.compositeColors(Color.argb(darkness(), 0, 0, 0), scrimColor());
+            if (!mUnderScrim || mScrim.getVisibility() != View.VISIBLE) return Color.TRANSPARENT;
+            int color = mScrim.getTint();
+            if (mScrim.shouldBlendWithMainColor()) {
+                color = ColorUtils.blendARGB(mScrim.getColors().getMainColor(), color,
+                        Color.alpha(color) / 255f);
+            }
+            return ColorUtils.setAlphaComponent(color, Math.round(mScrim.getViewAlpha() * 255));
         }
 
         /** Alpha of the black over the picture, 255 when the wallpaper is hidden in doze. */

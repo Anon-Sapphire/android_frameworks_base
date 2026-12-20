@@ -104,9 +104,9 @@ public class NotificationChildrenContainer extends ViewGroup
     }.setDuration(200);
     private static final SourceType FROM_PARENT = SourceType.from("FromParent(NCC)");
 
-    /** iOS style: a collapsed group shows one notification and the edges of this many more. */
-    private static final int MAX_GROUP_EDGES = 2;
-    private static final float GROUP_EDGE_HEIGHT_DP = 8f;
+    /** One UI style: a collapsed group shows one notification and the edges of this many more. */
+    private static final int MAX_GROUP_EDGES = 1;
+    private static final float GROUP_EDGE_HEIGHT_DP = 7f;
 
     private final AxNotificationStyle mNotificationStyle;
     private final AxNotificationStyle.Listener mNotificationStyleListener =
@@ -1145,7 +1145,7 @@ public class NotificationChildrenContainer extends ViewGroup
 
     /** Whether this group looks like a stack of cards while it is collapsed. */
     private boolean isStacked() {
-        return mNotificationStyle.isIosStyle()
+        return mNotificationStyle.isOneUiStyle()
                 && !isBundle()
                 && !mIsMinimized
                 && mContainingNotification != null

@@ -96,11 +96,13 @@ import com.android.systemui.ExpandHelper;
 import com.android.systemui.flags.FeatureFlags;
 import com.android.systemui.flags.Flags;
 import com.android.systemui.qs.AxQsPanelMotion;
+import com.android.systemui.qs.flags.MistQsMode;
 import com.android.systemui.qs.flags.QSComposeFragment;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.QSHeaderBoundsProvider;
 import com.android.systemui.shade.TouchLogger;
+import com.android.systemui.shade.axion.AxShadeScreenshotBlur;
 import com.android.systemui.statusbar.NotificationShelf;
 import com.android.systemui.statusbar.StatusBarState;
 import com.android.systemui.statusbar.headsup.shared.StatusBarNoHunBehavior;
@@ -314,6 +316,7 @@ public class NotificationStackScrollLayout
     private boolean mShouldShowShelfOnly;
     protected boolean mScrollingEnabled;
     protected FooterView mFooterView;
+    private boolean mFooterReplaced;
     protected StackScrollerDecorView mEmptyShadeView;
     private boolean mClearAllInProgress;
     private boolean mFlingAfterUpEvent;
@@ -5487,9 +5490,12 @@ public class NotificationStackScrollLayout
      * Update colors of section headers, shade footer, and empty shade views.
      */
     void updateDecorViews() {
-        final @ColorInt int onSurface = mContext.getColor(
+        // Dark text is not readable on the picture behind the unlocked shade.
+        final boolean white = mStatusBarState == StatusBarState.SHADE
+                && AxShadeScreenshotBlur.keepsColors();
+        final @ColorInt int onSurface = white ? Color.WHITE : mContext.getColor(
                 com.android.internal.R.color.materialColorOnSurface);
-        final @ColorInt int onSurfaceVariant = mContext.getColor(
+        final @ColorInt int onSurfaceVariant = white ? 0xCCFFFFFF : mContext.getColor(
                 com.android.internal.R.color.materialColorOnSurfaceVariant);
 
         ColorUpdateLogger colorUpdateLogger = ColorUpdateLogger.getInstance();
@@ -5634,7 +5640,16 @@ public class NotificationStackScrollLayout
             removeView(mFooterView);
         }
         mFooterView = footerView;
+        mFooterView.setReplaced(mFooterReplaced);
         addView(mFooterView, index);
+    }
+
+    /** See {@link FooterView#setReplaced}. */
+    public void setFooterReplaced(boolean replaced) {
+        if (mFooterReplaced == replaced) return;
+        mFooterReplaced = replaced;
+        if (mFooterView != null) mFooterView.setReplaced(replaced);
+        requestChildrenUpdate();
     }
 
     /** Bind the {@link EmptyShadeView} to the NSSL. */
@@ -6237,6 +6252,7 @@ public class NotificationStackScrollLayout
         }
         updateSpeedBumpIndex();
         updateDismissBehavior();
+        if (MistQsMode.isGlass()) updateDecorViews();
     }
 
     @Override

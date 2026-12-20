@@ -489,17 +489,13 @@ constructor(
         if (MistQsMode.isGlass) {
             notificationCenter.addButtons(
                 owner = frame,
-                dark = { axQsViewModel.glassDark },
-                blueAccent = { axQsViewModel.glassBlueAccent },
+                separate = { isSeparateShade && useGlassPanel },
                 visible = {
                     isSeparateShade &&
                         useGlassPanel &&
                         !viewModel.isEditing &&
                         viewModel.panelExpansionFraction > 0.6f &&
                         sceneExpansionState.progress < 0.5f
-                },
-                notificationsSide = {
-                    isSeparateShade && useGlassPanel && sceneExpansionState.progress < 0.5f
                 },
             )
         }
@@ -746,10 +742,12 @@ constructor(
                 .thenIf(MistQsMode.isGlass) {
                     Modifier.drawBehind {
                         val alpha =
-                            if (useGlassPanel) (glassPanelProgress() * 2.6f).coerceIn(0f, 1f) else 0f
-                        if (alpha > 0f) {
-                            drawRect(GlassQsColors.backdrop(axQsViewModel.glassDark), alpha = alpha)
-                        }
+                            if (useGlassPanel && axQsViewModel.glassDark) {
+                                (glassPanelProgress() * 2.6f).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                        if (alpha > 0f) drawRect(GlassQsColors.darkBackdrop, alpha = alpha)
                     }
                 }
                 .miuiQsMotionBounds(miuiHeaderMotion)
@@ -1267,7 +1265,9 @@ constructor(
                         ) {
                             Element(Elements.QuickQuickSettingsAndMedia, Modifier.fillMaxWidth()) {
                                 AxQsMixedGrid(
-                                    headerInOverlay = useTwoRowHeader,
+                                    // The header of the notifications has its own settings button.
+                                    headerInOverlay =
+                                        useTwoRowHeader || (useGlassPanel && isSeparateShade),
                                     viewModel = viewModel,
                                     toolbarViewModel = toolbarViewModel,
                                     axQsViewModel = axQsViewModel,
@@ -1782,19 +1782,16 @@ constructor(
         isTransitioning: Boolean,
         modifier: Modifier,
     ) {
-        val count by notificationCenter.count.collectAsStateWithLifecycle(initialValue = 0)
-        val clearable by
-            notificationCenter.clearable.collectAsStateWithLifecycle(initialValue = false)
-        val keepsSilentSection by
-            notificationCenter.keepsSilentSection.collectAsStateWithLifecycle(initialValue = false)
         AxNotificationCenterHeader(
             viewModel = headerViewModel,
+            carrierText = axQsViewModel.carrierText,
             isTransitioning = isTransitioning,
-            compact =
-                count > MAX_NOTIFICATIONS_BELOW_LARGE_CLOCK || axQsViewModel.useLandscapeLayout,
-            showTitle = count > 0,
-            onClear =
-                if (clearable) ({ notificationCenter.clearAll(!keepsSilentSection) }) else null,
+            onSettings = {
+                activityStarter.postStartActivityDismissingKeyguard(
+                    Intent(Settings.ACTION_SETTINGS),
+                    0,
+                )
+            },
             modifier = modifier,
         )
     }
@@ -2024,9 +2021,6 @@ private class ExpansionTransition(
 }
 
 private const val EDIT_MODE_TIME_MILLIS = 500
-
-/** With more notifications than this the large clock makes room for the list. */
-private const val MAX_NOTIFICATIONS_BELOW_LARGE_CLOCK = 4
 
 /**
  * Performs different touch handling based on the state of the ComposeView:
