@@ -20,7 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.colorResource
@@ -47,6 +49,7 @@ internal object GlassQsColors {
     private val GlassTop = Color(0xA80C0F15)
     private val GlassBottom = Color(0x8006080C)
     private val Inset = Color(0x2BFFFFFF)
+    private val Row = Color(0x1AFFFFFF)
     private val SmokeTop = Color(0x42FFFFFF)
     private val SmokeBottom = Color(0x1AFFFFFF)
     private val BlueTop = Color(0xFF3D9BFF)
@@ -61,6 +64,9 @@ internal object GlassQsColors {
 
     /** Round buttons that lie on a glass card. */
     val inset = lunarisQsTileFill(Inset, Inset, Color.White, rotation = 0)
+
+    /** Lines of a list that are not selected. */
+    val row = lunarisQsTileFill(Row, Row, Color.White, rotation = 0)
 
     /** Filled part of the sliders. */
     val smoke = lunarisQsActiveFill(SmokeTop, SmokeBottom, Color.White, rotation = 90)
@@ -96,6 +102,11 @@ internal object GlassQsColors {
             )
         }
 }
+
+/** What marks the things that are on. */
+@Composable
+internal fun glassAccent(): Brush =
+    LocalLunarisQsGradient.current?.tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
 
 /** Dark glass in every system theme: the accent only marks what is on. */
 @Composable

@@ -1,0 +1,199 @@
+/*
+ * Copyright (C) 2024 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.systemui.qs.panels.ui.glass
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import kotlin.math.roundToInt
+
+/** A place in the grid of the panel. */
+@Immutable
+internal data class GlassQsCell(
+    val column: Int,
+    val row: Int,
+    val columns: Int = 1,
+    val rows: Int = 1,
+)
+
+/**
+ * Where everything in the panel goes, relative to its top left corner.
+ *
+ * Portrait has four columns. Landscape has eight, so that the same cards fit next to each other.
+ */
+@Immutable
+internal class GlassQsGrid(
+    private val width: Dp,
+    val topPadding: Dp,
+    val mirrored: Boolean,
+    val landscape: Boolean,
+) {
+    val columns = if (landscape) 8 else 4
+
+    private val cell: Dp =
+        ((width - MinSideMargin * 2 - CellGap * (columns - 1)) / columns).let {
+            if (landscape) min(it, DesignCell) else it
+        }
+
+    /** Everything inside a cell grows and shrinks with it. */
+    val scale = cell / DesignCell
+
+    val contentWidth = cell * columns + CellGap * (columns - 1)
+    val contentStart = (width - contentWidth) / 2
+
+    /** The date and the status icons: below the buttons, or between them in landscape. */
+    val statusTop =
+        if (landscape) topPadding + (TopRowHeight - StatusRowHeight) / 2
+        else topPadding + TopRowHeight + StatusRowGap
+    val statusInset = if (landscape) 60.dp else 6.dp
+
+    private val gridTop =
+        if (landscape) topPadding + TopRowHeight + StatusRowGap
+        else statusTop + StatusRowHeight + StatusRowGap
+
+    val connections = GlassQsCell(0, 0, 2, 2)
+    val media = GlassQsCell(2, 0, 2, 2)
+    val brightness = if (landscape) GlassQsCell(4, 0, 1, 2) else GlassQsCell(2, 2, 1, 2)
+    val volume = if (landscape) GlassQsCell(5, 0, 1, 2) else GlassQsCell(3, 2, 1, 2)
+    val focus = if (landscape) GlassQsCell(6, 1, 2, 1) else GlassQsCell(0, 3, 2, 1)
+
+    val battery = GlassQsCell(0, 0, 4, 1)
+    val memory = if (landscape) GlassQsCell(4, 0, 2, 1) else GlassQsCell(0, 1, 2, 1)
+    val internet = if (landscape) GlassQsCell(6, 0, 2, 1) else GlassQsCell(2, 1, 2, 1)
+    val apps = if (landscape) GlassQsCell(0, 1, 4, 2) else GlassQsCell(0, 2, 4, 2)
+    val refreshRate = if (landscape) GlassQsCell(4, 1, 2, 1) else GlassQsCell(0, 4, 2, 1)
+    val processor = if (landscape) GlassQsCell(6, 1, 2, 1) else GlassQsCell(2, 4, 2, 1)
+    val statsRows = if (landscape) 3 else 5
+
+    private val firstFreeRow = if (landscape) 2 else 4
+
+    /** The first two tiles lie above Focus, the others in rows of their own. */
+    fun tile(index: Int): GlassQsCell {
+        val extra = index - TOP_TILES
+        return when {
+            extra >= 0 -> GlassQsCell(extra % columns, firstFreeRow + extra / columns)
+            landscape -> GlassQsCell(6 + index, 0)
+            else -> GlassQsCell(index, 2)
+        }
+    }
+
+    fun tileRows(tiles: Int): Int {
+        val extra = (tiles - TOP_TILES).coerceAtLeast(0)
+        return firstFreeRow + (extra + columns - 1) / columns
+    }
+
+    /** The place among [count] tiles that is closest to [x] and [y], a distance from the start. */
+    fun nearestTile(x: Dp, y: Dp, count: Int): Int =
+        (0 until count).minByOrNull { index ->
+            val place = tile(index)
+            val dx = (start(place.column) + cell / 2 - x).value
+            val dy = (top(place.row) + cell / 2 - y).value
+            dx * dx + dy * dy
+        } ?: 0
+
+    fun start(column: Int): Dp = contentStart + (cell + CellGap) * column
+
+    fun top(row: Int): Dp = gridTop + (cell + CellGap) * row
+
+    fun length(cells: Int): Dp = cell * cells + CellGap * (cells - 1)
+
+    /** The bottom of a page with [rows] rows, without the gap below the last one. */
+    fun bottom(rows: Int): Dp = top(rows) - CellGap
+
+    /** The panel always opens from the top right corner, also in right to left languages. */
+    fun fromRight(centre: Dp): Dp = if (mirrored) centre else width - centre
+
+    /** The place of [place] on screen, in pixels, when the panel is scrolled by [scroll]. */
+    fun bounds(place: GlassQsCell, density: Density, scroll: Int): Rect =
+        with(density) {
+            val size = Offset(length(place.columns).toPx(), length(place.rows).toPx())
+            val start = start(place.column).toPx()
+            val left = if (mirrored) width.toPx() - start - size.x else start
+            val top = top(place.row).toPx() - scroll
+            Rect(left, top, left + size.x, top + size.y)
+        }
+
+    companion object {
+        const val TOP_TILES = 2
+        val CellGap = 16.dp
+        val TopRowHeight = 40.dp
+        val StatusRowHeight = 26.dp
+        private val DesignCell = 80.dp
+        private val MinSideMargin = 22.dp
+        private val StatusRowGap = 14.dp
+    }
+}
+
+@Composable
+internal fun Modifier.glassCell(
+    grid: GlassQsGrid,
+    motion: GlassQsMotion,
+    place: GlassQsCell,
+): Modifier =
+    glassPlace(
+        grid,
+        motion,
+        grid.start(place.column),
+        grid.top(place.row),
+        grid.length(place.columns),
+        grid.length(place.rows),
+    )
+
+@Composable
+internal fun Modifier.glassPlace(
+    grid: GlassQsGrid,
+    motion: GlassQsMotion,
+    x: Dp,
+    y: Dp,
+    width: Dp,
+    height: Dp,
+): Modifier =
+    offset(x, y)
+        .size(width, height)
+        .glassQsElement(motion, fromRight = grid.fromRight(x + width / 2), fromTop = y + height / 2)
+
+/** Like [glassCell], but slides to a new place, and follows the finger while it is dragged. */
+@Composable
+internal fun Modifier.glassMovingCell(
+    grid: GlassQsGrid,
+    motion: GlassQsMotion,
+    place: GlassQsCell,
+    dragged: () -> Offset?,
+): Modifier {
+    val x = grid.start(place.column)
+    val y = grid.top(place.row)
+    val size = grid.length(1)
+    val currentX by animateDpAsState(x, label = "GlassTileX")
+    val currentY by animateDpAsState(y, label = "GlassTileY")
+    return offset {
+            dragged()?.let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) }
+                ?: IntOffset(currentX.roundToPx(), currentY.roundToPx())
+        }
+        .size(size)
+        .glassQsElement(motion, fromRight = grid.fromRight(x + size / 2), fromTop = y + size / 2)
+}

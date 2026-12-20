@@ -14,9 +14,69 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 -->
-<resources>
-    <!-- Name of the tile that switches Do Not Disturb in the glass control panel -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Names in the iOS style Quick Settings panel -->
     <string name="glass_qs_focus">Focus</string>
-    <!-- Button that opens the list of networks in the glass control panel [CHAR LIMIT=NONE] -->
     <string name="glass_qs_more_connections">More connections</string>
+    <string name="glass_qs_focus_off">Off</string>
+    <string name="glass_qs_focus_off_summary">Calls and notifications ring</string>
+    <string name="glass_qs_wifi">Wi‑Fi</string>
+    <string name="glass_qs_bluetooth">Bluetooth</string>
+    <string name="glass_qs_output">Play on</string>
+    <string name="glass_qs_brightness">Screen</string>
+    <string name="glass_qs_volume">Volume</string>
+    <string name="glass_qs_battery">Battery</string>
+    <string name="glass_qs_add_tile">Add a tile</string>
+    <string name="glass_qs_edit_done">Done</string>
+    <string name="glass_qs_camera">Camera</string>
+    <string name="glass_qs_notification_center">Notification Center</string>
+    <string name="glass_qs_clear_notifications">Clear all notifications</string>
+    <string name="glass_qs_open_settings">Open settings</string>
+    <string name="glass_qs_remove_tile">Remove <xliff:g id="tile" example="Flashlight">%1$s</xliff:g></string>
+
+    <!-- Lists that open when something is held -->
+    <string name="glass_qs_wifi_empty">Turn on Wi‑Fi to see networks</string>
+    <string name="glass_qs_bluetooth_empty">No saved devices. Turn on Bluetooth to see them</string>
+    <string name="glass_qs_output_empty">No devices found</string>
+    <string name="glass_qs_add_tile_empty">All tiles are in use</string>
+    <string name="glass_qs_connected">Connected</string>
+    <string name="glass_qs_connected_battery">Connected · <xliff:g id="level" example="80">%1$d</xliff:g>%%</string>
+    <string name="glass_qs_connecting">Connecting…</string>
+    <string name="glass_qs_saved">Saved</string>
+    <string name="glass_qs_wifi_open">Open network</string>
+    <string name="glass_qs_wifi_password">Password needed</string>
+    <string name="glass_qs_output_playing">Playing here</string>
+    <string name="glass_qs_battery_normal">Normal</string>
+    <string name="glass_qs_battery_saver">Battery saver</string>
+    <string name="glass_qs_battery_saver_summary">Limits background activity</string>
+    <string name="glass_qs_battery_saver_charging">Not available while charging</string>
+
+    <!-- Second page -->
+    <string name="glass_qs_charging">Charging</string>
+    <string name="glass_qs_charging_off">Not charging</string>
+    <string name="glass_qs_charging_on">Normal</string>
+    <string name="glass_qs_charging_slow">Slow</string>
+    <string name="glass_qs_charging_fast">Fast</string>
+    <string name="glass_qs_charging_full">Full</string>
+    <string name="glass_qs_temperature">Temperature</string>
+    <string name="glass_qs_screen_on">Screen on</string>
+    <string name="glass_qs_time_left">Time left</string>
+    <string name="glass_qs_memory">Memory</string>
+    <string name="glass_qs_memory_value"><xliff:g id="used" example="4.1">%1$s</xliff:g> / <xliff:g id="total" example="8">%2$d</xliff:g> GB</string>
+    <string name="glass_qs_internet">Internet</string>
+    <string name="glass_qs_speed_value"><xliff:g id="size" example="2.4 MB">%1$s</xliff:g>/s</string>
+    <string name="glass_qs_data_today">Today <xliff:g id="size" example="1.2 GB">%1$s</xliff:g></string>
+    <string name="glass_qs_app_volume">App volume</string>
+    <string name="glass_qs_app_volume_empty">No app is playing</string>
+    <string name="glass_qs_refresh_rate">Refresh rate</string>
+    <string name="glass_qs_refresh_rate_value"><xliff:g id="rate" example="120">%1$d</xliff:g> Hz</string>
+    <string name="glass_qs_refresh_rate_auto">Auto</string>
+    <string name="glass_qs_refresh_rate_fixed">Fixed</string>
+    <string name="glass_qs_processor">Processor</string>
+    <string name="glass_qs_processor_normal">Normal</string>
+    <string name="glass_qs_processor_warm">Warm</string>
+    <string name="glass_qs_processor_hot">Hot</string>
+    <string name="glass_qs_temperature_value"><xliff:g id="degrees" example="35">%1$d</xliff:g>°C</string>
+    <string name="glass_qs_hours_minutes"><xliff:g id="hours" example="3">%1$d</xliff:g>h <xliff:g id="minutes" example="5">%2$d</xliff:g>m</string>
+    <string name="glass_qs_minutes"><xliff:g id="minutes" example="45">%1$d</xliff:g>m</string>
 </resources>

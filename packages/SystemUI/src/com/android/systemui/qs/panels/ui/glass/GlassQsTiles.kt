@@ -31,28 +31,40 @@ import javax.inject.Inject
 @SysUISingleton
 class GlassQsTiles @Inject constructor(private val tilesInteractor: CurrentTilesInteractor) {
     private val tiles: Map<String, TileViewModel> by lazy {
-        Specs.mapNotNull { name ->
-                val spec = TileSpec.create(name)
-                val tile = tilesInteractor.createTileSync(spec) ?: return@mapNotNull null
-                if (tile.isAvailable) {
-                    name to TileViewModel(tile, spec)
-                } else {
-                    tile.destroy()
-                    null
-                }
-            }
-            .toMap()
+        Specs.mapNotNull { name -> create(name)?.let { name to it } }.toMap()
     }
+    private val displayTiles: List<TileViewModel> by lazy { DisplaySpecs.mapNotNull(::create) }
 
     /** Creates the tiles on first use. Must be called on the main thread. */
     fun load(): Map<String, TileViewModel> = tiles
 
+    /** The tiles below the large brightness slider. Must be called on the main thread. */
+    fun loadDisplayTiles(): List<TileViewModel> = displayTiles
+
+    private fun create(name: String): TileViewModel? {
+        val spec = TileSpec.create(name)
+        val tile = tilesInteractor.createTileSync(spec) ?: return null
+        if (!tile.isAvailable) {
+            tile.destroy()
+            return null
+        }
+        return TileViewModel(tile, spec)
+    }
+
     companion object {
-        const val INTERNET = "internet"
+        const val WIFI = "wifi"
+        const val BLUETOOTH = "bt"
         const val FOCUS = "dnd"
-        val LargeConnections = listOf("airplane", "hotspot", "wifi")
-        val SmallConnections = listOf("cell", "bt", "sync")
-        private val Specs = LargeConnections + SmallConnections + INTERNET + FOCUS
-        val FixedSpecs = Specs.toSet()
+        const val FLASHLIGHT = "flashlight"
+        const val BATTERY_SAVER = "battery"
+        private const val INTERNET = "internet"
+        val LargeConnections = listOf("airplane", "hotspot", WIFI)
+        val SmallConnections = listOf("cell", BLUETOOTH, "sync")
+        val Connections = LargeConnections + SmallConnections
+        private val Specs = Connections + FOCUS
+        private val DisplaySpecs = listOf("dark", "night", "rotation")
+
+        /** The combined network tile would only repeat the connections card. */
+        val FixedSpecs = Specs.toSet() + INTERNET
     }
 }

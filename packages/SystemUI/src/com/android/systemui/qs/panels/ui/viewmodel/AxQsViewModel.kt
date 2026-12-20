@@ -37,6 +37,7 @@ import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.Hydrator
 import com.android.systemui.plugins.ActivityStarter
+import com.android.systemui.qs.flags.MistQsMode
 import com.android.systemui.qs.QSHost
 import com.android.systemui.qs.panels.data.repository.AxQsSettingsRepository
 import com.android.systemui.qs.panels.data.repository.LunarisBluetoothArtworkRepository
@@ -166,7 +167,9 @@ constructor(
             source = repository.compactStyle,
         )
     val useCompactStyle: Boolean
-        get() = useLandscapeLayout || (compactStyle && panelMode == AxQsPanelMode.TOGETHER)
+        get() =
+            !MistQsMode.isGlass &&
+                (useLandscapeLayout || (compactStyle && panelMode == AxQsPanelMode.TOGETHER))
 
     fun setCompactStyle(enabled: Boolean) = repository.setCompactStyle(enabled)
 

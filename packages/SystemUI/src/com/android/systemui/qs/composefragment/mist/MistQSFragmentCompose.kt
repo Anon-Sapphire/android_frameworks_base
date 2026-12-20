@@ -169,10 +169,12 @@ import com.android.systemui.qs.panels.ui.compose.AxSeparatePanelHeader
 import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.LocalQsTilePagerGestureStart
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
+import com.android.systemui.qs.panels.ui.compose.AxNotificationCenterHeader
+import com.android.systemui.qs.panels.ui.glass.GlassNotificationCenter
 import com.android.systemui.qs.panels.ui.glass.GlassQsColors
+import com.android.systemui.qs.panels.ui.glass.GlassQsData
 import com.android.systemui.qs.panels.ui.glass.GlassQsPanel
 import com.android.systemui.qs.panels.ui.glass.GlassQsTheme
-import com.android.systemui.qs.panels.ui.glass.GlassQsTiles
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
@@ -286,18 +288,30 @@ constructor(
     private val shadeHeaderController: ShadeHeaderController,
     private val tintedIconManagerFactory: TintedIconManager.Factory,
     private val dialogTransitionAnimator: DialogTransitionAnimator,
-    private val glassTiles: GlassQsTiles,
+    private val glassQsData: GlassQsData,
+    private val notificationCenter: GlassNotificationCenter,
 ) : LifecycleFragment(), QS, Dumpable {
 
     private val toolbarViewModel: ToolbarViewModel by lazy { toolbarViewModelFactory.create() }
     private val volumeSliderViewModel: AudioStreamSliderViewModel by lazy {
-        audioStreamSliderViewModelFactory.create(
-            AudioStreamSliderViewModel.FactoryAudioStreamWrapper(
-                AudioStream(AudioManager.STREAM_MUSIC)
-            ),
-            lifecycleScope,
+        createVolumeSlider(AudioManager.STREAM_MUSIC)
+    }
+
+    /** The streams of the large volume sheet, with their names. */
+    private val volumeSliders: List<Pair<Int, AudioStreamSliderViewModel>> by lazy {
+        listOf(
+            R.string.stream_music to volumeSliderViewModel,
+            R.string.stream_ring to createVolumeSlider(AudioManager.STREAM_RING),
+            R.string.stream_alarm to createVolumeSlider(AudioManager.STREAM_ALARM),
+            R.string.stream_voice_call to createVolumeSlider(AudioManager.STREAM_VOICE_CALL),
         )
     }
+
+    private fun createVolumeSlider(stream: Int): AudioStreamSliderViewModel =
+        audioStreamSliderViewModelFactory.create(
+            AudioStreamSliderViewModel.FactoryAudioStreamWrapper(AudioStream(stream)),
+            lifecycleScope,
+        )
 
     private val scrollListener = MutableStateFlow<QS.ScrollListener?>(null)
     private val collapsedMediaVisibilityChangedListener =
@@ -334,10 +348,9 @@ constructor(
         get() =
             axQsViewModel.panelMode == AxQsPanelMode.SEPARATE && !viewModel.isInSplitShade &&
                 viewModel.statusBarState == StatusBarState.SHADE
-    /** Landscape and split shade keep the modular grid: the glass panel is made for portrait. */
+    /** The split shade keeps the modular grid: it has no room for the iOS style panel. */
     private val useGlassPanel: Boolean
-        get() =
-            MistQsMode.isGlass && !viewModel.isInSplitShade && !axQsViewModel.useLandscapeLayout
+        get() = MistQsMode.isGlass && !viewModel.isInSplitShade
     private val glassPanelProgress: () -> Float = {
         when {
             !isSeparateShade -> viewModel.expansionState.progress
@@ -468,6 +481,19 @@ constructor(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT,
         )
+        if (MistQsMode.isGlass) {
+            notificationCenter.addButtons(
+                owner = frame,
+                blueAccent = { axQsViewModel.glassBlueAccent },
+                visible = {
+                    isSeparateShade &&
+                        useGlassPanel &&
+                        !viewModel.isEditing &&
+                        viewModel.panelExpansionFraction > 0.6f &&
+                        sceneExpansionState.progress < 0.5f
+                },
+            )
+        }
         return frame
     }
 
@@ -1459,11 +1485,14 @@ constructor(
                                 brightnessSliderViewModel =
                                     viewModel.containerViewModel.brightnessSliderViewModel,
                                 volumeSliderViewModel = volumeSliderViewModel,
-                                glassTiles = glassTiles,
+                                volumeSliders = { volumeSliders },
+                                data = glassQsData,
                                 progress = glassPanelProgress,
                                 listening = isListening,
                                 scrollState = scrollState,
-                                topPadding = quickSettingsHeaderTopPadding() + 20.dp,
+                                topPadding =
+                                    quickSettingsHeaderTopPadding() +
+                                        if (axQsViewModel.useLandscapeLayout) 8.dp else 20.dp,
                                 modifier = Modifier.sysuiResTag(ResIdTags.quickSettingsPanel),
                             )
                         } else {
@@ -1676,7 +1705,7 @@ constructor(
         }
     }
 
-    /** The glass panel has its own header, so the shared one leaves as the panel opens. */
+    /** The iOS style panel has its own header, so the shared one leaves as the panel opens. */
     private fun glassHeaderAlpha(): Float =
         if (useGlassPanel) (1f - sceneExpansionState.progress * 4f).coerceIn(0f, 1f) else 1f
 
@@ -1703,6 +1732,10 @@ constructor(
         val measuredModifier = modifier.fillMaxWidth()
             .padding(top = quickSettingsHeaderTopPadding())
             .onSizeChanged { if (it.height > 0) overlayHeaderContentHeightPx = it.height }
+        if (useGlassPanel && isSeparateShade) {
+            NotificationCenterHeader(headerViewModel, isTransitioning, measuredModifier)
+            return
+        }
         if (useTwoRowHeader) {
             val isQuickSettings by remember {
                 derivedStateOf { sceneExpansionState.progress >= 0.5f }
@@ -1728,6 +1761,29 @@ constructor(
             sidePadding = axQsViewModel.spacing.sidePadding.dp,
             isTransitioning = isTransitioning,
             modifier = measuredModifier,
+        )
+    }
+
+    @Composable
+    private fun NotificationCenterHeader(
+        headerViewModel: ShadeHeaderViewModel,
+        isTransitioning: Boolean,
+        modifier: Modifier,
+    ) {
+        val count by notificationCenter.count.collectAsStateWithLifecycle(initialValue = 0)
+        val clearable by
+            notificationCenter.clearable.collectAsStateWithLifecycle(initialValue = false)
+        val keepsSilentSection by
+            notificationCenter.keepsSilentSection.collectAsStateWithLifecycle(initialValue = false)
+        AxNotificationCenterHeader(
+            viewModel = headerViewModel,
+            isTransitioning = isTransitioning,
+            compact =
+                count > MAX_NOTIFICATIONS_BELOW_LARGE_CLOCK || axQsViewModel.useLandscapeLayout,
+            showTitle = count > 0,
+            onClear =
+                if (clearable) ({ notificationCenter.clearAll(!keepsSilentSection) }) else null,
+            modifier = modifier,
         )
     }
 
@@ -1956,6 +2012,9 @@ private class ExpansionTransition(
 }
 
 private const val EDIT_MODE_TIME_MILLIS = 500
+
+/** With more notifications than this the large clock makes room for the list. */
+private const val MAX_NOTIFICATIONS_BELOW_LARGE_CLOCK = 4
 
 /**
  * Performs different touch handling based on the state of the ComposeView:

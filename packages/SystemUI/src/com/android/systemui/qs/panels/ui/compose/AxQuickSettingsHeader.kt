@@ -19,6 +19,8 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import android.content.Intent
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.UserHandle
 import android.provider.Settings
@@ -32,6 +34,8 @@ import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.LayoutRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -58,6 +62,8 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -683,7 +689,148 @@ fun AxQuickSettingsHeader(
     }
 }
 
-/** Date, status icons and battery of the glass control panel, in white. */
+/**
+ * Status icons, date and a large clock above the notifications, as in the iOS style.
+ *
+ * @param compact moves the clock next to the date to leave more room for the list
+ * @param showTitle whether there is a list to give a title to
+ * @param onClear clears the list, or null if nothing in it can be cleared
+ */
+@Composable
+internal fun AxNotificationCenterHeader(
+    viewModel: ShadeHeaderViewModel,
+    isTransitioning: Boolean,
+    compact: Boolean,
+    showTitle: Boolean,
+    onClear: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val tint = ShadeHeader.Colors.textColor
+    val fontScale = LocalConfiguration.current.fontScale
+    val compactness =
+        animateFloatAsState(
+            targetValue = if (compact) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
+            label = "NotificationCenterClock",
+        )
+    Layout(
+        contents =
+            listOf(
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AxStatusIconsAndBattery(
+                            viewModel,
+                            tint,
+                            AxQuickSettingsHeaderContent,
+                            isTransitioning,
+                        )
+                    }
+                },
+                {
+                    AxHeaderDate(
+                        longerDateText = viewModel.longerDateText,
+                        shorterDateText = viewModel.shorterDateText,
+                        textColor = tint,
+                        textSize = NOTIFICATION_CENTER_DATE_SIZE,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                {
+                    AxHeaderClock(
+                        onClick = viewModel::onClockClicked,
+                        textColor = tint,
+                        // The size of the clock is part of the design, like on the lock screen.
+                        textSize = NOTIFICATION_CENTER_CLOCK_SIZE / fontScale.coerceAtLeast(0.5f),
+                        bold = true,
+                        fadeTo = 0.69f,
+                    )
+                },
+                { if (showTitle) AxNotificationCenterTitle(tint, onClear) },
+            ),
+        modifier =
+            modifier
+                .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = 24.dp, vertical = 6.dp),
+    ) { (iconsContent, dateContent, clockContent, titleContent), constraints ->
+        val loose = Constraints(maxWidth = constraints.maxWidth)
+        val icons = iconsContent.first().measure(loose)
+        val date = dateContent.first().measure(loose)
+        val clock = clockContent.first().measure(Constraints())
+        val title = titleContent.firstOrNull()?.measure(loose)
+
+        val width = constraints.maxWidth
+        val progress = compactness.value
+        fun mix(full: Float, small: Float) = full + (small - full) * progress
+
+        // A long time, with AM or PM, still has to fit.
+        val fullScale = if (clock.width > width) width.toFloat() / clock.width else 1f
+        val smallScale = date.height.toFloat() / clock.height.coerceAtLeast(1)
+        val gap = 10.dp.toPx()
+        val fullDateTop = icons.height + 12.dp.toPx()
+        val smallDateTop = icons.height + 6.dp.toPx()
+        val smallWidth = date.width + gap + clock.width * smallScale
+        val smallStart = (width - smallWidth) / 2f
+
+        val dateX = mix((width - date.width) / 2f, smallStart)
+        val dateY = mix(fullDateTop, smallDateTop)
+        val clockX = mix((width - clock.width * fullScale) / 2f, smallStart + date.width + gap)
+        val clockY = mix(fullDateTop + date.height, smallDateTop)
+        val clockScale = mix(fullScale, smallScale)
+        val clockBottom =
+            mix(
+                fullDateTop + date.height + clock.height * fullScale + 10.dp.toPx(),
+                smallDateTop + date.height + 10.dp.toPx(),
+            )
+        val height = clockBottom.roundToInt() + (title?.height ?: 0)
+        layout(width, height) {
+            icons.placeRelative(width - icons.width, 0)
+            date.place(dateX.roundToInt(), dateY.roundToInt())
+            clock.placeWithLayer(clockX.roundToInt(), clockY.roundToInt()) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = clockScale
+                scaleY = clockScale
+            }
+            title?.placeRelative(0, clockBottom.roundToInt())
+        }
+    }
+}
+
+@Composable
+private fun AxNotificationCenterTitle(tint: Color, onClear: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().height(38.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.glass_qs_notification_center),
+            modifier = Modifier.weight(1f),
+            color = tint,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (onClear != null) {
+            Box(
+                Modifier.size(34.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.14f))
+                    .clickable(onClick = onClear),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.glass_qs_clear_notifications),
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Date, status icons and battery of the iOS style control panel, in white. */
 @Composable
 internal fun AxGlassQsStatusRow(viewModel: ShadeHeaderViewModel, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -697,32 +844,43 @@ internal fun AxGlassQsStatusRow(viewModel: ShadeHeaderViewModel, modifier: Modif
             )
         }
         Spacer(Modifier.size(8.dp))
-        if (viewModel.isPrivacyChipVisible) {
-            AxPrivacyChip(
-                privacyList = viewModel.privacyItems,
-                onClick = viewModel::onPrivacyChipClicked,
-            )
-        } else {
-            AxStatusIcons(
-                viewModel = viewModel,
-                isTransitioning = false,
-                foregroundColor = Color.White.toArgb(),
-                backgroundColor = Color.Transparent.toArgb(),
-                showMobileIcons = true,
-                contentKey = AxGlassQsHeaderContent,
-            )
-        }
-        Spacer(Modifier.size(4.dp))
-        AxBatteryInfo(
+        AxStatusIconsAndBattery(viewModel, Color.White, AxGlassQsHeaderContent, false)
+    }
+}
+
+/** The privacy chip takes the place of the status icons while it shows. */
+@Composable
+private fun AxStatusIconsAndBattery(
+    viewModel: ShadeHeaderViewModel,
+    tint: Color,
+    contentKey: SceneKey,
+    isTransitioning: Boolean,
+) {
+    if (viewModel.isPrivacyChipVisible) {
+        AxPrivacyChip(
+            privacyList = viewModel.privacyItems,
+            onClick = viewModel::onPrivacyChipClicked,
+        )
+    } else {
+        AxStatusIcons(
             viewModel = viewModel,
-            showIcon = true,
-            useExpandedFormat = false,
-            textColor = Color.White,
-            iconTint = Color.White,
-            iconBackgroundColor = Color.Transparent,
-            onClick = viewModel::onBatteryClicked,
+            isTransitioning = isTransitioning,
+            foregroundColor = tint.toArgb(),
+            backgroundColor = Color.Transparent.toArgb(),
+            showMobileIcons = true,
+            contentKey = contentKey,
         )
     }
+    Spacer(Modifier.size(4.dp))
+    AxBatteryInfo(
+        viewModel = viewModel,
+        showIcon = true,
+        useExpandedFormat = false,
+        textColor = tint,
+        iconTint = tint,
+        iconBackgroundColor = Color.Transparent,
+        onClick = viewModel::onBatteryClicked,
+    )
 }
 
 @Composable
@@ -1027,6 +1185,7 @@ private fun AxHeaderClock(
     modifier: Modifier = Modifier,
     textSize: Float = AX_CLOCK_TEXT_SIZE,
     bold: Boolean = false,
+    fadeTo: Float = 1f,
 ) {
     val configuration = LocalConfiguration.current
     key(configuration.densityDpi, configuration.fontScale) {
@@ -1072,6 +1231,19 @@ private fun AxHeaderClock(
                     )
                 if (kotlin.math.abs(view.textSize - targetSizePx) > 0.5f) {
                     view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
+                }
+                if (fadeTo < 1f) {
+                    view.paint.shader =
+                        LinearGradient(
+                            0f,
+                            0f,
+                            0f,
+                            view.textSize * 1.2f,
+                            argb,
+                            textColor.copy(alpha = textColor.alpha * fadeTo).toArgb(),
+                            Shader.TileMode.CLAMP,
+                        )
+                    view.invalidate()
                 }
             },
             modifier = modifier.wrapContentWidth().clickable(onClick = onClick),
@@ -1145,6 +1317,8 @@ private fun AxHeaderDate(
 
 private const val AX_CLOCK_TEXT_SIZE = 30f
 private const val AX_DATE_TEXT_SIZE = 18f
+private const val NOTIFICATION_CENTER_CLOCK_SIZE = 108f
+private const val NOTIFICATION_CENTER_DATE_SIZE = 20f
 
 object AxQuickSettingsLayoutDefaults {
     const val PORTRAIT_SIDE_PADDING_FRACTION = AxQsLayoutPadding.PORTRAIT_SIDE_FRACTION

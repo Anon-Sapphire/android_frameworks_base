@@ -129,6 +129,7 @@ fun ContentScope.AxTile(
     strokeStyle: Boolean = LocalLunarisQsTileStrokeStyle.current,
     inactiveBackgroundColor: Color? = null,
     networkDataUsage: StateFlow<LunarisQsDataUsage>? = null,
+    onLongClickOverride: (() -> Unit)? = null,
 ) {
     trace(tile.spec.spec) {
         val networkTile =
@@ -318,13 +319,19 @@ fun ContentScope.AxTile(
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     }
 
-                    if (useLongClickToSettings) {
+                    if (onLongClickOverride != null) {
+                        onLongClickOverride()
+                    } else if (useLongClickToSettings) {
                         tile.settingsClick(expandable)
                     } else {
                         tile.mainClick(expandable)
                     }
                 }
-                .takeIf { !useLongClickToSettings || uiState.handlesLongClick }
+                .takeIf {
+                    onLongClickOverride != null ||
+                        !useLongClickToSettings ||
+                        uiState.handlesLongClick
+                }
 
             val bounceContainer = uiState.isToggleable && (compact || !isDualTarget)
             val contentBounceable = currentBounceableInfo?.bounceable
