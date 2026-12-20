@@ -30,13 +30,23 @@ import javax.inject.Inject
  */
 @SysUISingleton
 class GlassQsTiles @Inject constructor(private val tilesInteractor: CurrentTilesInteractor) {
-    private val tiles: Map<String, TileViewModel> by lazy {
-        Specs.mapNotNull { name -> create(name)?.let { name to it } }.toMap()
-    }
+    private val tiles = HashMap<String, TileViewModel>()
     private val displayTiles: List<TileViewModel> by lazy { DisplaySpecs.mapNotNull(::create) }
 
-    /** Creates the tiles on first use. Must be called on the main thread. */
-    fun load(): Map<String, TileViewModel> = tiles
+    /**
+     * Creates Focus and the tiles of the first card on first use. Tiles of other apps are left out:
+     * they only work as part of the user's tiles. Must be called on the main thread.
+     */
+    fun load(card: List<String>): Map<String, TileViewModel> {
+        val loaded = HashMap<String, TileViewModel>()
+        for (name in card + FOCUS) {
+            if (TileSpec.create(name) !is TileSpec.PlatformTileSpec) continue
+            val tile = tiles[name] ?: create(name) ?: continue
+            tiles[name] = tile
+            loaded[name] = tile
+        }
+        return loaded
+    }
 
     /** The tiles below the large brightness slider. Must be called on the main thread. */
     fun loadDisplayTiles(): List<TileViewModel> = displayTiles
@@ -58,13 +68,18 @@ class GlassQsTiles @Inject constructor(private val tilesInteractor: CurrentTiles
         const val FLASHLIGHT = "flashlight"
         const val BATTERY_SAVER = "battery"
         private const val INTERNET = "internet"
-        val LargeConnections = listOf("airplane", "hotspot", WIFI)
-        val SmallConnections = listOf("cell", BLUETOOTH, "sync")
-        val Connections = LargeConnections + SmallConnections
-        private val Specs = Connections + FOCUS
+
+        /** The first card has three large places, then four small ones. */
+        const val LARGE_PLACES = 3
+        const val CARD_PLACES = 7
+        val DefaultCard = listOf("airplane", "hotspot", WIFI, "cell", BLUETOOTH, "sync")
         private val DisplaySpecs = listOf("dark", "night", "rotation")
 
-        /** The combined network tile would only repeat the connections card. */
-        val FixedSpecs = Specs.toSet() + INTERNET
+        /** The tiles that have their place above the others, so they are not shown again. */
+        fun fixedSpecs(card: List<String>): Set<String> {
+            val fixed = card.toSet() + FOCUS
+            // The combined network tile would only repeat Wi-Fi.
+            return if (WIFI in fixed) fixed + INTERNET else fixed
+        }
     }
 }

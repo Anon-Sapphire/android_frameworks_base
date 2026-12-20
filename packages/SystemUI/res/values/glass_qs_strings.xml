@@ -17,7 +17,6 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <!-- Names in the iOS style Quick Settings panel -->
     <string name="glass_qs_focus">Focus</string>
-    <string name="glass_qs_more_connections">More connections</string>
     <string name="glass_qs_focus_off">Off</string>
     <string name="glass_qs_focus_off_summary">Calls and notifications ring</string>
     <string name="glass_qs_wifi">Wi‑Fi</string>

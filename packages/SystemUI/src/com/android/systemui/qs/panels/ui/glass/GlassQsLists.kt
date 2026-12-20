@@ -65,7 +65,14 @@ data class GlassQsRow(
 )
 
 /** A tile that the user can still add. */
-@Immutable data class GlassQsTileChoice(val spec: TileSpec, val icon: Icon, val label: String)
+@Immutable
+data class GlassQsTileChoice(
+    val spec: TileSpec,
+    val icon: Icon,
+    val label: String,
+    /** The name of its category. */
+    val group: String,
+)
 
 @Immutable
 data class GlassQsPower(val saverOn: Boolean, val pluggedIn: Boolean)
@@ -231,24 +238,25 @@ constructor(
         if (locked) activityStarter.postQSRunnableDismissingKeyguard { action() } else action()
     }
 
-    /** The available tiles that are neither in [current] nor at a fixed place of the panel. */
-    suspend fun tileChoices(current: Set<TileSpec>): List<GlassQsTileChoice> {
+    /** All tiles but [without], by category. */
+    suspend fun tileChoices(without: Set<String>): List<GlassQsTileChoice> {
         val model = editTilesListInteractor.getTilesToEdit()
         val missing =
-            (model.stockTiles + model.customTiles).filter {
-                it.tileSpec !in current && it.tileSpec.spec !in GlassQsTiles.FixedSpecs
-            }
+            (model.stockTiles + model.customTiles).filter { it.tileSpec.spec !in without }
         val unavailable =
             tilesAvailabilityInteractor.getUnavailableTiles(
                 missing.map { it.tileSpec }.filterIsInstance<TileSpec.PlatformTileSpec>()
             )
         return missing
             .filter { it.tileSpec !in unavailable }
+            .distinctBy { it.tileSpec.spec }
+            .sortedBy { it.category }
             .map {
                 GlassQsTileChoice(
                     it.tileSpec,
                     it.icon,
                     it.label.loadText(context) ?: it.tileSpec.spec,
+                    it.category.label.loadText(context).orEmpty(),
                 )
             }
     }

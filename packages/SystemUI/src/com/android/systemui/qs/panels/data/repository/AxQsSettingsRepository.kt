@@ -204,6 +204,11 @@ constructor(
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, DEFAULT_GLASS_PANEL_SIZE)
 
+    /** The tiles in the first card of the iOS style panel, or null for the usual ones. */
+    val glassCardTiles: StateFlow<List<String>?> = orderSetting(GLASS_CARD_TILES)
+
+    fun setGlassCardTiles(tiles: List<String>) = putString(GLASS_CARD_TILES, tiles)
+
     val splitNotificationEnabled: StateFlow<Boolean> =
         selectedUserId
             .flatMapLatest { userId ->
@@ -1400,6 +1405,7 @@ constructor(
         const val GLASS_BLUE_ACCENT = "ax_glass_qs_blue_accent"
         const val GLASS_DARK = "ax_glass_qs_dark"
         const val GLASS_PANEL_SIZE = "ax_glass_qs_size"
+        const val GLASS_CARD_TILES = "ax_glass_qs_card_tiles"
         const val DEFAULT_GLASS_PANEL_SIZE = 90
         const val PANEL_SWIPE_ENABLED = "lunaris_qs_panel_swipe_enabled"
         const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"

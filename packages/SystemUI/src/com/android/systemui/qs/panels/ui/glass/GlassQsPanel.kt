@@ -123,7 +123,7 @@ import kotlinx.coroutines.launch
 /**
  * The iOS style control panel.
  *
- * The first page is fixed: connections and music on top, then two tiles and Focus next to the
+ * The first page starts with a card of small switches and music on top, then two tiles and Focus next to the
  * brightness and volume sliders. The other tiles of the user follow in their own order. The second
  * page shows how the phone is doing. Holding something opens its sheet.
  */
@@ -136,6 +136,8 @@ internal fun ContentScope.GlassQsPanel(
     volumeSliderViewModel: AudioStreamSliderViewModel,
     volumeSliders: () -> List<Pair<Int, AudioStreamSliderViewModel>>,
     data: GlassQsData,
+    cardTiles: List<String>?,
+    onCardTilesChange: (List<String>) -> Unit,
     size: Float,
     progress: () -> Float,
     tracking: () -> Boolean,
@@ -156,30 +158,49 @@ internal fun ContentScope.GlassQsPanel(
         )
     val pager = remember(coroutineScope) { GlassQsPager(coroutineScope) }
     val sheets = remember(coroutineScope) { GlassQsSheetState(coroutineScope) }
+    val picker = remember(coroutineScope) { GlassQsPickerState(coroutineScope) }
     val edit = remember { GlassQsEditState() }
     val editModeViewModel = viewModel.containerViewModel.editModeViewModel
 
     var fixedTiles by remember { mutableStateOf(emptyMap<String, TileViewModel>()) }
-    LaunchedEffect(data) { fixedTiles = data.tiles.load() }
+    val card = cardTiles ?: GlassQsTiles.DefaultCard
+    LaunchedEffect(data, card) { fixedTiles = data.tiles.load(card) }
     val userTiles = viewModel.containerViewModel.tileGridViewModel.tileViewModels
+    // A place that was emptied stays empty while the panel is edited.
+    val cardSpecs: List<String?> = edit.card ?: card
+    val cardPlaces =
+        remember(cardSpecs, fixedTiles, userTiles) {
+            List(GlassQsTiles.CARD_PLACES) { place ->
+                cardSpecs.getOrNull(place)?.let { name ->
+                    fixedTiles[name] ?: userTiles.find { it.spec.spec == name }
+                }
+            }
+        }
+    val fixedSpecs = remember(cardSpecs) { GlassQsTiles.fixedSpecs(cardSpecs.filterNotNull()) }
+    val setCardPlace: (Int, String?) -> Unit = { place, name ->
+        val places =
+            List(GlassQsTiles.CARD_PLACES) { if (it == place) name else cardSpecs.getOrNull(it) }
+        if (edit.active) edit.card = places
+        onCardTilesChange(places.filterNotNull())
+    }
     val order = edit.order
     val tiles =
-        remember(userTiles, order) {
-            val shown = userTiles.filter { it.spec.spec !in GlassQsTiles.FixedSpecs }
+        remember(userTiles, order, fixedSpecs) {
+            val shown = userTiles.filter { it.spec.spec !in fixedSpecs }
             if (order == null) shown
             else shown.sortedBy { tile -> order.indexOf(tile.spec).let { if (it < 0) order.size else it } }
         }
     // Quick Settings has the new order now.
     LaunchedEffect(userTiles) { if (edit.dragged == null) edit.order = null }
-    val currentTiles = remember(userTiles) { userTiles.map { it.spec }.toSet() }
     val listenedTiles = remember(tiles, fixedTiles) { tiles + fixedTiles.values }
     val canRemove = userTiles.size > integerResource(R.integer.quick_settings_min_num_tiles)
 
-    ResetWhenClosed(progress, pager, sheets, edit)
-    BackHandler(enabled = sheets.isOpen || edit.active || pager.page != 0) {
+    ResetWhenClosed(progress, pager, sheets, picker, edit)
+    BackHandler(enabled = picker.isOpen || sheets.isOpen || edit.active || pager.page != 0) {
         when {
+            picker.isOpen -> picker.close()
             sheets.isOpen -> sheets.close()
-            edit.active -> edit.active = false
+            edit.active -> edit.finish()
             else -> pager.settle(0)
         }
     }
@@ -206,9 +227,35 @@ internal fun ContentScope.GlassQsPanel(
                         }
                     }
                 }
+                val openPicker: (Int?) -> Unit = { place ->
+                    val locked = viewModel.statusBarState != StatusBarState.SHADE
+                    data.lists.runUnlocked(locked) { picker.open(place) }
+                }
                 val shownTiles = tiles.size + if (edit.active) 1 else 0
                 val rows = maxOf(grid.tileRows(shownTiles), grid.statsRows)
                 val contentHeight = grid.bottom(rows) + DotsHeight
+                val pickerHeight = maxHeight * if (landscape) 0.7f else 0.5f
+                val addsBelow = picker.visible && picker.slot == null
+                if (addsBelow) {
+                    // Keeps the place of the next tile in view, above the list.
+                    val limit =
+                        with(density) {
+                            if (picker.isOpen) {
+                                val end = grid.bottom(grid.tileRows(shownTiles)) + 14.dp
+                                (end - (maxHeight - pickerHeight)).roundToPx()
+                            } else {
+                                (contentHeight - maxHeight).roundToPx()
+                            }
+                        }
+                    val isOpen = picker.isOpen
+                    LaunchedEffect(isOpen, limit) {
+                        val end = limit.coerceAtLeast(0)
+                        scrollState.animateScrollTo(
+                            if (isOpen) end else minOf(scrollState.value, end),
+                            spring(1f, SCROLL_STIFFNESS),
+                        )
+                    }
+                }
 
                 Box(
                     Modifier.fillMaxSize()
@@ -223,7 +270,10 @@ internal fun ContentScope.GlassQsPanel(
                         .thenIf(!edit.active) { Modifier.nestedScroll(motion) }
                         .verticalScroll(scrollState, overscrollEffect = null)
                 ) {
-                    Spacer(Modifier.fillMaxWidth().height(contentHeight))
+                    Spacer(
+                        Modifier.fillMaxWidth()
+                            .height(contentHeight + if (addsBelow) pickerHeight else 0.dp)
+                    )
                     // These buttons have no backdrop that draws their edge.
                     CompositionLocalProvider(
                         LocalLunarisQsRim provides LocalGlassQsLook.current.sheetRim
@@ -235,7 +285,12 @@ internal fun ContentScope.GlassQsPanel(
                                 val locked = viewModel.statusBarState != StatusBarState.SHADE
                                 data.lists.runUnlocked(locked) {
                                     pager.settle(0)
-                                    edit.active = !edit.active
+                                    if (edit.active) {
+                                        edit.finish()
+                                        picker.close()
+                                    } else {
+                                        edit.active = true
+                                    }
                                 }
                             },
                             modifier =
@@ -278,10 +333,13 @@ internal fun ContentScope.GlassQsPanel(
                     )
                     GlassQsPage(index = 0, pager = pager, mirrored = mirrored, height = contentHeight) {
                         scope.GlassQsConnectionsCard(
-                            tiles = fixedTiles,
+                            places = cardPlaces,
                             scale = grid.scale,
+                            editing = edit.active,
                             listening = listening,
                             onOpen = { openSheet(it, grid.connections) },
+                            onAdd = { openPicker(it) },
+                            onRemove = { setCardPlace(it, null) },
                             modifier = Modifier.glassCell(grid, motion, grid.connections),
                         )
                         GlassQsMediaCard(
@@ -305,7 +363,9 @@ internal fun ContentScope.GlassQsPanel(
                                     onOpen = { openSheet(it, grid.tile(index)) },
                                     onRemove = { editModeViewModel.removeTile(tile.spec) },
                                     onReordered = {
-                                        editModeViewModel.setTiles(mergeOrder(userTiles, it))
+                                        editModeViewModel.setTiles(
+                                            mergeOrder(userTiles, it, fixedSpecs)
+                                        )
                                     },
                                 )
                             }
@@ -313,12 +373,7 @@ internal fun ContentScope.GlassQsPanel(
                         if (edit.active) {
                             val place = grid.tile(tiles.size)
                             AddTileButton(
-                                onClick = {
-                                    sheets.open(
-                                        GlassQsSheet.ADD_TILE,
-                                        grid.bounds(place, density, scrollState.value),
-                                    )
-                                },
+                                onClick = { openPicker(null) },
                                 modifier = Modifier.glassCell(grid, motion, place),
                             )
                         }
@@ -374,15 +429,38 @@ internal fun ContentScope.GlassQsPanel(
                 scope.GlassQsSheetHost(
                     state = sheets,
                     data = data,
-                    tiles = fixedTiles,
                     brightnessSliderViewModel = brightnessSliderViewModel,
                     volumeSliders = volumeSliders,
-                    currentTiles = currentTiles,
-                    onAddTile = {
-                        editModeViewModel.addTile(it)
-                        sheets.close()
-                    },
+                    connections = cardPlaces.filterNotNull(),
                     listening = listening,
+                    modifier = Modifier.graphicsLayer { alpha = motion.tailAlpha() },
+                )
+                val placeInCard = picker.slot
+                val hidden =
+                    remember(fixedSpecs, userTiles, placeInCard) {
+                        // A tile from below can move up into the first card.
+                        if (placeInCard != null) fixedSpecs
+                        else fixedSpecs + userTiles.map { it.spec.spec }
+                    }
+                GlassQsPicker(
+                    state = picker,
+                    lists = data.lists,
+                    hidden = hidden,
+                    height = pickerHeight,
+                    onAdd = { spec, place ->
+                        if (place == null) {
+                            editModeViewModel.addTile(spec)
+                        } else if (picker.isOpen) {
+                            // Tiles of other apps only work as part of the user's tiles.
+                            if (
+                                spec is TileSpec.CustomTileSpec && userTiles.none { it.spec == spec }
+                            ) {
+                                editModeViewModel.addTile(spec)
+                            }
+                            setCardPlace(place, spec.spec)
+                            picker.close()
+                        }
+                    },
                     modifier = Modifier.graphicsLayer { alpha = motion.tailAlpha() },
                 )
             }
@@ -408,15 +486,17 @@ private fun ResetWhenClosed(
     progress: () -> Float,
     pager: GlassQsPager,
     sheets: GlassQsSheetState,
+    picker: GlassQsPickerState,
     edit: GlassQsEditState,
 ) {
     val currentProgress by rememberUpdatedState(progress)
-    LaunchedEffect(pager, sheets, edit) {
+    LaunchedEffect(pager, sheets, picker, edit) {
         snapshotFlow { currentProgress() < CLOSING_PROGRESS }
             .collect { closing ->
                 if (closing) {
                     sheets.close()
-                    edit.active = false
+                    picker.close()
+                    edit.finish()
                 }
             }
     }
@@ -634,6 +714,9 @@ private fun PageDots(pager: GlassQsPager, modifier: Modifier) {
 private class GlassQsEditState {
     var active by mutableStateOf(false)
 
+    /** The places of the first card, once one was changed. Null is an empty place. */
+    var card by mutableStateOf<List<String?>?>(null)
+
     /** The order that the finger made, until Quick Settings has taken it over. */
     var order by mutableStateOf<List<TileSpec>?>(null)
 
@@ -641,13 +724,22 @@ private class GlassQsEditState {
 
     /** Top start corner of the dragged tile, in pixels. */
     var position by mutableStateOf(Offset.Zero)
+
+    fun finish() {
+        active = false
+        card = null
+    }
 }
 
 /** Keeps the tiles with a fixed place where they are in the list and reorders the others. */
-private fun mergeOrder(all: List<TileViewModel>, order: List<TileSpec>): List<TileSpec> {
+private fun mergeOrder(
+    all: List<TileViewModel>,
+    order: List<TileSpec>,
+    fixed: Set<String>,
+): List<TileSpec> {
     val next = order.iterator()
     return all.map { tile ->
-        if (tile.spec.spec in GlassQsTiles.FixedSpecs || !next.hasNext()) tile.spec else next.next()
+        if (tile.spec.spec in fixed || !next.hasNext()) tile.spec else next.next()
     }
 }
 
@@ -914,4 +1006,4 @@ private val DotsWidth = 60.dp
 private val DotSize = 7.dp
 private val DotLength = 20.dp
 private val DoneShape = RoundedCornerShape(20.dp)
-private val RemoveBadgeColor = Color(0xFF3B414C)
+private const val SCROLL_STIFFNESS = 260f

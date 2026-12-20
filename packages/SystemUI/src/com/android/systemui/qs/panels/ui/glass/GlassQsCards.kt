@@ -20,14 +20,11 @@ import android.service.quicksettings.Tile.STATE_ACTIVE
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import android.view.HapticFeedbackConstants
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -63,8 +60,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -87,7 +82,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
-import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.shared.model.asImageBitmap
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
@@ -95,22 +89,13 @@ import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.qs.panels.shared.model.AxMediaSurface
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
-import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
-import com.android.systemui.qs.panels.ui.compose.AxQsBrightnessControl
-import com.android.systemui.qs.panels.ui.compose.AxQsVolumeControl
 import com.android.systemui.qs.panels.ui.compose.AxTile
 import com.android.systemui.qs.panels.ui.compose.LocalAxTileHaptic
-import com.android.systemui.qs.panels.ui.compose.LocalBrightnessDrag
-import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
-import com.android.systemui.qs.panels.ui.compose.LocalVolumeDrag
-import com.android.systemui.qs.panels.ui.compose.LunarisQsGradient
-import com.android.systemui.qs.panels.ui.compose.axQsSliderPercentage
 import com.android.systemui.qs.panels.ui.compose.getAxTileIcon
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
-import com.android.systemui.qs.panels.ui.compose.lunarisSliderLongPress
 import com.android.systemui.qs.panels.ui.media.playPauseDescription
 import com.android.systemui.qs.panels.ui.media.rememberAxMediaArtwork
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
@@ -119,9 +104,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.toIconProvider
 import com.android.systemui.qs.panels.ui.viewmodel.toUiState
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
-import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Glass with a light edge. */
@@ -131,18 +114,47 @@ internal fun Modifier.glassSurface(
     rim: LunarisQsRimSettings = LocalGlassQsLook.current.rim,
 ): Modifier = background(LocalGlassQsLook.current.glass.brush, shape).lunarisQsRim(rim, shape)
 
-/** Three large round switches and, in the last place, three small ones and "more". */
+/**
+ * Three large round switches and, in the last place, four small ones. The first place without a tile
+ * has a button that adds one.
+ *
+ * @param places the tile in each place, or null where there is none
+ * @param onAdd gets the place that was chosen
+ * @param onRemove gets the place to empty, only while [editing]
+ */
 @Composable
 internal fun ContentScope.GlassQsConnectionsCard(
-    tiles: Map<String, TileViewModel>,
+    places: List<TileViewModel?>,
     scale: Float,
+    editing: Boolean,
     listening: () -> Boolean,
     onOpen: (GlassQsSheet) -> Unit,
+    onAdd: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val large = GlassQsTiles.LargeConnections.mapNotNull(tiles::get)
-    val small = GlassQsTiles.SmallConnections.mapNotNull(tiles::get)
     val scope = this
+    val firstFree = places.indexOf(null)
+    val content: @Composable (Int, Dp, Dp, Modifier) -> Unit = { place, size, iconSize, position ->
+        val tile = places[place]
+        if (tile != null) {
+            key(tile.spec.spec) {
+                val sheet = cardSheet(tile)
+                Box(position) {
+                    scope.GlassQsSwitch(
+                        tile,
+                        size = size,
+                        iconSize = iconSize,
+                        listening = listening,
+                        onLongClick = if (sheet == null) null else ({ onOpen(sheet) }),
+                    )
+                    if (editing) RemovePlaceButton(tile, size) { onRemove(place) }
+                }
+            }
+        } else if (editing || place == firstFree) {
+            AddToCardButton(onClick = { onAdd(place) }, size = size, modifier = position)
+        }
+    }
     Box(
         modifier
             .glassSurface()
@@ -159,42 +171,32 @@ internal fun ContentScope.GlassQsConnectionsCard(
             LocalLunarisQsTileBackgroundGradient provides LocalGlassQsLook.current.inset,
             LocalLunarisQsRim provides GlassQsColors.noRim,
         ) {
-            large.forEachIndexed { index, tile ->
-                scope.GlassQsSwitch(
-                    tile,
-                    size = 66.dp * scale,
-                    iconSize = 31.dp * scale,
-                    listening = listening,
-                    onLongClick = { onOpen(connectionSheet(tile)) },
-                    modifier = Modifier.align(Corners[index]),
-                )
+            repeat(GlassQsTiles.LARGE_PLACES) { place ->
+                content(place, 66.dp * scale, 31.dp * scale, Modifier.align(Corners[place]))
             }
-            Box(Modifier.align(Corners[large.size]).size(66.dp * scale)) {
-                small.forEachIndexed { index, tile ->
-                    scope.GlassQsSwitch(
-                        tile,
-                        size = 30.dp * scale,
-                        iconSize = 17.dp * scale,
-                        listening = listening,
-                        onLongClick = { onOpen(connectionSheet(tile)) },
-                        modifier = Modifier.align(Corners[index]),
+            Box(Modifier.align(Corners.last()).size(66.dp * scale)) {
+                repeat(GlassQsTiles.CARD_PLACES - GlassQsTiles.LARGE_PLACES) { index ->
+                    content(
+                        GlassQsTiles.LARGE_PLACES + index,
+                        30.dp * scale,
+                        17.dp * scale,
+                        Modifier.align(Corners[index]),
                     )
                 }
-                MoreConnectionsButton(
-                    onClick = { onOpen(GlassQsSheet.CONNECTIONS) },
-                    size = 30.dp * scale,
-                    modifier = Modifier.align(Corners[small.size]),
-                )
             }
         }
     }
 }
 
-private fun connectionSheet(tile: TileViewModel): GlassQsSheet =
+/** What opens when a tile of the first card is held, or null for the settings of the tile. */
+private fun cardSheet(tile: TileViewModel): GlassQsSheet? =
     when (tile.spec.spec) {
         GlassQsTiles.WIFI -> GlassQsSheet.WIFI
         GlassQsTiles.BLUETOOTH -> GlassQsSheet.BLUETOOTH
-        else -> GlassQsSheet.CONNECTIONS
+        GlassQsTiles.FLASHLIGHT -> GlassQsSheet.FLASHLIGHT
+        GlassQsTiles.BATTERY_SAVER -> GlassQsSheet.BATTERY
+        in GlassQsTiles.DefaultCard -> GlassQsSheet.CONNECTIONS
+        else -> null
     }
 
 /** A round tile. Holding it opens its settings unless [onLongClick] is given. */
@@ -229,8 +231,31 @@ internal fun ContentScope.GlassQsSwitch(
     }
 }
 
+/** Covers a tile of the first card while the panel is edited: a tap takes it out. */
 @Composable
-private fun MoreConnectionsButton(onClick: () -> Unit, size: Dp, modifier: Modifier) {
+private fun RemovePlaceButton(tile: TileViewModel, size: Dp, onClick: () -> Unit) {
+    val description =
+        stringResource(R.string.glass_qs_remove_tile, tile.currentState.label?.toString().orEmpty())
+    Box(
+        Modifier.size(size)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+    ) {
+        Box(
+            Modifier.size(minOf(size * 0.5f, 24.dp)).background(RemoveBadgeColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Spacer(
+                Modifier.size(width = minOf(size * 0.24f, 11.dp), height = 2.5.dp)
+                    .background(Color.White, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddToCardButton(onClick: () -> Unit, size: Dp, modifier: Modifier) {
     Box(
         modifier
             .size(size)
@@ -241,7 +266,7 @@ private fun MoreConnectionsButton(onClick: () -> Unit, size: Dp, modifier: Modif
     ) {
         Icon(
             imageVector = Icons.Default.Add,
-            contentDescription = stringResource(R.string.glass_qs_more_connections),
+            contentDescription = stringResource(R.string.glass_qs_add_tile),
             tint = Color.White,
             modifier = Modifier.size(size * 0.56f),
         )
@@ -334,133 +359,6 @@ internal fun GlassQsFocusTile(
                     Modifier.size(20.dp * scale)
                         .clip(CircleShape)
                         .clickable(enabled = enabled, onClick = onOpenModes)
-                        .clearAndSetSemantics {},
-            )
-        }
-    }
-}
-
-@Composable
-internal fun GlassQsBrightnessSlider(
-    viewModel: BrightnessSliderViewModel,
-    modifier: Modifier = Modifier,
-    backdrop: Modifier = Modifier,
-    onLongPress: (() -> Unit)? = null,
-) {
-    val drag = LocalBrightnessDrag.current
-    GlassSliderFrame(
-        percentage = {
-            axQsSliderPercentage(
-                (drag?.value ?: viewModel.currentBrightness.value).toFloat(),
-                viewModel.minBrightness.value.toFloat()..viewModel.maxBrightness.value.toFloat(),
-            )
-        },
-        modifier = modifier,
-        backdrop = backdrop,
-        fill = LocalGlassQsLook.current.brightness,
-        onLongPress = onLongPress,
-    ) {
-        AxQsBrightnessControl(
-            vertical = true,
-            sliderStyle = LunarisQsSliderStyle.PILL_FLAT,
-            viewModel = viewModel,
-            entranceProgress = { 1f },
-            longPressEnabled = onLongPress == null,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
-internal fun GlassQsVolumeSlider(
-    viewModel: AudioStreamSliderViewModel,
-    modifier: Modifier = Modifier,
-    backdrop: Modifier = Modifier,
-    onLongPress: (() -> Unit)? = null,
-) {
-    val state by viewModel.slider.collectAsStateWithLifecycle()
-    val drag = LocalVolumeDrag.current
-    GlassSliderFrame(
-        percentage = { axQsSliderPercentage(drag?.value ?: state.value, state.valueRange) },
-        modifier = modifier,
-        backdrop = backdrop,
-        fill = LocalGlassQsLook.current.volume,
-        onLongPress = onLongPress,
-    ) {
-        AxQsVolumeControl(
-            vertical = true,
-            sliderStyle = LunarisQsSliderStyle.PILL_FLAT,
-            viewModel = viewModel,
-            longPressEnabled = onLongPress == null,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-/**
- * Grows a little under the finger and shows the level above it meanwhile.
- *
- * @param backdrop drawn behind the slider, and grows with it
- * @param onLongPress called when the finger rests on the slider instead of moving it
- */
-@Composable
-internal fun GlassSliderFrame(
-    percentage: () -> Float,
-    modifier: Modifier,
-    backdrop: Modifier = Modifier,
-    fill: LunarisQsGradient = LocalGlassQsLook.current.slider,
-    onLongPress: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    var held by remember { mutableStateOf(false) }
-    val view = LocalView.current
-    val haptics = LocalAxTileHaptic.current
-    val lift by animateFloatAsState(if (held) 1f else 0f, label = "GlassSliderLift")
-    Box(
-        modifier
-            .graphicsLayer {
-                scaleX = 1f + 0.05f * lift
-                scaleY = 1f + 0.05f * lift
-            }
-            .then(backdrop)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    held = true
-                    try {
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                        } while (event.changes.any { it.pressed })
-                    } finally {
-                        held = false
-                    }
-                }
-            }
-            .lunarisSliderLongPress(
-                vertical = true,
-                sliderStyle = LunarisQsSliderStyle.PILL_FLAT,
-                onLongPress =
-                    onLongPress?.let {
-                        {
-                            if (haptics) {
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            }
-                            it()
-                        }
-                    },
-            )
-    ) {
-        CompositionLocalProvider(LocalLunarisQsGradient provides fill) { content() }
-        if (held) {
-            val level = percentage()
-            GlassText(
-                "${level.roundToInt()}%",
-                15f,
-                FontWeight.Medium,
-                color = if (level > 84f) LocalGlassQsLook.current.filledLevel else Color.White,
-                modifier =
-                    Modifier.align(Alignment.TopCenter)
-                        .padding(top = 16.dp)
                         .clearAndSetSemantics {},
             )
         }
@@ -735,6 +633,7 @@ internal fun GlassText(
     )
 }
 
+internal val RemoveBadgeColor = Color(0xFF3B414C)
 internal val GlassShape = RoundedCornerShape(40.dp)
 private val MediaButtonShape = RoundedCornerShape(8.dp)
 private val CoverShape = RoundedCornerShape(15.dp)

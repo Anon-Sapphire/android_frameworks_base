@@ -1507,6 +1507,8 @@ constructor(
                                 volumeSliderViewModel = volumeSliderViewModel,
                                 volumeSliders = { volumeSliders },
                                 data = glassQsData,
+                                cardTiles = axQsViewModel.glassCardTiles,
+                                onCardTilesChange = axQsViewModel::setGlassCardTiles,
                                 size = axQsViewModel.glassPanelSize / 100f,
                                 progress = glassPanelProgress,
                                 tracking = { axQsViewModel.isShadeTracking },

@@ -19,9 +19,7 @@ package com.android.systemui.qs.panels.ui.glass
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -59,11 +57,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -75,26 +80,24 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
-import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
-import com.android.systemui.qs.panels.ui.compose.AxQsSliderDrag
 import com.android.systemui.qs.panels.ui.compose.AxTileListeningEffects
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
-import com.android.systemui.qs.panels.ui.compose.LocalVolumeDrag
-import com.android.systemui.qs.panels.ui.compose.LunarisFlashlightSlider
-import com.android.systemui.qs.panels.ui.viewmodel.LocalLunarisFlashlightSliderViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.toUiState
-import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.res.R
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -110,7 +113,6 @@ internal enum class GlassQsSheet {
     VOLUME,
     FLASHLIGHT,
     BATTERY,
-    ADD_TILE,
 }
 
 /** Grows a sheet out of what was held, and shrinks it back into it. */
@@ -135,11 +137,16 @@ internal class GlassQsSheetState(private val scope: CoroutineScope) {
         get() = sheet != null && !closing
 
     fun open(target: GlassQsSheet, from: Rect) {
+        val elsewhere = closing && from != source
         source = from
         sheet = target
         closing = false
         job?.cancel()
-        job = scope.launch { animation.animateTo(1f, spring(OPEN_DAMPING, OPEN_STIFFNESS)) }
+        job =
+            scope.launch {
+                if (elsewhere) animation.snapTo(0f)
+                animation.animateTo(1f, spring(OPEN_DAMPING, OPEN_STIFFNESS))
+            }
     }
 
     /** Shows another list in the sheet that is already open. */
@@ -153,7 +160,7 @@ internal class GlassQsSheetState(private val scope: CoroutineScope) {
         job?.cancel()
         job =
             scope.launch {
-                animation.animateTo(0f, tween(CLOSE_MILLIS, easing = CloseEasing))
+                animation.animateTo(0f, spring(CLOSE_DAMPING, CLOSE_STIFFNESS, CLOSE_REST))
                 sheet = null
                 closing = false
             }
@@ -162,8 +169,9 @@ internal class GlassQsSheetState(private val scope: CoroutineScope) {
     private companion object {
         const val OPEN_DAMPING = 0.7f
         const val OPEN_STIFFNESS = 290f
-        const val CLOSE_MILLIS = 260
-        val CloseEasing = CubicBezierEasing(0.4f, 0f, 0.5f, 1f)
+        const val CLOSE_DAMPING = 1f
+        const val CLOSE_STIFFNESS = 190f
+        const val CLOSE_REST = 0.004f
     }
 }
 
@@ -172,11 +180,9 @@ internal class GlassQsSheetState(private val scope: CoroutineScope) {
 internal fun ContentScope.GlassQsSheetHost(
     state: GlassQsSheetState,
     data: GlassQsData,
-    tiles: Map<String, TileViewModel>,
     brightnessSliderViewModel: BrightnessSliderViewModel,
     volumeSliders: () -> List<Pair<Int, AudioStreamSliderViewModel>>,
-    currentTiles: Set<TileSpec>,
-    onAddTile: (TileSpec) -> Unit,
+    connections: List<TileViewModel>,
     listening: () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -192,25 +198,58 @@ internal fun ContentScope.GlassQsSheetHost(
         val panelHeight = constraints.maxHeight
         val sheetMaxHeight = maxHeight - 24.dp
         val sliderHeight = if (maxHeight < LowPanelHeight) 150.dp else 270.dp
+        var sheetSize by remember { mutableStateOf(IntSize.Zero) }
+        // Where the open sheet lies in the panel, and where its edge is now.
+        val place = {
+            Offset((panelWidth - sheetSize.width) / 2f, (panelHeight - sheetSize.height) / 2f)
+        }
+        val edge = {
+            if (sheetSize == IntSize.Zero) state.source
+            else lerp(state.source, Rect(place(), sheetSize.toSize()), state.progress)
+        }
+        // The glass changes its size instead of being scaled, so that its corners stay round.
+        Spacer(
+            Modifier.layout { measurable, constraints ->
+                    val rect = edge()
+                    val placeable =
+                        measurable.measure(
+                            Constraints.fixed(
+                                rect.width.roundToInt().coerceAtLeast(0),
+                                rect.height.roundToInt().coerceAtLeast(0),
+                            )
+                        )
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.place(rect.left.roundToInt(), rect.top.roundToInt())
+                    }
+                }
+                .graphicsLayer { alpha = (state.progress * 4f).coerceIn(0f, 1f) }
+                .background(SheetColor, SheetShape)
+                .glassSurface(SheetShape, LocalGlassQsLook.current.sheetRim)
+        )
         Column(
             Modifier.width(SheetWidth)
                 .heightIn(max = sheetMaxHeight)
-                .graphicsLayer {
-                    val progress = state.progress
-                    val source = state.source
-                    val rest = 1f - progress
-                    translationX = (source.center.x - panelWidth / 2f) * rest
-                    translationY = (source.center.y - panelHeight / 2f) * rest
-                    if (size.width > 0f && size.height > 0f) {
-                        val startX = source.width / size.width
-                        val startY = source.height / size.height
-                        scaleX = (startX + (1f - startX) * progress).coerceAtLeast(0f)
-                        scaleY = (startY + (1f - startY) * progress).coerceAtLeast(0f)
+                .onSizeChanged { sheetSize = it }
+                .drawWithContent {
+                    if (state.progress >= 1f) {
+                        drawContent()
+                    } else {
+                        val rect = edge().translate(-place())
+                        clipRect(rect.left, rect.top, rect.right, rect.bottom) {
+                            this@drawWithContent.drawContent()
+                        }
                     }
-                    alpha = (progress * 3f).coerceIn(0f, 1f)
                 }
-                .background(SheetColor, SheetShape)
-                .glassSurface(SheetShape, LocalGlassQsLook.current.sheetRim)
+                .graphicsLayer {
+                    val rect = edge().translate(-place())
+                    val scale = if (size.width > 0f) rect.width / size.width else 1f
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale.coerceAtLeast(0f)
+                    scaleY = scaleX
+                    translationX = rect.left
+                    translationY = rect.top
+                    alpha = ((state.progress - 0.3f) / 0.5f).coerceIn(0f, 1f)
+                }
                 .clip(SheetShape)
                 // Scrolling a list must not close the shade.
                 .pointerInput(view) {
@@ -223,10 +262,9 @@ internal fun ContentScope.GlassQsSheetHost(
                 .pointerInput(Unit) { detectTapGestures {} }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 26.dp)
-                .graphicsLayer { alpha = ((state.progress - 0.35f) / 0.4f).coerceIn(0f, 1f) }
         ) {
             when (sheet) {
-                GlassQsSheet.CONNECTIONS -> scope.ConnectionsSheet(tiles, state, listening)
+                GlassQsSheet.CONNECTIONS -> scope.ConnectionsSheet(connections, state, listening)
                 GlassQsSheet.WIFI ->
                     ListSheet(
                         icon = systemIcon(com.android.internal.R.drawable.ic_wifi_signal_4),
@@ -273,7 +311,6 @@ internal fun ContentScope.GlassQsSheetHost(
                     )
                 GlassQsSheet.FLASHLIGHT -> FlashlightSheet(sliderHeight)
                 GlassQsSheet.BATTERY -> BatterySheet(lists)
-                GlassQsSheet.ADD_TILE -> AddTileSheet(lists, currentTiles, onAddTile)
             }
         }
     }
@@ -363,15 +400,14 @@ private fun SheetRow(row: GlassQsRow) {
     }
 }
 
-/** The six switches of the connections card, larger and with names. */
+/** The switches of the first card, larger and with names. */
 @Composable
 private fun ContentScope.ConnectionsSheet(
-    tiles: Map<String, TileViewModel>,
+    shown: List<TileViewModel>,
     state: GlassQsSheetState,
     listening: () -> Boolean,
 ) {
     val scope = this
-    val shown = GlassQsTiles.Connections.mapNotNull(tiles::get)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         shown.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth()) {
@@ -489,12 +525,7 @@ private fun VolumeSheet(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         sliders.forEach { (name, slider) ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                // The streams must not follow each other's finger.
-                CompositionLocalProvider(
-                    LocalVolumeDrag provides remember { AxQsSliderDrag<Float>() }
-                ) {
-                    GlassQsVolumeSlider(slider, Modifier.fillMaxWidth().height(sliderHeight))
-                }
+                GlassQsVolumeSlider(slider, Modifier.fillMaxWidth().height(sliderHeight))
                 Spacer(Modifier.height(7.dp))
                 GlassText(stringResource(name), 13.5f, FontWeight.Medium)
             }
@@ -504,29 +535,12 @@ private fun VolumeSheet(
 
 @Composable
 private fun FlashlightSheet(sliderHeight: Dp) {
-    val viewModel = LocalLunarisFlashlightSliderViewModel.current
-    val state by viewModel.state.collectAsStateWithLifecycle()
     SheetTitle(
         systemIcon(R.drawable.vd_flashlight_on),
         stringResource(R.string.quick_settings_flashlight_label),
     )
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        GlassSliderFrame(
-            percentage = {
-                when {
-                    !state.enabled -> 0f
-                    state.supportsStrength -> state.level * 100f / state.maxLevel
-                    else -> 100f
-                }
-            },
-            modifier = Modifier.size(width = 96.dp, height = sliderHeight),
-        ) {
-            LunarisFlashlightSlider(
-                vertical = true,
-                sliderStyle = LunarisQsSliderStyle.PILL_FLAT,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        GlassQsFlashlightSlider(Modifier.size(width = 96.dp, height = sliderHeight))
     }
 }
 
@@ -565,60 +579,8 @@ private fun BatterySheet(lists: GlassQsLists) {
     )
 }
 
-@Composable
-private fun AddTileSheet(
-    lists: GlassQsLists,
-    currentTiles: Set<TileSpec>,
-    onAdd: (TileSpec) -> Unit,
-) {
-    var choices by remember { mutableStateOf<List<GlassQsTileChoice>?>(null) }
-    LaunchedEffect(lists) { choices = lists.tileChoices(currentTiles) }
-    SheetTitle(null, stringResource(R.string.glass_qs_add_tile))
-    val shown = choices?.filter { it.spec !in currentTiles } ?: return
-    if (shown.isEmpty()) {
-        GlassText(stringResource(R.string.glass_qs_add_tile_empty), 15f, FontWeight.Normal)
-        return
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        shown.chunked(CHOICES_PER_ROW).forEach { line ->
-            Row(Modifier.fillMaxWidth()) {
-                line.forEach { choice -> TileChoice(choice, onAdd, Modifier.weight(1f)) }
-                repeat(CHOICES_PER_ROW - line.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TileChoice(choice: GlassQsTileChoice, onAdd: (TileSpec) -> Unit, modifier: Modifier) {
-    Column(
-        modifier
-            .clip(RowShape)
-            .clickable { onAdd(choice.spec) }
-            .clearAndSetSemantics {
-                role = Role.Button
-                contentDescription = choice.label
-            }
-            .padding(horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier.size(70.dp).background(LocalGlassQsLook.current.inset.brush, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            SystemUiIcon(icon = choice.icon, tint = Color.White, modifier = Modifier.size(32.dp))
-        }
-        Spacer(Modifier.height(7.dp))
-        GlassText(choice.label, 12.5f, FontWeight.Medium)
-    }
-}
-
 private fun systemIcon(res: Int): IconModel = IconModel.Resource(res, null)
 
-private const val CHOICES_PER_ROW = 3
 private val SheetWidth = 340.dp
 private val LowPanelHeight = 560.dp
 private val SheetShape = RoundedCornerShape(46.dp)
