@@ -144,6 +144,12 @@ constructor(
             initialValue = repository.sharedQsLayout.value,
             source = repository.sharedQsLayout,
         )
+    val glassBlueAccent by
+        hydrator.hydratedStateOf(
+            traceName = "glassBlueAccent",
+            initialValue = repository.glassBlueAccent.value,
+            source = repository.glassBlueAccent,
+        )
     val sharedQqsRows by
         hydrator.hydratedStateOf(
             traceName = "sharedQqsRows",

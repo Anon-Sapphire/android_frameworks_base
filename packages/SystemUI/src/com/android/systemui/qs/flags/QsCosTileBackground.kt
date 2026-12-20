@@ -26,6 +26,7 @@ object QsCosTileBackground {
     @JvmStatic
     fun isEnabled(context: Context): Boolean =
         MistQsMode.isEnabled &&
+            !MistQsMode.isGlass &&
             Settings.Secure.getIntForUser(
                 context.contentResolver,
                 SETTING,

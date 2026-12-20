@@ -22,6 +22,7 @@ import androidx.compose.runtime.Immutable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.qs.flags.MistQsMode
 import com.android.systemui.qs.flags.QsCosTileBackground
 import com.android.systemui.qs.panels.shared.model.AxQsControl
 import com.android.systemui.qs.panels.shared.model.AxQsGridLayout
@@ -56,6 +57,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -168,21 +170,29 @@ constructor(
     val landscapeControlPositions: StateFlow<Map<String, AxQsGridPosition>> = positionsSetting(LANDSCAPE_CONTROL_POSITIONS)
     val splitShadeControlPositions: StateFlow<Map<String, AxQsGridPosition>> = positionsSetting(SPLIT_SHADE_CONTROL_POSITIONS)
 
+    /** The glass panel always opens on its own: notifications left, control panel right. */
     val panelMode: StateFlow<AxQsPanelMode> =
-        selectedUserId.flatMapLatest { userId ->
-            systemSettings.observerFlow(userId, Settings.System.QS_SPLIT_SHADE)
-                .onStart { emit(Unit) }
-                .map { systemSettings.getIntForUser(Settings.System.QS_SPLIT_SHADE, 0, userId) }
-        }.flowOn(backgroundDispatcher)
-            .map(AxQsPanelMode::fromSetting)
-            .distinctUntilChanged()
-            .stateIn(
-                applicationScope,
-                SharingStarted.Eagerly,
-                AxQsPanelMode.fromSetting(systemSettings.getIntForUser(
-                    Settings.System.QS_SPLIT_SHADE, 0, initialUserId
-                )),
-            )
+        if (MistQsMode.isGlass) {
+            MutableStateFlow(AxQsPanelMode.SEPARATE)
+        } else {
+            selectedUserId.flatMapLatest { userId ->
+                systemSettings.observerFlow(userId, Settings.System.QS_SPLIT_SHADE)
+                    .onStart { emit(Unit) }
+                    .map { systemSettings.getIntForUser(Settings.System.QS_SPLIT_SHADE, 0, userId) }
+            }.flowOn(backgroundDispatcher)
+                .map(AxQsPanelMode::fromSetting)
+                .distinctUntilChanged()
+                .stateIn(
+                    applicationScope,
+                    SharingStarted.Eagerly,
+                    AxQsPanelMode.fromSetting(systemSettings.getIntForUser(
+                        Settings.System.QS_SPLIT_SHADE, 0, initialUserId
+                    )),
+                )
+        }
+
+    /** Whether the glass panel marks active tiles in blue instead of the wallpaper colour. */
+    val glassBlueAccent: StateFlow<Boolean> = boolSetting(GLASS_BLUE_ACCENT, false)
 
     val splitNotificationEnabled: StateFlow<Boolean> =
         selectedUserId
@@ -207,11 +217,11 @@ constructor(
                 ) != 0,
             )
 
-    val twoRowHeader = boolSetting(TWO_ROW_HEADER, false)
+    val twoRowHeader = modularOnly(boolSetting(TWO_ROW_HEADER, false))
 
     fun setTwoRowHeader(enabled: Boolean) = putInt(TWO_ROW_HEADER, enabled.toSetting())
 
-    val splitQsPages: StateFlow<Boolean> = boolSetting(SPLIT_QS_PAGES, false)
+    val splitQsPages: StateFlow<Boolean> = modularOnly(boolSetting(SPLIT_QS_PAGES, false))
 
     fun setSplitQsPages(enabled: Boolean) {
         putInt(SPLIT_QS_PAGES, enabled.toSetting())
@@ -226,8 +236,10 @@ constructor(
     fun setSplitQsPageIndicatorOnLeft(onLeft: Boolean) =
         putInt(SPLIT_QS_PAGE_INDICATOR_ON_LEFT, onLeft.toSetting())
 
-    val quickPanelOnLeft: StateFlow<Boolean> = boolSetting(QUICK_PANEL_ON_LEFT, false)
-    val panelSwipeEnabled: StateFlow<Boolean> = boolSetting(PANEL_SWIPE_ENABLED, false)
+    val quickPanelOnLeft: StateFlow<Boolean> =
+        modularOnly(boolSetting(QUICK_PANEL_ON_LEFT, false))
+    val panelSwipeEnabled: StateFlow<Boolean> =
+        modularOnly(boolSetting(PANEL_SWIPE_ENABLED, false))
     val miuiQsAnimation: StateFlow<Boolean> =
         boolSetting(
             MIUI_QS_ANIMATION,
@@ -235,12 +247,15 @@ constructor(
             initialValue = readMiuiAnimation(MIUI_QS_ANIMATION),
         )
     val miuiSplitQsAnimation: StateFlow<Boolean> =
-        boolSetting(
-            MIUI_SPLIT_QS_ANIMATION,
-            default = false,
-            initialValue = readMiuiAnimation(MIUI_SPLIT_QS_ANIMATION),
+        modularOnly(
+            boolSetting(
+                MIUI_SPLIT_QS_ANIMATION,
+                default = false,
+                initialValue = readMiuiAnimation(MIUI_SPLIT_QS_ANIMATION),
+            )
         )
-    val sharedQsLayout: StateFlow<Boolean> = boolSetting(SHARED_QS_LAYOUT, false)
+    val sharedQsLayout: StateFlow<Boolean> =
+        modularOnly(boolSetting(SHARED_QS_LAYOUT, false))
     val compactStyle: StateFlow<Boolean> =
         boolSetting(
             COMPACT_STYLE,
@@ -348,7 +363,8 @@ constructor(
     val sliderStrokeStyle: StateFlow<Boolean> = strokeStyleSetting(SLIDER_STROKE_STYLE)
     val sliderStrokeWidth: StateFlow<Int> =
         strokeWidthSetting(SLIDER_STROKE_WIDTH, LunarisQsStrokeWidths.DEFAULT_SLIDER)
-    val cosTileBackground: StateFlow<Boolean> = boolSetting(COS_TILE_BACKGROUND, false)
+    val cosTileBackground: StateFlow<Boolean> =
+        modularOnly(boolSetting(COS_TILE_BACKGROUND, false))
     val iconOnlyActiveColor: StateFlow<Boolean> = boolSetting(ICON_ONLY_ACTIVE_COLOR, false)
 
     val fullColorDualTargetTiles: StateFlow<Boolean> =
@@ -1093,6 +1109,10 @@ constructor(
     private fun readMiuiAnimation(key: String): Boolean =
         secureSettings.getIntForUser(key, 0, initialUserId) != 0
 
+    /** Layout choices of the modular panel. The glass panel has one fixed layout: always off. */
+    private fun modularOnly(setting: StateFlow<Boolean>): StateFlow<Boolean> =
+        if (MistQsMode.isGlass) MutableStateFlow(false) else setting
+
     private fun boolSetting(
         key: String,
         default: Boolean,
@@ -1367,6 +1387,7 @@ constructor(
         const val SPLIT_SHADE_CONTROL_POSITIONS = "ax_qs_split_shade_control_positions"
         const val SPLIT_SHADE_SPANS = "ax_qs_split_shade_spans"
         const val QUICK_PANEL_ON_LEFT = "ax_qs_quick_panel_on_left"
+        const val GLASS_BLUE_ACCENT = "ax_glass_qs_blue_accent"
         const val PANEL_SWIPE_ENABLED = "lunaris_qs_panel_swipe_enabled"
         const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"
         const val TWO_ROW_HEADER = "lunaris_qs_two_row_header"

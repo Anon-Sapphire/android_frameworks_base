@@ -55,19 +55,17 @@ constructor(
         override fun onUserChanged(newUser: Int, userContext: Context) {
             // The fragment and media graph must agree with the newly selected user's design.
             // Mist also owns user-specific header and media state outside the tile pipeline.
-            if (MistQsMode.isEnabled || MistQsMode.readEnabled(userContext, newUser)) {
+            if (MistQsMode.isEnabled || MistQsMode.isOutdated(userContext, newUser)) {
                 restarter.restartSystemUI("Quick Settings design changed for selected user")
             }
         }
     }
 
-    // The Modular QS switch (AxionParts) swaps the whole QS design: restart to rebuild the graph.
+    // The QS style setting (AxionParts) swaps the whole QS design: restart to rebuild the graph.
     private val mistSettingObserver =
         object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                val enabled =
-                    MistQsMode.readEnabled(userTracker.userContext, userTracker.userId)
-                if (enabled != MistQsMode.isEnabled) {
+                if (MistQsMode.isOutdated(userTracker.userContext, userTracker.userId)) {
                     restarter.restartSystemUI("Quick Settings design changed")
                 }
             }

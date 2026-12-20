@@ -27,20 +27,41 @@ object MistQsMode {
     private const val STOCK_CLOCK_STYLE = 0
     private const val OOS_CLOCK_STYLE = 2
 
+    /** Values of [SETTING]. Every other value is the stock design. */
+    const val STYLE_STOCK = 0
+    const val STYLE_MODULAR = 1
+    const val STYLE_GLASS = 2
+
+    private var style = STYLE_STOCK
+
+    /** Whether the alternate QS fragment is in use, in either of its two styles. */
     @get:JvmStatic
-    var isEnabled: Boolean = false
-        private set
+    val isEnabled: Boolean
+        get() = style != STYLE_STOCK
+
+    /** The dark glass control panel, drawn by the same fragment as the modular style. */
+    @get:JvmStatic
+    val isGlass: Boolean
+        get() = style == STYLE_GLASS
 
     @JvmStatic
     fun initialize(context: Context) {
         val userId = UserHandle.USER_CURRENT
-        isEnabled = readEnabled(context, userId)
+        style = readStyle(context, userId)
         initializeClockStyle(context, userId)
     }
 
-    @JvmStatic
-    fun readEnabled(context: Context, userId: Int): Boolean =
-        Settings.System.getIntForUser(context.contentResolver, SETTING, 0, userId) == 1
+    /** Whether [userId] has chosen another style than the one this process was started with. */
+    fun isOutdated(context: Context, userId: Int): Boolean = readStyle(context, userId) != style
+
+    private fun readStyle(context: Context, userId: Int): Int =
+        when (
+            Settings.System.getIntForUser(context.contentResolver, SETTING, STYLE_STOCK, userId)
+        ) {
+            STYLE_MODULAR -> STYLE_MODULAR
+            STYLE_GLASS -> STYLE_GLASS
+            else -> STYLE_STOCK
+        }
 
     private fun initializeClockStyle(context: Context, userId: Int) {
         val savedStyle =
