@@ -174,6 +174,21 @@ constructor(
             .boolSetting(SHOW_4G_FOR_LTE, false)
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
+    private val showFivegForFourgEnabled: StateFlow<Boolean> =
+        secureSettingsRepository
+            .boolSetting(SHOW_FIVEG_FOR_FOURG_ICON, false)
+            .stateIn(scope, SharingStarted.WhileSubscribed(), false)
+
+    private val fiveGIconStyle: StateFlow<Int> =
+        secureSettingsRepository
+            .intSetting(FIVE_G_ICON_STYLE, FIVE_G_STYLE_DEFAULT)
+            .stateIn(scope, SharingStarted.WhileSubscribed(), FIVE_G_STYLE_DEFAULT)
+
+    private val stackedMobileIconsDisabled: StateFlow<Boolean> =
+        secureSettingsRepository
+            .boolSetting(DISABLE_STACKED_MOBILE_ICONS, false)
+            .stateIn(scope, SharingStarted.WhileSubscribed(), false)
+
     init {
         scope.launch {
             val existing = secureSettingsRepository.getInt(SHOW_4G_FOR_LTE, -1)
@@ -334,10 +349,10 @@ constructor(
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(), emptyList())
 
-    override val isStackable =
+    override val isStackable: Flow<Boolean> =
         if (NewStatusBarIcons.isEnabled && StatusBarRootModernization.isEnabled) {
-            icons.flatMapLatest { icons ->
-                if (icons.isEmpty()) {
+            combine(icons, stackedMobileIconsDisabled, ::Pair).flatMapLatest { (icons, disabled) ->
+                if (icons.isEmpty() || disabled) {
                     flowOf(false)
                 } else {
                     combine(icons.map { it.signalLevelIcon }) { signalLevelIcons ->
@@ -389,8 +404,13 @@ constructor(
         combine(
             mobileConnectionsRepo.defaultMobileIconMapping,
             show4gForLteEnabled,
-        ) { mapping, show4g ->
-            if (show4g) mapping.swapLteTo4g() else mapping.swap4gToLte()
+            showFivegForFourgEnabled,
+            fiveGIconStyle,
+        ) { mapping, show4g, showFivegForFourg, fiveGStyle ->
+            val base = if (show4g) mapping.swapLteTo4g() else mapping.swap4gToLte()
+            base.applyFiveGStyle(fiveGStyle).let {
+                if (showFivegForFourg) it.swapFourgToFiveg() else it
+            }
         }
             .stateIn(
                 scope,
@@ -496,6 +516,15 @@ constructor(
 
 internal const val SHOW_DATA_DISABLED_ICON = "status_bar_show_data_disabled"
 internal const val SHOW_4G_FOR_LTE = "status_bar_show_4g_for_lte"
+internal const val SHOW_FIVEG_FOR_FOURG_ICON = "show_fiveg_for_fourg_icon"
+internal const val DISABLE_STACKED_MOBILE_ICONS = "disable_stacked_mobile_icons"
+internal const val STATUS_BAR_SMALL_NETWORK_TYPE = "status_bar_small_network_type"
+
+/** 5G SA icon style: 0 is the 5G SA icon, 1 is 5G+, 2 is 5G. */
+internal const val FIVE_G_ICON_STYLE = "five_g_icon_style"
+internal const val FIVE_G_STYLE_DEFAULT = 0
+private const val FIVE_G_STYLE_PLUS = 1
+private const val FIVE_G_STYLE_PLAIN = 2
 
 private val LTE_TO_4G = mapOf(
     TelephonyIcons.LTE to TelephonyIcons.FOUR_G,
@@ -508,6 +537,32 @@ private val FOUR_G_TO_LTE = mapOf(
     TelephonyIcons.FOUR_G_LTE to TelephonyIcons.LTE,
     TelephonyIcons.FOUR_G_LTE_PLUS to TelephonyIcons.LTE_PLUS,
 )
+
+private val FOUR_G_TO_FIVE_G = mapOf(
+    TelephonyIcons.LTE to TelephonyIcons.NR_5G,
+    TelephonyIcons.FOUR_G to TelephonyIcons.NR_5G,
+    TelephonyIcons.FOUR_G_LTE to TelephonyIcons.NR_5G,
+    TelephonyIcons.LTE_PLUS to TelephonyIcons.NR_5G_PLUS,
+    TelephonyIcons.FOUR_G_PLUS to TelephonyIcons.NR_5G_PLUS,
+    TelephonyIcons.FOUR_G_LTE_PLUS to TelephonyIcons.NR_5G_PLUS,
+)
+
+internal fun Map<String, MobileIconGroup>.swapFourgToFiveg(): Map<String, MobileIconGroup> =
+    mapValues { (_, iconGroup) -> FOUR_G_TO_FIVE_G[iconGroup] ?: iconGroup }
+
+internal fun Map<String, MobileIconGroup>.applyFiveGStyle(
+    style: Int
+): Map<String, MobileIconGroup> {
+    val standalone =
+        when (style) {
+            FIVE_G_STYLE_PLUS -> TelephonyIcons.NR_5G_PLUS
+            FIVE_G_STYLE_PLAIN -> TelephonyIcons.NR_5G
+            else -> return this
+        }
+    return mapValues { (_, iconGroup) ->
+        if (iconGroup === TelephonyIcons.NR_5G_SA) standalone else iconGroup
+    }
+}
 
 internal fun Map<String, MobileIconGroup>.swapLteTo4g(): Map<String, MobileIconGroup> =
     mapValues { (_, iconGroup) -> LTE_TO_4G[iconGroup] ?: iconGroup }

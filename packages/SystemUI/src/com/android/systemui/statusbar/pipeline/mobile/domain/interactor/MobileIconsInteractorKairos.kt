@@ -163,6 +163,27 @@ constructor(
             .toState(false, nameTag("MobileIconsInteractorKairosImpl.show4gForLteEnabled"))
     }
 
+    private val showFivegForFourgEnabled: State<Boolean> = buildState {
+        secureSettingsRepository
+            .boolSetting(SHOW_FIVEG_FOR_FOURG_ICON, false)
+            .toState(false, nameTag("MobileIconsInteractorKairosImpl.showFivegForFourgEnabled"))
+    }
+
+    private val fiveGIconStyle: State<Int> = buildState {
+        secureSettingsRepository
+            .intSetting(FIVE_G_ICON_STYLE, FIVE_G_STYLE_DEFAULT)
+            .toState(
+                FIVE_G_STYLE_DEFAULT,
+                nameTag("MobileIconsInteractorKairosImpl.fiveGIconStyle"),
+            )
+    }
+
+    private val stackedMobileIconsDisabled: State<Boolean> = buildState {
+        secureSettingsRepository
+            .boolSetting(DISABLE_STACKED_MOBILE_ICONS, false)
+            .toState(false, nameTag("MobileIconsInteractorKairosImpl.stackedMobileIconsDisabled"))
+    }
+
     override val mobileIsDefault: State<Boolean> =
         combine(
                 mobileConnectionsRepo.mobileIsDefault,
@@ -313,18 +334,22 @@ constructor(
 
     override val isStackable: State<Boolean> =
         if (NewStatusBarIcons.isEnabled && StatusBarRootModernization.isEnabled) {
-            icons.flatMap { iconsBySubId: Map<Int, MobileIconInteractorKairos> ->
-                iconsBySubId.values
-                    .map { it.signalLevelIcon }
-                    .combine { signalLevelIcons ->
-                        // These are only stackable if:
-                        // - They are cellular
-                        // - There's exactly two
-                        // - They have the same number of levels
-                        signalLevelIcons.filterIsInstance<SignalIconModel.Cellular>().let {
-                            it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels
+            val stackable: State<Boolean> =
+                icons.flatMap { iconsBySubId: Map<Int, MobileIconInteractorKairos> ->
+                    iconsBySubId.values
+                        .map { it.signalLevelIcon }
+                        .combine { signalLevelIcons ->
+                            // These are only stackable if:
+                            // - They are cellular
+                            // - There's exactly two
+                            // - They have the same number of levels
+                            signalLevelIcons.filterIsInstance<SignalIconModel.Cellular>().let {
+                                it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels
+                            }
                         }
-                    }
+                }
+            combine(stackable, stackedMobileIconsDisabled) { canStack, disabled ->
+                canStack && !disabled
             }
         } else {
             stateOf(false)
@@ -384,8 +409,13 @@ constructor(
         combine(
             mobileConnectionsRepo.defaultMobileIconMapping,
             show4gForLteEnabled,
-        ) { mapping, show4g ->
-            if (show4g) mapping.swapLteTo4g() else mapping.swap4gToLte()
+            showFivegForFourgEnabled,
+            fiveGIconStyle,
+        ) { mapping, show4g, showFivegForFourg, fiveGStyle ->
+            val base = if (show4g) mapping.swapLteTo4g() else mapping.swap4gToLte()
+            base.applyFiveGStyle(fiveGStyle).let {
+                if (showFivegForFourg) it.swapFourgToFiveg() else it
+            }
         }
 
     override val alwaysShowDataRatIcon: State<Boolean> =

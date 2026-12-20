@@ -61,4 +61,24 @@
     <string name="usage_data_default_suffix">Data</string>
     <string name="usage_data_weekly">used this week</string>
     <string name="usage_wifi_default_suffix">Wi-Fi</string>
+
+    <!-- Status bar network icons -->
+    <string name="show_fiveg_for_fourg_icon_title">Show 5G instead of 4G</string>
+    <string name="disable_stacked_mobile_icons_title">Disable combined data icon</string>
+    <string name="status_bar_small_network_type_title">Small network type icon</string>
+    <string name="status_bar_fiveg_sa_icon_title">5G indicator</string>
+    <string name="status_bar_fiveg_sa_icon_default">Default (5G SA)</string>
+    <string name="status_bar_fiveg_sa_icon_plus">5G+</string>
+    <string name="status_bar_fiveg_sa_icon_only">5G</string>
+
+    <string-array name="status_bar_fiveg_sa_icon_entries" translatable="false">
+        <item>@string/status_bar_fiveg_sa_icon_default</item>
+        <item>@string/status_bar_fiveg_sa_icon_plus</item>
+        <item>@string/status_bar_fiveg_sa_icon_only</item>
+    </string-array>
+    <string-array name="status_bar_fiveg_sa_icon_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
 </resources>

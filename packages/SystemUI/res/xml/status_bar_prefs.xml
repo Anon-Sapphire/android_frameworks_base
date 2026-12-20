@@ -146,6 +146,32 @@
         android:title="@string/status_bar_show_4g_for_lte"
         sysui:defValue="false" />
 
+    <com.android.systemui.tuner.TunerSwitch
+        android:icon="@drawable/ic_statusbar_fiveg"
+        android:key="show_fiveg_for_fourg_icon"
+        android:title="@string/show_fiveg_for_fourg_icon_title"
+        sysui:defValue="false" />
+
+    <com.android.systemui.tuner.TunerDropDownPreference
+        android:icon="@drawable/ic_statusbar_fiveg"
+        android:key="five_g_icon_style"
+        android:title="@string/status_bar_fiveg_sa_icon_title"
+        android:summary="%s"
+        android:entries="@array/status_bar_fiveg_sa_icon_entries"
+        android:entryValues="@array/status_bar_fiveg_sa_icon_values" />
+
+    <com.android.systemui.tuner.TunerSwitch
+        android:icon="@drawable/ic_signal"
+        android:key="disable_stacked_mobile_icons"
+        android:title="@string/disable_stacked_mobile_icons_title"
+        sysui:defValue="false" />
+
+    <com.android.systemui.tuner.TunerSwitch
+        android:icon="@drawable/ic_statusbar_fourg"
+        android:key="status_bar_small_network_type"
+        android:title="@string/status_bar_small_network_type_title"
+        sysui:defValue="false" />
+
     <com.android.systemui.tuner.StatusBarSwitch
         android:icon="@drawable/ic_statusbar_airplanemode"
         android:key="airplane"
