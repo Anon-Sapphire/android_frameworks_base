@@ -302,7 +302,7 @@ private fun SheetTitle(icon: IconModel?, title: String, onSettings: (() -> Unit)
         if (onSettings != null) {
             Box(
                 Modifier.size(36.dp)
-                    .background(GlassQsColors.inset.brush, CircleShape)
+                    .background(LocalGlassQsLook.current.inset.brush, CircleShape)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onSettings),
                 contentAlignment = Alignment.Center,
@@ -337,7 +337,7 @@ private fun ListSheet(
 @Composable
 private fun SheetRow(row: GlassQsRow) {
     val content = if (row.selected) MaterialTheme.colorScheme.onPrimary else Color.White
-    val fill = if (row.selected) glassAccent() else GlassQsColors.row.brush
+    val fill = if (row.selected) glassAccent() else LocalGlassQsLook.current.row.brush
     Row(
         Modifier.fillMaxWidth()
             .padding(top = 8.dp)
@@ -412,7 +412,7 @@ private fun ContentScope.NamedTile(
     val uiState = remember(state, resources) { state.toUiState(resources) }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         CompositionLocalProvider(
-            LocalLunarisQsTileBackgroundGradient provides GlassQsColors.inset,
+            LocalLunarisQsTileBackgroundGradient provides LocalGlassQsLook.current.inset,
             LocalLunarisQsRim provides GlassQsColors.noRim,
         ) {
             scope.GlassQsSwitch(
@@ -606,7 +606,7 @@ private fun TileChoice(choice: GlassQsTileChoice, onAdd: (TileSpec) -> Unit, mod
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(70.dp).background(GlassQsColors.inset.brush, CircleShape),
+            Modifier.size(70.dp).background(LocalGlassQsLook.current.inset.brush, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             SystemUiIcon(icon = choice.icon, tint = Color.White, modifier = Modifier.size(32.dp))

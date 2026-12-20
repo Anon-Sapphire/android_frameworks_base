@@ -129,6 +129,10 @@ internal class GlassQsGrid(
     /** The bottom of a page with [rows] rows, without the gap below the last one. */
     fun bottom(rows: Int): Dp = top(rows) - gap
 
+    /** Around the camera, between the two buttons. */
+    val islandTop = 5.dp
+    val islandStart = (width - IslandWidth) / 2
+
     /** The panel always opens from the top right corner, also in right to left languages. */
     fun fromRight(centre: Dp): Dp = if (mirrored) centre else width - centre
 
@@ -144,11 +148,13 @@ internal class GlassQsGrid(
 
     companion object {
         const val TOP_TILES = 2
-        private val CellGap = 16.dp
+        private val CellGap = 19.dp
         val TopRowHeight = 40.dp
+        val IslandWidth = 140.dp
+        val IslandHeight = 32.dp
         val StatusRowHeight = 26.dp
         private val DesignCell = 80.dp
-        private val MinSideMargin = 22.dp
+        private val MinSideMargin = 26.dp
         private val StatusRowGap = 14.dp
     }
 }

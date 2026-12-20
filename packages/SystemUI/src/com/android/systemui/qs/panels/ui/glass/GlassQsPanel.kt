@@ -16,6 +16,7 @@
 
 package com.android.systemui.qs.panels.ui.glass
 
+import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
@@ -233,6 +235,19 @@ internal fun ContentScope.GlassQsPanel(
                             GlassQsGrid.TopRowHeight,
                         ),
                 )
+                if (!landscape) {
+                    GlassQsIsland(
+                        mediaViewModel,
+                        Modifier.glassPlace(
+                            grid,
+                            motion,
+                            grid.islandStart,
+                            grid.islandTop,
+                            GlassQsGrid.IslandWidth,
+                            GlassQsGrid.IslandHeight,
+                        ),
+                    )
+                }
                 AxGlassQsStatusRow(
                     viewModel = viewModel.containerViewModel.shadeHeaderViewModel,
                     modifier =
@@ -649,20 +664,25 @@ private fun ContentScope.GlassQsUserTile(
             if (edit.dragged == spec) edit.position else null
         }
     ) {
-        scope.AxTile(
-            tile = tile,
-            iconOnly = true,
-            squishiness = { 1f },
-            coroutineScope = rememberCoroutineScope(),
-            bounceableInfo = null,
-            interactionSource = null,
-            modifier = Modifier.fillMaxSize(),
-            isVisible = listening,
-            detailsViewModel = null,
-            fillHeight = true,
-            compactIconSize = TileIconSize * grid.scale,
-            onLongClickOverride = sheet?.let { { onOpen(it) } },
-        )
+        val state by tile.state.collectAsStateWithLifecycle(initialValue = tile.currentState)
+        // The tile itself draws only a faint icon then.
+        if (state.state == STATE_UNAVAILABLE) Spacer(Modifier.matchParentSize().glassSurface())
+        GlassActiveFill(LocalGlassQsLook.current.tile(spec.spec)) {
+            scope.AxTile(
+                tile = tile,
+                iconOnly = true,
+                squishiness = { 1f },
+                coroutineScope = rememberCoroutineScope(),
+                bounceableInfo = null,
+                interactionSource = null,
+                modifier = Modifier.fillMaxSize(),
+                isVisible = listening,
+                detailsViewModel = null,
+                fillHeight = true,
+                compactIconSize = TileIconSize * grid.scale,
+                onLongClickOverride = sheet?.let { { onOpen(it) } },
+            )
+        }
         if (edit.active) {
             EditOverlay(
                 label = tile.currentState.label?.toString().orEmpty(),

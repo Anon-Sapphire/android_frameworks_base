@@ -19,7 +19,9 @@ package com.android.systemui.qs.panels.ui.glass
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -42,37 +44,138 @@ import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalShowQsSliderPercentage
+import com.android.systemui.qs.panels.ui.compose.LunarisQsGradient
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.lunarisQsActiveFill
 import com.android.systemui.qs.panels.ui.compose.lunarisQsTileFill
 
+/** The colours of the panel. */
+@Immutable
+internal class GlassQsLook(
+    /** The cards, the tiles that are off and the empty part of the sliders. */
+    val glass: LunarisQsTileBackgroundGradient,
+    /** Round buttons that lie on a glass card. */
+    val inset: LunarisQsTileBackgroundGradient,
+    /** Lines of a list that are not selected. */
+    val row: LunarisQsTileBackgroundGradient,
+    /** Light edge around everything that is made of glass. */
+    val rim: LunarisQsRimSettings,
+    /** Filled part of a slider. */
+    val slider: LunarisQsGradient,
+    val brightness: LunarisQsGradient = slider,
+    val volume: LunarisQsGradient = slider,
+    /** The level on top of a slider that is filled up to there. */
+    val filledLevel: Color = Color.White,
+    /** Focus while it is on, or null for the accent. */
+    val focus: LunarisQsGradient? = null,
+    /** White tiles with coloured icons, and music without a wave. */
+    val clear: Boolean,
+) {
+    /** A tile of its own that is on, or null for the accent. */
+    fun tile(spec: String): LunarisQsGradient? =
+        if (clear) GlassQsColors.whiteTile(spec) else null
+
+    /** A round switch on a card that is on, or null for the accent. */
+    fun switch(spec: String): LunarisQsGradient? =
+        if (clear && spec == MOBILE_DATA) GlassQsColors.green else null
+
+    private companion object {
+        const val MOBILE_DATA = "cell"
+    }
+}
+
 internal object GlassQsColors {
-    private val GlassTop = Color(0xA80C0F15)
-    private val GlassBottom = Color(0x8006080C)
-    private val Inset = Color(0x2BFFFFFF)
-    private val Row = Color(0x1AFFFFFF)
-    private val SmokeTop = Color(0x42FFFFFF)
-    private val SmokeBottom = Color(0x1AFFFFFF)
     private val BlueTop = Color(0xFF3D9BFF)
     private val BlueBottom = Color(0xFF0A6CF5)
     private val DarkContent = Color(0xFF12161D)
+    private val WhiteTop = Color(0xFFFFFFFF)
+    private val WhiteBottom = Color(0xFFEEF1F5)
+
+    private val Red = Color(0xFFFF4A3D)
+    private val Orange = Color(0xFFFF9500)
+    private val Amber = Color(0xFFFFB014)
+    private val Green = Color(0xFF28B54D)
+    private val Sky = Color(0xFF2FA9E6)
+    private val Purple = Color(0xFF8A55D0)
+
+    private val IconColors =
+        mapOf(
+            "rotation" to Red,
+            "screenrecord" to Red,
+            "alarm" to Orange,
+            "night" to Orange,
+            "reduce_brightness" to Orange,
+            "battery" to Amber,
+            "flashlight" to Sky,
+            "dark" to Color.Black,
+            "inversion" to Color.Black,
+            "wallet" to Green,
+            "cell" to Green,
+            "controls" to Purple,
+            "vpn" to Purple,
+        )
 
     /** Darkens what is behind the panel. */
-    val Backdrop = Color(0x9E04060A)
+    fun backdrop(dark: Boolean) = if (dark) Color(0x9E04060A) else Color(0x33080B12)
 
-    /** Dark glass of the cards, the tiles that are off and the empty part of the sliders. */
-    val glass = lunarisQsTileFill(GlassTop, GlassBottom, Color.White, rotation = 65)
+    private fun tile(color: Color) = lunarisQsTileFill(color, color, Color.White, rotation = 0)
 
-    /** Round buttons that lie on a glass card. */
-    val inset = lunarisQsTileFill(Inset, Inset, Color.White, rotation = 0)
+    private fun white(content: Color) =
+        lunarisQsActiveFill(WhiteTop, WhiteBottom, content, rotation = 90)
 
-    /** Lines of a list that are not selected. */
-    val row = lunarisQsTileFill(Row, Row, Color.White, rotation = 0)
+    private val whiteTiles = HashMap<Color, LunarisQsGradient>()
 
-    /** Filled part of the sliders. */
-    val smoke = lunarisQsActiveFill(SmokeTop, SmokeBottom, Color.White, rotation = 90)
+    /** Called while composing, which happens on the main thread. */
+    fun whiteTile(spec: String): LunarisQsGradient {
+        val color = IconColors[spec] ?: Sky
+        return whiteTiles.getOrPut(color) { white(color) }
+    }
 
-    /** Light edge around everything that is made of glass. */
-    val rim =
+    val green = lunarisQsActiveFill(Color(0xFF34D15F), Color(0xFF1FB84A), Color.White, rotation = 90)
+
+    val clear =
+        GlassQsLook(
+            glass =
+                lunarisQsTileFill(
+                    Color(0x4DFFFFFF),
+                    Color(0x29FFFFFF),
+                    Color.White,
+                    rotation = 65,
+                ),
+            inset = tile(Color(0x33FFFFFF)),
+            row = tile(Color(0x24FFFFFF)),
+            rim = rim(top = 62, bottom = 34, side = 18),
+            slider = white(Sky),
+            brightness = white(Amber),
+            volume = white(Sky),
+            filledLevel = DarkContent,
+            focus = white(Purple),
+            clear = true,
+        )
+
+    val dark =
+        GlassQsLook(
+            glass =
+                lunarisQsTileFill(
+                    Color(0xA80C0F15),
+                    Color(0x8006080C),
+                    Color.White,
+                    rotation = 65,
+                ),
+            inset = tile(Color(0x2BFFFFFF)),
+            row = tile(Color(0x1AFFFFFF)),
+            rim = rim(top = 38, bottom = 16, side = 8),
+            slider =
+                lunarisQsActiveFill(
+                    Color(0x42FFFFFF),
+                    Color(0x1AFFFFFF),
+                    Color.White,
+                    rotation = 90,
+                ),
+            clear = false,
+        )
+
+    private fun rim(top: Int, bottom: Int, side: Int) =
         LunarisQsRimSettings(
             mapOf(
                 LunarisQsRimOption.ENABLED to 1,
@@ -80,9 +183,9 @@ internal object GlassQsColors {
                 LunarisQsRimOption.THICKNESS to 13,
                 LunarisQsRimOption.GLOW_DEPTH to 60,
                 LunarisQsRimOption.GLOW_OPACITY to 12,
-                LunarisQsRimOption.TOP_OPACITY to 38,
-                LunarisQsRimOption.BOTTOM_OPACITY to 16,
-                LunarisQsRimOption.SIDE_OPACITY to 8,
+                LunarisQsRimOption.TOP_OPACITY to top,
+                LunarisQsRimOption.BOTTOM_OPACITY to bottom,
+                LunarisQsRimOption.SIDE_OPACITY to side,
                 LunarisQsRimOption.INTENSITY to 100,
             )
         )
@@ -103,16 +206,29 @@ internal object GlassQsColors {
         }
 }
 
+internal val LocalGlassQsLook = staticCompositionLocalOf { GlassQsColors.clear }
+
+/** Draws what is on inside [content] with [fill], or with the accent if that is null. */
+@Composable
+internal fun GlassActiveFill(fill: LunarisQsGradient?, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalLunarisQsGradient provides (fill ?: LocalLunarisQsGradient.current),
+        content = content,
+    )
+}
+
 /** What marks the things that are on. */
 @Composable
 internal fun glassAccent(): Brush =
     LocalLunarisQsGradient.current?.tileBrush() ?: SolidColor(MaterialTheme.colorScheme.primary)
 
-/** Dark glass in every system theme: the accent only marks what is on. */
+/** The same glass in every system theme. The clear look always has blue as its accent. */
 @Composable
-internal fun GlassQsTheme(blueAccent: Boolean, content: @Composable () -> Unit) {
+internal fun GlassQsTheme(dark: Boolean, blueAccent: Boolean, content: @Composable () -> Unit) {
     val wallpaper = colorResource(android.R.color.system_accent1_400)
-    val accent = remember(wallpaper, blueAccent) { GlassQsColors.accent(wallpaper, blueAccent) }
+    val look = if (dark) GlassQsColors.dark else GlassQsColors.clear
+    val blue = blueAccent || look.clear
+    val accent = remember(wallpaper, blue) { GlassQsColors.accent(wallpaper, blue) }
     PlatformTheme(isDarkTheme = true) {
         val scheme = MaterialTheme.colorScheme
         val glassScheme =
@@ -125,9 +241,10 @@ internal fun GlassQsTheme(blueAccent: Boolean, content: @Composable () -> Unit) 
             }
         MaterialTheme(colorScheme = glassScheme) {
             CompositionLocalProvider(
+                LocalGlassQsLook provides look,
                 LocalLunarisQsGradient provides accent,
-                LocalLunarisQsTileBackgroundGradient provides GlassQsColors.glass,
-                LocalLunarisQsRim provides GlassQsColors.rim,
+                LocalLunarisQsTileBackgroundGradient provides look.glass,
+                LocalLunarisQsRim provides look.rim,
                 LocalAxQsTileStyle provides AxQsTileStyle.PILL,
                 LocalLunarisQsCosTileBackground provides false,
                 LocalLunarisQsIconOnlyActiveColor provides false,

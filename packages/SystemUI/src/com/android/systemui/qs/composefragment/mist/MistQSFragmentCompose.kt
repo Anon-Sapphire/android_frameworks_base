@@ -484,6 +484,7 @@ constructor(
         if (MistQsMode.isGlass) {
             notificationCenter.addButtons(
                 owner = frame,
+                dark = { axQsViewModel.glassDark },
                 blueAccent = { axQsViewModel.glassBlueAccent },
                 visible = {
                     isSeparateShade &&
@@ -738,7 +739,9 @@ constructor(
                     Modifier.drawBehind {
                         val alpha =
                             if (useGlassPanel) (glassPanelProgress() * 2.6f).coerceIn(0f, 1f) else 0f
-                        if (alpha > 0f) drawRect(GlassQsColors.Backdrop, alpha = alpha)
+                        if (alpha > 0f) {
+                            drawRect(GlassQsColors.backdrop(axQsViewModel.glassDark), alpha = alpha)
+                        }
                     }
                 }
                 .miuiQsMotionBounds(miuiHeaderMotion)
@@ -765,7 +768,7 @@ constructor(
                             Modifier,
                         ) {
                             if (MistQsMode.isGlass) {
-                                GlassQsTheme(axQsViewModel.glassBlueAccent) {
+                                GlassQsTheme(axQsViewModel.glassDark, axQsViewModel.glassBlueAccent) {
                                     QuickSettingsElement(sharedLayout = sharedLayout)
                                 }
                             } else {
@@ -1493,7 +1496,7 @@ constructor(
                                 scrollState = scrollState,
                                 topPadding =
                                     quickSettingsHeaderTopPadding() +
-                                        if (axQsViewModel.useLandscapeLayout) 8.dp else 20.dp,
+                                        if (axQsViewModel.useLandscapeLayout) 8.dp else 0.dp,
                                 modifier = Modifier.sysuiResTag(ResIdTags.quickSettingsPanel),
                             )
                         } else {

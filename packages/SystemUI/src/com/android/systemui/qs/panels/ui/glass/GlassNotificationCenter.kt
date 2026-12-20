@@ -99,7 +99,12 @@ constructor(
      *
      * @param visible whether the notifications are open now. Asked before every frame.
      */
-    fun addButtons(owner: View, blueAccent: () -> Boolean, visible: () -> Boolean) {
+    fun addButtons(
+        owner: View,
+        dark: () -> Boolean,
+        blueAccent: () -> Boolean,
+        visible: () -> Boolean,
+    ) {
         owner.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
                 private var buttons: ComposeView? = null
@@ -118,7 +123,7 @@ constructor(
                 private fun add(view: View) {
                     val panel =
                         view.rootView.findViewById<ViewGroup>(R.id.notification_panel) ?: return
-                    val newButtons = createButtons(panel, blueAccent, visible)
+                    val newButtons = createButtons(panel, dark, blueAccent, visible)
                     buttons = newButtons
                     panel.addView(
                         newButtons,
@@ -135,6 +140,7 @@ constructor(
 
     private fun createButtons(
         panel: ViewGroup,
+        dark: () -> Boolean,
         blueAccent: () -> Boolean,
         visible: () -> Boolean,
     ): ComposeView {
@@ -161,7 +167,7 @@ constructor(
                     }
                 }
             )
-            setContent { GlassQsTheme(blueAccent()) { Buttons(shown) } }
+            setContent { GlassQsTheme(dark(), blueAccent()) { Buttons(shown) } }
         }
     }
 
@@ -211,7 +217,7 @@ constructor(
 
     @Composable
     private fun RoundButton(icon: Int, label: String, lit: Boolean, onClick: () -> Unit) {
-        val fill = if (lit) glassAccent() else GlassQsColors.glass.brush
+        val fill = if (lit) glassAccent() else LocalGlassQsLook.current.glass.brush
         Box(
             Modifier.size(ButtonSize)
                 .glassSurface(CircleShape)

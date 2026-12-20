@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -94,6 +97,7 @@ import com.android.systemui.common.shared.model.asImageBitmap
 import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
+import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.qs.panels.shared.model.AxMediaSurface
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
 import com.android.systemui.qs.panels.ui.compose.AxQsBrightnessControl
@@ -105,6 +109,7 @@ import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalVolumeDrag
+import com.android.systemui.qs.panels.ui.compose.LunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.axQsSliderPercentage
 import com.android.systemui.qs.panels.ui.compose.getAxTileIcon
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
@@ -118,15 +123,16 @@ import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.toIconProvider
 import com.android.systemui.qs.panels.ui.viewmodel.toUiState
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Dark glass with a light edge. */
+/** Glass with a light edge. */
 @Composable
 internal fun Modifier.glassSurface(shape: RoundedCornerShape = GlassShape): Modifier =
-    background(GlassQsColors.glass.brush, shape).lunarisQsRim(GlassQsColors.rim, shape)
+    background(LocalGlassQsLook.current.glass.brush, shape).lunarisQsRim(LocalGlassQsLook.current.rim, shape)
 
 /** Three large round switches and, in the last place, three small ones and "more". */
 @Composable
@@ -153,7 +159,7 @@ internal fun ContentScope.GlassQsConnectionsCard(
             .padding(16.dp * scale)
     ) {
         CompositionLocalProvider(
-            LocalLunarisQsTileBackgroundGradient provides GlassQsColors.inset,
+            LocalLunarisQsTileBackgroundGradient provides LocalGlassQsLook.current.inset,
             LocalLunarisQsRim provides GlassQsColors.noRim,
         ) {
             large.forEachIndexed { index, tile ->
@@ -206,21 +212,23 @@ internal fun ContentScope.GlassQsSwitch(
 ) {
     val scope = this
     Box(modifier.size(size)) {
-        scope.AxTile(
-            tile = tile,
-            iconOnly = true,
-            squishiness = { 1f },
-            coroutineScope = rememberCoroutineScope(),
-            bounceableInfo = null,
-            interactionSource = null,
-            modifier = Modifier.fillMaxSize(),
-            isVisible = listening,
-            detailsViewModel = null,
-            fillHeight = true,
-            compactIconSize = iconSize,
-            tileShapeOverride = CircleShape,
-            onLongClickOverride = onLongClick,
-        )
+        GlassActiveFill(LocalGlassQsLook.current.switch(tile.spec.spec)) {
+            scope.AxTile(
+                tile = tile,
+                iconOnly = true,
+                squishiness = { 1f },
+                coroutineScope = rememberCoroutineScope(),
+                bounceableInfo = null,
+                interactionSource = null,
+                modifier = Modifier.fillMaxSize(),
+                isVisible = listening,
+                detailsViewModel = null,
+                fillHeight = true,
+                compactIconSize = iconSize,
+                tileShapeOverride = CircleShape,
+                onLongClickOverride = onLongClick,
+            )
+        }
     }
 }
 
@@ -229,7 +237,7 @@ private fun MoreConnectionsButton(onClick: () -> Unit, size: Dp, modifier: Modif
     Box(
         modifier
             .size(size)
-            .background(GlassQsColors.inset.brush, CircleShape)
+            .background(LocalGlassQsLook.current.inset.brush, CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -259,7 +267,9 @@ internal fun GlassQsFocusTile(
     val enabled = uiState.state != STATE_UNAVAILABLE
     val view = LocalView.current
     val haptics = LocalAxTileHaptic.current
-    val circle = if (active) glassAccent() else GlassQsColors.inset.brush
+    val look = LocalGlassQsLook.current
+    val circle =
+        if (active) look.focus?.tileBrush() ?: glassAccent() else look.inset.brush
     val label = stringResource(R.string.glass_qs_focus)
     Expandable(
         controller =
@@ -306,7 +316,9 @@ internal fun GlassQsFocusTile(
             ) {
                 SmallTileContent(
                     iconProvider = { getAxTileIcon(icon) },
-                    color = if (active) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    color =
+                        if (active) look.focus?.contentColor ?: MaterialTheme.colorScheme.onPrimary
+                        else Color.White,
                     size = { 28.dp * scale },
                 )
             }
@@ -346,6 +358,7 @@ internal fun GlassQsBrightnessSlider(
             )
         },
         modifier = modifier,
+        fill = LocalGlassQsLook.current.brightness,
         onLongPress = onLongPress,
     ) {
         AxQsBrightnessControl(
@@ -370,6 +383,7 @@ internal fun GlassQsVolumeSlider(
     GlassSliderFrame(
         percentage = { axQsSliderPercentage(drag?.value ?: state.value, state.valueRange) },
         modifier = modifier,
+        fill = LocalGlassQsLook.current.volume,
         onLongPress = onLongPress,
     ) {
         AxQsVolumeControl(
@@ -391,6 +405,7 @@ internal fun GlassQsVolumeSlider(
 internal fun GlassSliderFrame(
     percentage: () -> Float,
     modifier: Modifier,
+    fill: LunarisQsGradient = LocalGlassQsLook.current.slider,
     onLongPress: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -431,12 +446,14 @@ internal fun GlassSliderFrame(
                     },
             )
     ) {
-        CompositionLocalProvider(LocalLunarisQsGradient provides GlassQsColors.smoke) { content() }
+        CompositionLocalProvider(LocalLunarisQsGradient provides fill) { content() }
         if (held) {
+            val level = percentage()
             GlassText(
-                "${percentage().roundToInt()}%",
+                "${level.roundToInt()}%",
                 15f,
                 FontWeight.SemiBold,
+                color = if (level > 84f) LocalGlassQsLook.current.filledLevel else Color.White,
                 modifier =
                     Modifier.align(Alignment.TopCenter)
                         .padding(top = 16.dp)
@@ -457,6 +474,7 @@ internal fun GlassQsMediaCard(
 ) {
     val session = viewModel.currentSession(AxMediaSurface.CONTROL)
     LaunchedEffect(viewModel, session?.key) { viewModel.synchronizeSession(session?.key) }
+    val clear = LocalGlassQsLook.current.clear
     Expandable(
         controller =
             rememberExpandableController(color = { Color.Transparent }, shape = GlassShape),
@@ -492,19 +510,21 @@ internal fun GlassQsMediaCard(
                     GlassText(artist, 12.5f, FontWeight.Normal, alpha = 0.7f)
                 }
             }
-            MediaWave(
-                progress = {
-                    if (session != null && visible()) viewModel.progress(session) else 0f
-                },
-                modifier = Modifier.fillMaxWidth().height(18.dp * scale),
-            )
+            if (!clear) {
+                MediaWave(
+                    progress = {
+                        if (session != null && visible()) viewModel.progress(session) else 0f
+                    },
+                    modifier = Modifier.fillMaxWidth().height(18.dp * scale),
+                )
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MediaButton(
-                    Icons.Filled.SkipPrevious,
+                    if (clear) Icons.Filled.FastRewind else Icons.Filled.SkipPrevious,
                     stringResource(R.string.controls_media_button_prev),
                     session?.leftAction,
                     viewModel,
@@ -518,7 +538,7 @@ internal fun GlassQsMediaCard(
                     scale,
                 )
                 MediaButton(
-                    Icons.Filled.SkipNext,
+                    if (clear) Icons.Filled.FastForward else Icons.Filled.SkipNext,
                     stringResource(R.string.controls_media_button_next),
                     session?.rightAction,
                     viewModel,
@@ -529,12 +549,62 @@ internal fun GlassQsMediaCard(
     }
 }
 
+/**
+ * The island around the camera, while music plays. The real one lives in the status bar, which the
+ * shade covers. It stands still, so that it costs no frames.
+ */
 @Composable
-private fun MediaCover(session: MediaSessionModel?, size: Dp) {
+internal fun GlassQsIsland(viewModel: AxMediaViewModel, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val enabled by
+        remember(context) { DynamicIslandFeatureSettings.observeDynamicIslandEnabled(context) }
+            .collectAsStateWithLifecycle(initialValue = false)
+    val session = viewModel.currentSession(AxMediaSurface.CONTROL)
+    if (!enabled || session == null || session.state != MediaSessionState.Playing) return
+    Expandable(
+        controller =
+            rememberExpandableController(color = { Color.Transparent }, shape = CircleShape),
+        modifier = modifier,
+        useModifierBasedImplementation = true,
+        defaultMinSize = false,
+    ) { expandable ->
+        Row(
+            Modifier.fillMaxSize()
+                .background(Color.Black, CircleShape)
+                .clip(CircleShape)
+                .clickable { viewModel.openSession(session, expandable) }
+                .clearAndSetSemantics {}
+                .padding(start = 5.dp, end = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            MediaCover(session, 23.dp, CircleShape)
+            Canvas(Modifier.size(width = 18.dp, height = 12.dp)) {
+                val bar = size.width / (IslandBars.size * 2 - 1)
+                IslandBars.forEachIndexed { index, height ->
+                    val length = size.height * height
+                    drawRoundRect(
+                        color = IslandBarColor,
+                        topLeft = Offset(index * 2 * bar, (size.height - length) / 2f),
+                        size = Size(bar, length),
+                        cornerRadius = CornerRadius(bar / 2f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaCover(
+    session: MediaSessionModel?,
+    size: Dp,
+    shape: RoundedCornerShape = CoverShape,
+) {
     val songKey = session?.let { "${it.appName}:${it.title}:${it.subtitle}" }
     val cover = rememberAxMediaArtwork(session?.background, songKey).artwork
     Box(
-        Modifier.size(size).clip(CoverShape).background(GlassQsColors.inset.brush),
+        Modifier.size(size).clip(shape).background(LocalGlassQsLook.current.inset.brush),
         contentAlignment = Alignment.Center,
     ) {
         if (cover is IconModel.Loaded) {
@@ -561,7 +631,7 @@ private fun MediaOutputButton(session: MediaSessionModel, onClick: () -> Unit, s
     val description = device.name.ifEmpty { stringResource(R.string.ax_dynamic_bar_media_output) }
     Box(
         Modifier.size(size)
-            .background(GlassQsColors.inset.brush, CircleShape)
+            .background(LocalGlassQsLook.current.inset.brush, CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -645,6 +715,8 @@ internal fun GlassText(
 
 internal val GlassShape = RoundedCornerShape(40.dp)
 private val CoverShape = RoundedCornerShape(18.dp)
+private val IslandBars = floatArrayOf(0.5f, 0.85f, 1f, 0.7f, 0.45f)
+private val IslandBarColor = Color(0xFFA9D18E)
 private val Corners =
     listOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd)
 private val WaveHeights =
