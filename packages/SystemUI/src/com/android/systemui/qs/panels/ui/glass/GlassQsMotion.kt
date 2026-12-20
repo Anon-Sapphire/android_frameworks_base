@@ -27,17 +27,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.flow.first
 
 /**
- * Brings the panel in on a soft spring: it fades in near its place and comes down with the finger. It
- * goes away faster.
+ * Brings the panel in on a soft spring: it fades in near its place. While the finger is down the whole
+ * panel hangs on it, lower and a little longer, and swings back into place when it is let go. It goes
+ * away faster.
  *
  * The progress of the shade is the only input, so a pull can stop or turn around at any point.
  * Elements move with layer transforms only, and no frame is requested once the panel rests.
@@ -45,10 +52,18 @@ import kotlinx.coroutines.flow.first
 @Stable
 internal class GlassQsMotion(
     private val progress: () -> Float,
+    private val tracking: () -> Boolean,
     private val overPull: () -> Float,
-) {
+    private val density: Float,
+) : NestedScrollConnection {
     private var lastProgress = progress().coerceIn(0f, 1f)
-    private var settledProgress = lastProgress
+    private var settledInput: Input? = null
+    /** The pull that opens the panel is still going on. */
+    private var opening = false
+    private var sawFinger = false
+    private var pullVelocity = 0f
+    /** How far the open panel was pulled down by the finger, in pixels. */
+    private var scrollPull by mutableFloatStateOf(0f)
     private var velocity = 0f
     private var closing = false
     /** 0 while opening, 1 while closing, blended so that turning around does not jump. */
@@ -58,19 +73,16 @@ internal class GlassQsMotion(
     var value by mutableFloatStateOf(target(lastProgress))
         private set
 
-    /** Extra stretch while the open panel is pulled further, 0 to [MAX_STRETCH]. */
-    fun stretch(density: Float): Float {
-        val pull = overPull()
-        if (pull <= 0f) return 0f
-        return MAX_STRETCH * (1f - exp(-pull / (OVER_PULL_DP * density)))
-    }
+    /** How far the panel hangs below its place, in dp. Less than 0 while the spring swings back. */
+    var pull by mutableFloatStateOf(0f)
+        private set
 
     /** Fades the last bit out so that nothing pops when the shade hides its content. */
     fun tailAlpha(): Float = (progress() / TAIL_PROGRESS).coerceIn(0f, 1f)
 
     suspend fun run() {
         while (true) {
-            snapshotFlow { progress().coerceIn(0f, 1f) }.first { it != settledProgress }
+            snapshotFlow { input() }.first { it != settledInput }
             var lastFrame = -1L
             var moving = true
             while (moving) {
@@ -84,18 +96,31 @@ internal class GlassQsMotion(
         }
     }
 
+    private fun input() =
+        Input(progress().coerceIn(0f, 1f), tracking(), maxOf(overPull(), scrollPull))
+
     /** Advances the panel by [seconds]. Returns whether another frame is needed. */
     private fun step(seconds: Float): Boolean {
-        val current = progress().coerceIn(0f, 1f)
+        val input = input()
+        val current = input.progress
         if (current <= 0f) {
             value = 0f
             velocity = 0f
             closing = false
             closeBlend = 0f
             lastProgress = 0f
-            settledProgress = 0f
+            opening = false
+            pull = 0f
+            pullVelocity = 0f
+            scrollPull = 0f
+            settledInput = input.copy(pull = maxOf(overPull(), 0f))
             return false
         }
+        if (lastProgress <= 0f) {
+            opening = true
+            sawFinger = false
+        }
+        if (input.tracking) sawFinger = true else if (sawFinger || current >= 1f) opening = false
         if (current >= 1f) {
             closing = false
         } else if (current != lastProgress) {
@@ -123,10 +148,64 @@ internal class GlassQsMotion(
             velocity = 0f
         }
         value = position
-        val moving = !rests || closeBlend != goal
-        if (!moving) settledProgress = current
+        val pullRests = stepPull(input, steps, delta)
+        val moving = !rests || !pullRests || closeBlend != goal
+        if (!moving) settledInput = input
         return moving
     }
+
+    /** Follows the finger closely, and swings back once it is gone. Returns whether the panel rests. */
+    private fun stepPull(input: Input, steps: Int, delta: Float): Boolean {
+        val byOpening =
+            if (opening && input.tracking) (input.progress - PULL_START) * OPEN_TRAVEL_DP else 0f
+        val finger = maxOf(byOpening, input.pull / density)
+        val held = finger > 0f
+        val goal = if (held) MAX_PULL_DP * (1f - exp(-finger / PULL_SOFTNESS_DP)) else 0f
+        val stiffness = if (held) HELD_STIFFNESS else SWING_STIFFNESS
+        val damping = if (held) HELD_DAMPING else SWING_DAMPING
+        var position = pull
+        repeat(steps) {
+            pullVelocity += ((goal - position) * stiffness - pullVelocity * damping) * delta
+            position += pullVelocity * delta
+        }
+        val rests =
+            abs(goal - position) < PULL_REST_DISTANCE && abs(pullVelocity) < PULL_REST_VELOCITY
+        if (rests) {
+            position = goal
+            pullVelocity = 0f
+        }
+        pull = position
+        return rests
+    }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (scrollPull <= 0f || available.y >= 0f) return Offset.Zero
+        val used = maxOf(available.y, -scrollPull)
+        scrollPull += used
+        return Offset(0f, used)
+    }
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        val open = !opening && progress() >= 1f
+        if (source != NestedScrollSource.UserInput || available.y <= 0f || !open) {
+            return Offset.Zero
+        }
+        scrollPull += available.y
+        return Offset(0f, available.y)
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (scrollPull <= 0f) return Velocity.Zero
+        scrollPull = 0f
+        return available
+    }
+
+    /** @param pull how far the open panel is pulled, in pixels */
+    private data class Input(val progress: Float, val tracking: Boolean, val pull: Float)
 
     private fun target(progress: Float): Float {
         val open = (progress / OPEN_SPAN).coerceIn(0f, 1f)
@@ -141,8 +220,18 @@ internal class GlassQsMotion(
         /** Part of the shade's travel that opens the panel, so that a short pull is enough. */
         const val OPEN_SPAN = 0.45f
         const val BLEND_SPEED = 12f
-        const val MAX_STRETCH = 0.16f
-        const val OVER_PULL_DP = 240f
+        /** Where the finger is when the panel starts to hang on it, as a part of the travel. */
+        const val PULL_START = 0.1f
+        const val OPEN_TRAVEL_DP = 700f
+        const val MAX_PULL_DP = 104f
+        const val PULL_SOFTNESS_DP = 260f
+        const val HELD_STIFFNESS = 900f
+        const val HELD_DAMPING = 58f
+        /** Measured on an iPhone: back after 0.27 s, then 5 % too far. */
+        const val SWING_STIFFNESS = 266f
+        const val SWING_DAMPING = 22.8f
+        const val PULL_REST_DISTANCE = 0.05f
+        const val PULL_REST_VELOCITY = 1f
         const val TAIL_PROGRESS = 0.06f
         const val REST_DISTANCE = 0.0008f
         const val REST_VELOCITY = 0.01f
@@ -154,33 +243,56 @@ internal class GlassQsMotion(
 
 /** [progress] goes from 0 (closed) to 1 (open). [overPull] is in pixels. */
 @Composable
-internal fun rememberGlassQsMotion(progress: () -> Float, overPull: () -> Float): GlassQsMotion {
+internal fun rememberGlassQsMotion(
+    progress: () -> Float,
+    tracking: () -> Boolean,
+    overPull: () -> Float,
+): GlassQsMotion {
+    val density = LocalDensity.current.density
     val currentProgress by rememberUpdatedState(progress)
+    val currentTracking by rememberUpdatedState(tracking)
     val currentOverPull by rememberUpdatedState(overPull)
-    val motion = remember { GlassQsMotion({ currentProgress() }, { currentOverPull() }) }
+    val motion =
+        remember(density) {
+            GlassQsMotion(
+                { currentProgress() },
+                { currentTracking() },
+                { currentOverPull() },
+                density,
+            )
+        }
     LaunchedEffect(motion) { motion.run() }
     return motion
 }
 
 /**
  * Moves one element of the panel with [motion]: it fades in close to its place while it comes down a
- * little, and nothing changes its size. Icons and text are then not drawn again in each frame.
+ * little. While the panel hangs on the finger all elements stretch together, as one piece that is
+ * fixed at the middle of the top edge.
  *
+ * @param fromMiddle how far the element's centre is right of the middle of the panel
  * @param fromTop distance of the element's centre from the top edge of the panel
  * @param moves whether it comes down, or only fades
  */
 internal fun Modifier.glassQsElement(
     motion: GlassQsMotion,
+    fromMiddle: Dp,
     fromTop: Dp,
     moves: Boolean = true,
 ): Modifier = graphicsLayer {
     val value = motion.value
     if (moves) {
-        val stretch = motion.stretch(density)
-        translationY =
-            -StartOffset.toPx() * (1f - value) + stretch * (20.dp + fromTop * 0.22f).toPx()
-        scaleX = 1f - 0.04f * stretch
-        scaleY = 1f + 0.3f * stretch
+        val pull = motion.pull
+        translationY = -StartOffset.toPx() * (1f - value) + pull.dp.toPx()
+        if (pull != 0f && size.width > 0f && size.height > 0f) {
+            transformOrigin =
+                TransformOrigin(
+                    0.5f - fromMiddle.toPx() / size.width,
+                    0.5f - fromTop.toPx() / size.height,
+                )
+            scaleX = 1f - NARROWER_PER_DP * pull
+            scaleY = 1f + LONGER_PER_DP * pull
+        }
     }
     alpha = (value * 1.2f - 0.1f).coerceIn(0f, 1f) * motion.tailAlpha()
     // Fades each draw on its own instead of through an offscreen buffer per element.
@@ -188,3 +300,6 @@ internal fun Modifier.glassQsElement(
 }
 
 private val StartOffset = 44.dp
+/** Measured: 93 dp lower is an eighth longer and 3 % narrower. */
+private const val LONGER_PER_DP = 0.00134f
+private const val NARROWER_PER_DP = 0.00032f

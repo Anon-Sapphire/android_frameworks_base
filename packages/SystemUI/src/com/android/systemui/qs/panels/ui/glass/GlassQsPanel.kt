@@ -72,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -92,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
+import com.android.compose.modifiers.thenIf
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
 import com.android.systemui.compose.modifiers.sysuiResTag
@@ -136,6 +138,7 @@ internal fun ContentScope.GlassQsPanel(
     data: GlassQsData,
     size: Float,
     progress: () -> Float,
+    tracking: () -> Boolean,
     listening: () -> Boolean,
     scrollState: ScrollState,
     topPadding: Dp,
@@ -146,6 +149,7 @@ internal fun ContentScope.GlassQsPanel(
     val motion =
         rememberGlassQsMotion(
             progress = progress,
+            tracking = tracking,
             overPull = {
                 if (viewModel.isEditing) 0f else viewModel.overScrollAmount.toFloat()
             },
@@ -216,6 +220,7 @@ internal fun ContentScope.GlassQsPanel(
                         }
                         .qsTouchBounds()
                         .pageSwipe(pager, panelWidthPx, mirrored, enabled = !edit.active)
+                        .thenIf(!edit.active) { Modifier.nestedScroll(motion) }
                         .verticalScroll(scrollState, overscrollEffect = null)
                 ) {
                     Spacer(Modifier.fillMaxWidth().height(contentHeight))
@@ -235,6 +240,7 @@ internal fun ContentScope.GlassQsPanel(
                             },
                             modifier =
                                 Modifier.glassPlace(
+                                    grid,
                                     motion,
                                     grid.contentStart,
                                     grid.topPadding,
@@ -248,11 +254,13 @@ internal fun ContentScope.GlassQsPanel(
                         GlassQsIsland(
                             mediaViewModel,
                             Modifier.glassPlace(
+                                grid,
                                 motion,
                                 grid.islandStart,
                                 grid.islandTop,
                                 GlassQsGrid.IslandWidth,
                                 GlassQsGrid.IslandHeight,
+                                moves = false,
                             ),
                         )
                     }
@@ -260,6 +268,7 @@ internal fun ContentScope.GlassQsPanel(
                         viewModel = viewModel.containerViewModel.shadeHeaderViewModel,
                         modifier =
                             Modifier.glassPlace(
+                                grid,
                                 motion,
                                 grid.contentStart + grid.statusInset,
                                 grid.statusTop,
@@ -353,6 +362,7 @@ internal fun ContentScope.GlassQsPanel(
                     PageDots(
                         pager,
                         Modifier.glassPlace(
+                            grid,
                             motion,
                             grid.contentStart + (grid.contentWidth - DotsWidth) / 2,
                             contentHeight - DotsHeight,

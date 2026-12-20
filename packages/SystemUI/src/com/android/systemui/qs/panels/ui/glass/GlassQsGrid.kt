@@ -127,6 +127,9 @@ internal class GlassQsGrid(
 
     fun length(cells: Int): Dp = cell * cells + gap * (cells - 1)
 
+    /** How far [centre], a distance from the start, is right of the middle of the panel. */
+    fun fromMiddle(centre: Dp): Dp = if (mirrored) width / 2 - centre else centre - width / 2
+
     /** The bottom of a page with [rows] rows, without the gap below the last one. */
     fun bottom(rows: Int): Dp = top(rows) - gap
 
@@ -167,6 +170,7 @@ internal fun Modifier.glassCell(
 ): Modifier {
     val placed =
         glassPlace(
+            grid,
             motion,
             grid.start(place.column),
             grid.top(place.row),
@@ -177,6 +181,7 @@ internal fun Modifier.glassCell(
 }
 
 internal fun Modifier.glassPlace(
+    grid: GlassQsGrid,
     motion: GlassQsMotion,
     x: Dp,
     y: Dp,
@@ -184,7 +189,14 @@ internal fun Modifier.glassPlace(
     height: Dp,
     moves: Boolean = true,
 ): Modifier =
-    offset(x, y).size(width, height).glassQsElement(motion, fromTop = y + height / 2, moves = moves)
+    offset(x, y)
+        .size(width, height)
+        .glassQsElement(
+            motion,
+            fromMiddle = grid.fromMiddle(x + width / 2),
+            fromTop = y + height / 2,
+            moves = moves,
+        )
 
 /** Like [glassCell], but slides to a new place, and follows the finger while it is dragged. */
 @Composable
@@ -204,6 +216,10 @@ internal fun Modifier.glassMovingCell(
                 ?: IntOffset(currentX.roundToPx(), currentY.roundToPx())
         }
         .size(size)
-        .glassQsElement(motion, fromTop = y + size / 2)
+        .glassQsElement(
+            motion,
+            fromMiddle = grid.fromMiddle(x + size / 2),
+            fromTop = y + size / 2,
+        )
         .glassBackdrop(grid, place)
 }

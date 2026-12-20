@@ -1500,6 +1500,7 @@ constructor(
                                 data = glassQsData,
                                 size = axQsViewModel.glassPanelSize / 100f,
                                 progress = glassPanelProgress,
+                                tracking = { axQsViewModel.isShadeTracking },
                                 listening = isListening,
                                 scrollState = scrollState,
                                 topPadding =
