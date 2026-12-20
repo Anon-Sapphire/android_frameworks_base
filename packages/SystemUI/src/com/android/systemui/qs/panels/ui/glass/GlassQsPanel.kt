@@ -235,12 +235,12 @@ internal fun ContentScope.GlassQsPanel(
                             },
                             modifier =
                                 Modifier.glassPlace(
-                                    grid,
                                     motion,
                                     grid.contentStart,
                                     grid.topPadding,
                                     grid.contentWidth,
                                     GlassQsGrid.TopRowHeight,
+                                    moves = false,
                                 ),
                         )
                     }
@@ -248,7 +248,6 @@ internal fun ContentScope.GlassQsPanel(
                         GlassQsIsland(
                             mediaViewModel,
                             Modifier.glassPlace(
-                                grid,
                                 motion,
                                 grid.islandStart,
                                 grid.islandTop,
@@ -261,7 +260,6 @@ internal fun ContentScope.GlassQsPanel(
                         viewModel = viewModel.containerViewModel.shadeHeaderViewModel,
                         modifier =
                             Modifier.glassPlace(
-                                grid,
                                 motion,
                                 grid.contentStart + grid.statusInset,
                                 grid.statusTop,
@@ -355,7 +353,6 @@ internal fun ContentScope.GlassQsPanel(
                     PageDots(
                         pager,
                         Modifier.glassPlace(
-                            grid,
                             motion,
                             grid.contentStart + (grid.contentWidth - DotsWidth) / 2,
                             contentHeight - DotsHeight,

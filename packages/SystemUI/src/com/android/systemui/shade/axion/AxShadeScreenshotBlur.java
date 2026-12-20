@@ -57,7 +57,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static final float EXPAND_THRESH = 200f;
 
     /** The iOS style shade gets soft together with the panel: part of the way that it takes. */
-    private static final float IOS_BLUR_SPAN = 0.4f;
+    private static final float IOS_BLUR_SPAN = 0.3f;
 
     private static volatile View sShadeView;
     private static volatile boolean sActive;
