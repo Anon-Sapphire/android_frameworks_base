@@ -474,6 +474,11 @@ constructor(
                         viewModel.statusBarState == StatusBarState.SHADE && !viewModel.isEditing
                 },
                 isBrightnessMirrorShowing = { viewModel.showingMirror },
+                // The iOS style panel gathers in its corner instead of being cut off by the
+                // notifications, which are not shown together with it.
+                drawsBelowClip = {
+                    isSeparateShade && useGlassPanel && sceneExpansionState.progress >= 0.5f
+                },
                 miuiQsMotionController = miuiQsMotionController,
             )
         frame.addView(
@@ -2039,6 +2044,7 @@ private class FrameLayoutTouchPassthrough(
     private val isInBottomCollapseZone: (Float, Int) -> Boolean,
     private val allowPanelSwipe: () -> Boolean,
     private val isBrightnessMirrorShowing: () -> Boolean,
+    private val drawsBelowClip: () -> Boolean,
     private val miuiQsMotionController: MiuiQsMotionController,
 ) : FrameLayout(context) {
 
@@ -2154,7 +2160,7 @@ private class FrameLayoutTouchPassthrough(
             updateClippingPath()
         }
 
-        if (!panelSwipeInProgress && !currentClippingPath.isEmpty) {
+        if (!panelSwipeInProgress && !currentClippingPath.isEmpty && !drawsBelowClip()) {
             canvas.translate(0f, -translationY)
             canvas.clipOutPath(currentClippingPath)
             canvas.translate(0f, translationY)
