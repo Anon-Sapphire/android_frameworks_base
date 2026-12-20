@@ -61,6 +61,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.panels.ui.viewmodel.LunarisFlashlightSliderViewModel
 import com.android.systemui.res.R
+import com.android.systemui.shade.axion.AxShadeBackdrop
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController
 import dagger.Lazy
@@ -98,12 +99,14 @@ constructor(
      * window. They need a view of their own: that of Quick Settings ends where the list begins.
      *
      * @param visible whether the notifications are open now. Asked before every frame.
+     * @param notificationsSide whether the shade is on the notifications, however far it is open.
      */
     fun addButtons(
         owner: View,
         dark: () -> Boolean,
         blueAccent: () -> Boolean,
         visible: () -> Boolean,
+        notificationsSide: () -> Boolean,
     ) {
         owner.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
@@ -123,7 +126,8 @@ constructor(
                 private fun add(view: View) {
                     val panel =
                         view.rootView.findViewById<ViewGroup>(R.id.notification_panel) ?: return
-                    val newButtons = createButtons(panel, dark, blueAccent, visible)
+                    val newButtons =
+                        createButtons(panel, dark, blueAccent, visible, notificationsSide)
                     buttons = newButtons
                     panel.addView(
                         newButtons,
@@ -143,12 +147,14 @@ constructor(
         dark: () -> Boolean,
         blueAccent: () -> Boolean,
         visible: () -> Boolean,
+        notificationsSide: () -> Boolean,
     ): ComposeView {
         var shown by mutableStateOf(false)
         val density = panel.resources.displayMetrics.density
         val listener =
             ViewTreeObserver.OnPreDrawListener {
                 shown = visible() && hasRoom(panel.height, density)
+                AxShadeBackdrop.setNotificationsSide(notificationsSide())
                 true
             }
         return ComposeView(panel.context).apply {
@@ -164,6 +170,7 @@ constructor(
                     override fun onViewDetachedFromWindow(view: View) {
                         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
                         observer = null
+                        AxShadeBackdrop.setNotificationsSide(false)
                     }
                 }
             )

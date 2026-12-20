@@ -498,6 +498,9 @@ constructor(
                         viewModel.panelExpansionFraction > 0.6f &&
                         sceneExpansionState.progress < 0.5f
                 },
+                notificationsSide = {
+                    isSeparateShade && useGlassPanel && sceneExpansionState.progress < 0.5f
+                },
             )
         }
         return frame

@@ -46,6 +46,13 @@ final class ScreenshotDrawable extends Drawable {
         mBitmapCenterY = bitmap.getHeight() * s / 2f;
     }
 
+    /** The blurred screenshot for surfaces above it, if it is drawn at left and top of the window. */
+    AxShadeBackdrop.Picture getPicture(int left, int top) {
+        if (!blurred) return null;
+        return new AxShadeBackdrop.Picture(bitmap, left + mRect.left, top + mRect.top,
+                mRect.width(), mRect.height());
+    }
+
     @Override
     public void draw(Canvas canvas) {
         Trace.beginSection("ScreenshotHelper:draw");
