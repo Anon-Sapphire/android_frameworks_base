@@ -3919,6 +3919,9 @@ final class InstallPackageHelper {
                 // Ignore entries which are not packages
                 continue;
             }
+            if (LauncherChoice.isUnused(file)) {
+                continue;
+            }
             if ((scanParams.scanFlags & SCAN_DROP_CACHE) != 0) {
                 final PackageCacher cacher = new PackageCacher(mPm.getCacheDir(),
                         mPm.mPackageParserCallback);
@@ -3956,6 +3959,9 @@ final class InstallPackageHelper {
                     && !PackageInstallerService.isStageName(file.getName());
             if (!isPackage) {
                 // Ignore entries which are not packages
+                continue;
+            }
+            if (LauncherChoice.isUnused(file)) {
                 continue;
             }
             if ((scanParams.scanFlags & SCAN_DROP_CACHE) != 0) {
