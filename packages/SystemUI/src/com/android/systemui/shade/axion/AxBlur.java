@@ -18,6 +18,14 @@ final class AxBlur {
     /** Blur of the light bitmap, in its own pixels. */
     static final float LIGHT_SIGMA = 1.5f;
 
+    /**
+     * The picture for the clear tiles is this much smaller than the screenshot, and blurred this much
+     * in its own pixels. The tiles bend it, and squeeze it at their edges. Fine patterns of a wallpaper
+     * would turn into rings there. Shapes and colours stay clear.
+     */
+    static final int CLEAR_SHRINK = 2;
+    private static final float CLEAR_SIGMA = 1.2f;
+
     private AxBlur() {}
 
     /** How much the screenshot is shrunk again before blurring, so the kernel stays small. */
@@ -31,9 +39,12 @@ final class AxBlur {
      * @param tintArgb color blended over the result (BlendMode.SRC_ATOP on an opaque image)
      * @param light    also make a second bitmap without the tint, of the same size and with this blur,
      *                 if it is more than 0
-     * @return a new, small, already blurred and tinted bitmap and, or null, the light one; null on failure
+     * @param clear    also make a third bitmap for the clear tiles, see {@link #CLEAR_SHRINK}
+     * @return a new, small, already blurred and tinted bitmap and, or null, the light one and the one
+     *         for the clear tiles; null on failure
      */
-    static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, float light) {
+    static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, float light,
+            boolean clear) {
         Bitmap soft = null;
         Bitmap small = null;
         try {
@@ -53,13 +64,25 @@ final class AxBlur {
             }
             boxBlur3(px, w, h, sigma / shrink);
             tint(px, tintArgb);
-            return new Bitmap[] {Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), lightBitmap};
+            return new Bitmap[] {Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), lightBitmap,
+                    clear ? clearCopy(soft) : null};
         } catch (Throwable t) {
             return null;
         } finally {
             if (small != null && small != soft) small.recycle();
             if (soft != null) soft.recycle();
         }
+    }
+
+    private static Bitmap clearCopy(Bitmap soft) {
+        final int w = Math.max(1, soft.getWidth() / CLEAR_SHRINK);
+        final int h = Math.max(1, soft.getHeight() / CLEAR_SHRINK);
+        final Bitmap small = Bitmap.createScaledBitmap(soft, w, h, true);
+        final int[] px = new int[w * h];
+        small.getPixels(px, 0, w, 0, 0, w, h);
+        if (small != soft) small.recycle();
+        boxBlur3(px, w, h, CLEAR_SIGMA);
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 
     private static void boxBlur3(int[] px, int w, int h, float sigma) {

@@ -189,11 +189,11 @@ final class ScreenshotDrawableHelper {
             final float sigma = 0.57735f * ((float) HyperScreenshotBlurConfig.ratio(mContext) / scale) + 0.5f;
             final float light = MistQsMode.isGlass() ? AxBlur.LIGHT_SIGMA : 0f;
             final Bitmap[] blurred = AxBlur.blurAndTint(
-                    bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, light);
+                    bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, light, clear);
             if (blurred != null) {
-                if (!clear) bitmap.recycle();
-                return new Result(blurred[0], blurred[1], clear ? bitmap : null, rotation, true,
-                        scale * AxBlur.shrinkFor(sigma), scale);
+                bitmap.recycle();
+                return new Result(blurred[0], blurred[1], blurred[2], rotation, true,
+                        scale * AxBlur.shrinkFor(sigma), scale * AxBlur.CLEAR_SHRINK);
             }
             return new Result(bitmap, rotation, false, scale); // fallback: facade uses the RenderEffect
         } catch (Throwable t) {
