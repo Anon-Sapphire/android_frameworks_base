@@ -31,8 +31,10 @@ final class ScreenshotDrawable extends Drawable {
     final Bitmap bitmap;
     /** The same picture with little blur and no tint, or null. */
     final Bitmap light;
-    /** The screenshot as it was taken, or null. */
+    /** The screenshot for clear glass, only a little smoothed, or null. */
     final Bitmap sharp;
+    /** The same for the small tiles, softer, or null. */
+    final Bitmap drops;
     /** True when the bitmap is already blurred (by SurfaceFlinger or by AxBlur). */
     final boolean blurred;
     /**
@@ -60,12 +62,13 @@ final class ScreenshotDrawable extends Drawable {
     private final float mBitmapCenterX;
     private final float mBitmapCenterY;
 
-    ScreenshotDrawable(Context context, Bitmap bitmap, Bitmap light, Bitmap sharp, int initRotation,
-            boolean blurred, int drawScale, int sharpScale) {
+    ScreenshotDrawable(Context context, Bitmap bitmap, Bitmap light, Bitmap sharp, Bitmap drops,
+            int initRotation, boolean blurred, int drawScale, int sharpScale) {
         this.mContext = context;
         this.bitmap = bitmap;
         this.light = light;
         this.sharp = sharp;
+        this.drops = drops;
         mSharpScale = sharpScale;
         this.mInitRotation = initRotation;
         this.blurred = blurred;
@@ -128,11 +131,18 @@ final class ScreenshotDrawable extends Drawable {
     /** The blurred screenshot for surfaces above it, if it is drawn at left and top of the window. */
     AxShadeBackdrop.Picture getPicture(int left, int top) {
         if (!blurred) return null;
-        final AxShadeBackdrop.Picture clear = sharp == null ? null
-                : new AxShadeBackdrop.Picture(sharp, left, top,
-                        sharp.getWidth() * mSharpScale, sharp.getHeight() * mSharpScale);
+        AxShadeBackdrop.Picture clear = null;
+        AxShadeBackdrop.Picture small = null;
+        if (sharp != null) {
+            final float width = sharp.getWidth() * mSharpScale;
+            final float height = sharp.getHeight() * mSharpScale;
+            clear = new AxShadeBackdrop.Picture(sharp, left, top, width, height);
+            if (drops != null) {
+                small = new AxShadeBackdrop.Picture(drops, left, top, width, height);
+            }
+        }
         return new AxShadeBackdrop.Picture(bitmap, left + mRect.left, top + mRect.top,
-                mRect.width(), mRect.height(), clear);
+                mRect.width(), mRect.height(), clear, small);
     }
 
     @Override

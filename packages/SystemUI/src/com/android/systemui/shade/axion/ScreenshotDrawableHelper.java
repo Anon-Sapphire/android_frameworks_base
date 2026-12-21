@@ -36,8 +36,10 @@ final class ScreenshotDrawableHelper {
         final Bitmap bitmap;
         /** The same picture with little blur, for the first part of a pull, or null. */
         final Bitmap light;
-        /** The screenshot as it was taken, for clear glass, or null. */
+        /** The screenshot for clear glass, only a little smoothed, or null. */
         final Bitmap sharp;
+        /** The same for the small tiles, softer, or null. */
+        final Bitmap drops;
         final int rotation;
         /** The bitmap is already blurred (by SurfaceFlinger or AxBlur). */
         final boolean blurred;
@@ -46,14 +48,15 @@ final class ScreenshotDrawableHelper {
         final int sharpScale;
 
         Result(Bitmap bitmap, int rotation, boolean blurred, int drawScale) {
-            this(bitmap, null, null, rotation, blurred, drawScale, 1);
+            this(bitmap, null, null, null, rotation, blurred, drawScale, 1);
         }
 
-        Result(Bitmap bitmap, Bitmap light, Bitmap sharp, int rotation, boolean blurred, int drawScale,
-                int sharpScale) {
+        Result(Bitmap bitmap, Bitmap light, Bitmap sharp, Bitmap drops, int rotation, boolean blurred,
+                int drawScale, int sharpScale) {
             this.bitmap = bitmap;
             this.light = light;
             this.sharp = sharp;
+            this.drops = drops;
             this.rotation = rotation;
             this.blurred = blurred;
             this.drawScale = drawScale;
@@ -125,6 +128,7 @@ final class ScreenshotDrawableHelper {
                                 result.bitmap.recycle();
                                 if (result.light != null) result.light.recycle();
                                 if (result.sharp != null) result.sharp.recycle();
+                                if (result.drops != null) result.drops.recycle();
                             }
                         }
                     });
@@ -149,12 +153,13 @@ final class ScreenshotDrawableHelper {
         mDrawable = result.bitmap == null
                 ? null
                 : new ScreenshotDrawable(mContext, result.bitmap, result.light, result.sharp,
-                        result.rotation, result.blurred, result.drawScale, result.sharpScale);
+                        result.drops, result.rotation, result.blurred, result.drawScale, result.sharpScale);
         if (mListener != null) mListener.onDrawable(mDrawable);
         if (old != null) {
             if (!old.bitmap.isRecycled()) old.bitmap.recycle();
             if (old.light != null && !old.light.isRecycled()) old.light.recycle();
             if (old.sharp != null && !old.sharp.isRecycled()) old.sharp.recycle();
+            if (old.drops != null && !old.drops.isRecycled()) old.drops.recycle();
         }
     }
 
@@ -192,7 +197,7 @@ final class ScreenshotDrawableHelper {
                     bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, light, clear);
             if (blurred != null) {
                 bitmap.recycle();
-                return new Result(blurred[0], blurred[1], blurred[2], rotation, true,
+                return new Result(blurred[0], blurred[1], blurred[2], blurred[3], rotation, true,
                         scale * AxBlur.shrinkFor(sigma), scale * AxBlur.CLEAR_SHRINK);
             }
             return new Result(bitmap, rotation, false, scale); // fallback: facade uses the RenderEffect

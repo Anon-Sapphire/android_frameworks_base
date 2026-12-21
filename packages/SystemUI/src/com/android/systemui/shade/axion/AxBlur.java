@@ -25,6 +25,9 @@ final class AxBlur {
      */
     static final int CLEAR_SHRINK = 2;
     private static final float CLEAR_SIGMA = 1.2f;
+    /** The same for the small round tiles, made from the picture above. Only soft colours are left. */
+    private static final int DROP_SHRINK = 2;
+    private static final float DROP_SIGMA = 2f;
 
     private AxBlur() {}
 
@@ -39,8 +42,9 @@ final class AxBlur {
      * @param tintArgb color blended over the result (BlendMode.SRC_ATOP on an opaque image)
      * @param light    also make a second bitmap without the tint, of the same size and with this blur,
      *                 if it is more than 0
-     * @param clear    also make a third bitmap for the clear tiles, see {@link #CLEAR_SHRINK}
-     * @return a new, small, already blurred and tinted bitmap and, or null, the light one and the one
+     * @param clear    also make a third bitmap for the clear tiles, see {@link #CLEAR_SHRINK}, and a
+     *                 fourth one for the small ones, of the same area
+     * @return a new, small, already blurred and tinted bitmap and, or null, the light one and the two
      *         for the clear tiles; null on failure
      */
     static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, float light,
@@ -64,8 +68,9 @@ final class AxBlur {
             }
             boxBlur3(px, w, h, sigma / shrink);
             tint(px, tintArgb);
+            final Bitmap clearBitmap = clear ? smallCopy(soft, CLEAR_SHRINK, CLEAR_SIGMA) : null;
             return new Bitmap[] {Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), lightBitmap,
-                    clear ? clearCopy(soft) : null};
+                    clearBitmap, clear ? smallCopy(clearBitmap, DROP_SHRINK, DROP_SIGMA) : null};
         } catch (Throwable t) {
             return null;
         } finally {
@@ -74,14 +79,15 @@ final class AxBlur {
         }
     }
 
-    private static Bitmap clearCopy(Bitmap soft) {
-        final int w = Math.max(1, soft.getWidth() / CLEAR_SHRINK);
-        final int h = Math.max(1, soft.getHeight() / CLEAR_SHRINK);
-        final Bitmap small = Bitmap.createScaledBitmap(soft, w, h, true);
+    /** Leaves {@code source} as it is. {@code sigma} is measured in pixels of the copy. */
+    private static Bitmap smallCopy(Bitmap source, int shrink, float sigma) {
+        final int w = Math.max(1, source.getWidth() / shrink);
+        final int h = Math.max(1, source.getHeight() / shrink);
+        final Bitmap small = Bitmap.createScaledBitmap(source, w, h, true);
         final int[] px = new int[w * h];
         small.getPixels(px, 0, w, 0, 0, w, h);
-        if (small != soft) small.recycle();
-        boxBlur3(px, w, h, CLEAR_SIGMA);
+        if (small != source) small.recycle();
+        boxBlur3(px, w, h, sigma);
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 

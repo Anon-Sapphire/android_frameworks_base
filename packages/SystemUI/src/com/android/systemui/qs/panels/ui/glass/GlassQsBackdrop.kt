@@ -91,9 +91,12 @@ internal fun Modifier.glassBackdrop(
     val painter = remember(water) { GlassQsBackdropPainter(water) }
     return drawWithCache {
         val soft = backdrop.picture
-        val picture = if (water) soft?.sharp ?: soft else soft
+        // The icons of the screen behind would be spots in a tile that is hardly larger than one.
+        val small = size.maxDimension <= SmallSize.toPx()
+        val clear = if (small) soft?.drops ?: soft?.sharp else soft?.sharp
+        val picture = if (water) clear ?: soft else soft
         val radius = cornerRadius(shape, size)
-        val lens = if (water) GlassQsLens(size.width, size.height, radius) else null
+        val lens = if (water) GlassQsLens(size.width, size.height, radius, small) else null
         val rest = grid.bounds(place, this, 0)
         val edgeWidth = EdgeWidth.toPx()
         val edge = Brush.linearGradient(EdgeColors, Offset.Zero, Offset(size.width, size.height))
@@ -137,7 +140,7 @@ private fun Density.cornerRadius(shape: RoundedCornerShape, size: Size) =
  * from, which is further inside the closer they are to the edge. So the picture is bent there like
  * in a drop of water, and still costs one texture read per pixel and no shader.
  */
-private class GlassQsLens(width: Float, height: Float, radius: Float) {
+private class GlassQsLens(width: Float, height: Float, radius: Float, small: Boolean) {
     /** Pairs of x and y, in pixels of the element. */
     val points = FloatArray(OUTLINE * Rings.size * 2)
     val sources = FloatArray(points.size)
@@ -150,6 +153,8 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
         val centerY = height / 2f
         val half = minOf(centerX, centerY)
         val depth = half * DEPTH
+        val power = if (small) SMALL_POWER else POWER
+        val innerLight = if (small) SMALL_INNER_LIGHT else INNER_LIGHT
         var at = 0
         for (ring in Rings) {
             for (index in 0 until OUTLINE) {
@@ -163,7 +168,7 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
                 val reach = hypot(outX, outY)
                 val inside = radius - reach - minOf(maxOf(overX, overY), 0f)
                 val near = (1f - inside / depth).coerceIn(0f, 1f)
-                val shift = (1f - sqrt(1f - near * near)) * depth * POWER
+                val shift = (1f - sqrt(1f - near * near)) * depth * power
                 var normalX = 0f
                 var normalY = 0f
                 if (reach > 0.01f) {
@@ -175,7 +180,7 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
                     normalY = 1f
                 }
                 val inner = (inside / (half * SHADE_DEPTH)).coerceIn(0f, 1f)
-                val light = lerp(EDGE_LIGHT, INNER_LIGHT, inner * inner * (3f - 2f * inner))
+                val light = lerp(EDGE_LIGHT, innerLight, inner * inner * (3f - 2f * inner))
                 val grey = (light * 255f).roundToInt()
                 shades[at / 2] = android.graphics.Color.rgb(grey, grey, grey)
                 points[at] = centerX + x
@@ -218,10 +223,12 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
         /** How deep the bend reaches, as a part of half the element, and how strong it is. */
         private const val DEPTH = 0.8f
         private const val POWER = 2f
+        private const val SMALL_POWER = 1.4f
         private const val INSET = 0.5f
         /** The edge stays light, so that the bend is seen. The rest is dark enough for white icons. */
         private const val EDGE_LIGHT = 0.86f
         private const val INNER_LIGHT = 0.46f
+        private const val SMALL_INNER_LIGHT = 0.5f
         private const val SHADE_DEPTH = 0.42f
         private const val ARC = 17
         private const val SIDE = 7
@@ -317,6 +324,9 @@ private val EdgeColors =
         Color.White.copy(alpha = 0.45f),
     )
 private val EdgeWidth = 1.dp
+
+/** Elements up to this size show the softer picture. */
+private val SmallSize = 90.dp
 
 /** Instead of the picture, while there is none. */
 private val NoPictureFill = Color.White.copy(alpha = 0.16f)
