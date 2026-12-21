@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
@@ -31,8 +32,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.android.systemui.shade.axion.AxShadeBackdrop
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * The blurred picture behind the panel, for the elements that show their part of it in stronger
@@ -76,11 +84,15 @@ internal fun Modifier.glassBackdrop(
     shape: RoundedCornerShape = GlassShape,
 ): Modifier {
     val backdrop = LocalGlassQsBackdrop.current
-    if (backdrop == null || !LocalGlassQsLook.current.clear) return this
-    val painter = remember { GlassQsBackdropPainter() }
+    val look = LocalGlassQsLook.current
+    if (backdrop == null || !look.clear) return this
+    val water = look.water
+    val painter = remember(water) { GlassQsBackdropPainter(water) }
     return drawWithCache {
-        val picture = backdrop.picture
-        val radius = minOf(shape.topStart.toPx(size, this), size.minDimension / 2f)
+        val soft = backdrop.picture
+        val picture = if (water) soft?.sharp ?: soft else soft
+        val radius = cornerRadius(shape, size)
+        val lens = if (water) GlassQsLens(size.width, size.height, radius) else null
         val rest = grid.bounds(place, this, 0)
         val edgeWidth = EdgeWidth.toPx()
         val edge = Brush.linearGradient(EdgeColors, Offset.Zero, Offset(size.width, size.height))
@@ -99,8 +111,11 @@ internal fun Modifier.glassBackdrop(
                         size.width,
                         size.height,
                         radius,
+                        lens,
                     )
                 }
+            } else if (water) {
+                drawRoundRect(NoPictureFill, cornerRadius = CornerRadius(radius))
             }
             drawRoundRect(
                 edge,
@@ -113,10 +128,127 @@ internal fun Modifier.glassBackdrop(
     }
 }
 
+private fun Density.cornerRadius(shape: RoundedCornerShape, size: Size) =
+    minOf(shape.topStart.toPx(size, this), size.minDimension / 2f)
+
+/**
+ * A net of triangles over one element. Its points know where in the picture they take their colour
+ * from, which is further inside the closer they are to the edge. So the picture is bent there like
+ * in a drop of water, and still costs one texture read per pixel and no shader.
+ */
+private class GlassQsLens(width: Float, height: Float, radius: Float) {
+    /** Pairs of x and y, in pixels of the element. */
+    val points = FloatArray(OUTLINE * Rings.size * 2)
+    val sources = FloatArray(points.size)
+
+    init {
+        val outline = outline(width, height, radius)
+        val centerX = width / 2f
+        val centerY = height / 2f
+        val half = minOf(centerX, centerY)
+        val depth = half * DEPTH
+        var at = 0
+        for (ring in Rings) {
+            for (index in 0 until OUTLINE) {
+                val x = (outline[index * 2] - centerX) * (1f - ring)
+                val y = (outline[index * 2 + 1] - centerY) * (1f - ring)
+                // Distance to the edge, and the direction towards the closest part of it.
+                val overX = abs(x) - centerX + radius
+                val overY = abs(y) - centerY + radius
+                val outX = maxOf(overX, 0f)
+                val outY = maxOf(overY, 0f)
+                val reach = hypot(outX, outY)
+                val inside = radius - reach - minOf(maxOf(overX, overY), 0f)
+                val near = (1f - inside / depth).coerceIn(0f, 1f)
+                val shift = (1f - sqrt(1f - near * near)) * depth * POWER
+                var normalX = 0f
+                var normalY = 0f
+                if (reach > 0.01f) {
+                    normalX = outX / reach
+                    normalY = outY / reach
+                } else if (overX > overY) {
+                    normalX = 1f
+                } else {
+                    normalY = 1f
+                }
+                points[at] = centerX + x
+                points[at + 1] = centerY + y
+                sources[at] = centerX + x - (if (x < 0f) -normalX else normalX) * shift
+                sources[at + 1] = centerY + y - (if (y < 0f) -normalY else normalY) * shift
+                at += 2
+            }
+        }
+    }
+
+    /** Points along the edge, a little inside, where the light line covers their steps. */
+    private fun outline(width: Float, height: Float, radius: Float): FloatArray {
+        val points = FloatArray(OUTLINE * 2)
+        var at = 0
+        for (corner in 0 until 4) {
+            val right = corner == 0 || corner == 3
+            val bottom = corner < 2
+            val x = if (right) width - radius else radius
+            val y = if (bottom) height - radius else radius
+            for (step in 0 until ARC) {
+                val angle = (corner + step / (ARC - 1f)) * (PI.toFloat() / 2f)
+                points[at++] = x + cos(angle) * (radius - INSET)
+                points[at++] = y + sin(angle) * (radius - INSET)
+            }
+            // The side that follows, up to the next corner.
+            val sideX = if (corner % 2 == 0) (width - 2f * radius) * (corner - 1) else 0f
+            val sideY = if (corner % 2 == 1) (height - 2f * radius) * (corner - 2) else 0f
+            val startX = points[at - 2]
+            val startY = points[at - 1]
+            for (step in 1..SIDE) {
+                points[at++] = startX + sideX * step / (SIDE + 1)
+                points[at++] = startY + sideY * step / (SIDE + 1)
+            }
+        }
+        return points
+    }
+
+    companion object {
+        /** How deep the bend reaches, as a part of half the element, and how strong it is. */
+        private const val DEPTH = 0.8f
+        private const val POWER = 2f
+        private const val INSET = 0.5f
+        private const val ARC = 17
+        private const val SIDE = 7
+        private const val OUTLINE = 4 * (ARC + SIDE)
+
+        /** Closer to each other at the edge, where the bend changes fast. */
+        private val Rings =
+            floatArrayOf(
+                0f, 0.008f, 0.02f, 0.04f, 0.065f, 0.1f, 0.14f, 0.19f, 0.25f, 0.32f, 0.4f, 0.5f,
+                0.62f, 0.8f, 1f,
+            )
+
+        /** The same triangles for every element. */
+        val Triangles =
+            ShortArray((Rings.size - 1) * OUTLINE * 6).also { triangles ->
+                var at = 0
+                for (ring in 0 until Rings.size - 1) {
+                    for (index in 0 until OUTLINE) {
+                        val next = (index + 1) % OUTLINE
+                        val a = ring * OUTLINE + index
+                        val b = ring * OUTLINE + next
+                        val c = a + OUTLINE
+                        val d = b + OUTLINE
+                        for (point in intArrayOf(a, b, c, b, d, c)) {
+                            triangles[at++] = point.toShort()
+                        }
+                    }
+                }
+            }
+    }
+}
+
 /** Draws the part of the picture behind one element. */
-private class GlassQsBackdropPainter {
+private class GlassQsBackdropPainter(water: Boolean) {
     private val paint =
-        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = StrongColors }
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = if (water) WaterColors else StrongColors
+        }
     private val matrix = Matrix()
     private var bitmap: Bitmap? = null
     private var shader: BitmapShader? = null
@@ -130,6 +262,7 @@ private class GlassQsBackdropPainter {
         width: Float,
         height: Float,
         radius: Float,
+        lens: GlassQsLens?,
     ) {
         if (picture.bitmap.isRecycled || width <= 0f || height <= 0f) return
         if (bitmap !== picture.bitmap) {
@@ -143,7 +276,24 @@ private class GlassQsBackdropPainter {
         matrix.postTranslate(-left, -top)
         shader?.setLocalMatrix(matrix)
         paint.shader = shader
-        canvas.drawRoundRect(0f, 0f, width, height, radius, radius, paint)
+        if (lens == null) {
+            canvas.drawRoundRect(0f, 0f, width, height, radius, radius, paint)
+        } else {
+            canvas.drawVertices(
+                android.graphics.Canvas.VertexMode.TRIANGLES,
+                lens.points.size,
+                lens.points,
+                0,
+                lens.sources,
+                0,
+                null,
+                0,
+                GlassQsLens.Triangles,
+                0,
+                GlassQsLens.Triangles.size,
+                paint,
+            )
+        }
     }
 }
 
@@ -156,6 +306,12 @@ private val EdgeColors =
         Color.White.copy(alpha = 0.45f),
     )
 private val EdgeWidth = 1.dp
+
+/** Instead of the picture, while there is none. */
+private val NoPictureFill = Color.White.copy(alpha = 0.16f)
+
+/** Darker, so that white icons can be read on a light screen. */
+private val WaterColors = LightingColorFilter(0xB8B8B8, 0)
 
 /*
  * The grey tint of the shade (0x4D555555, see HyperScreenshotBlurConfig) is taken out of the picture

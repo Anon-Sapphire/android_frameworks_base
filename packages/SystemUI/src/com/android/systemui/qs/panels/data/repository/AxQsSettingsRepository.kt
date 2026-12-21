@@ -198,6 +198,9 @@ constructor(
     /** Dark glass with one accent instead of clear glass with white and coloured tiles. */
     val glassDark: StateFlow<Boolean> = boolSetting(GLASS_DARK, false)
 
+    /** Clear glass that bends the screen behind at its edge like water, unless the look is dark. */
+    val glassWater: StateFlow<Boolean> = boolSetting(GLASS_WATER, true)
+
     /**
      * Size of the iOS style panel, in percent of the width of the screen. Always the medium size:
      * the setting has no switch any more, and a size that was chosen before is not used.
@@ -1404,6 +1407,7 @@ constructor(
         const val QUICK_PANEL_ON_LEFT = "ax_qs_quick_panel_on_left"
         const val GLASS_BLUE_ACCENT = "ax_glass_qs_blue_accent"
         const val GLASS_DARK = "ax_glass_qs_dark"
+        const val GLASS_WATER = "ax_glass_qs_water"
         const val GLASS_PANEL_SIZE = "ax_glass_qs_size"
         const val GLASS_CARD_TILES = "ax_glass_qs_card_tiles"
         const val DEFAULT_GLASS_PANEL_SIZE = 90

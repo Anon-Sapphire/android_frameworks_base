@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.ui.glass
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -58,6 +59,8 @@ internal class GlassQsMotion(
     private val progress: () -> Float,
     private val tracking: () -> Boolean,
     private val overPull: () -> Float,
+    /** Whether the panel is made of clear glass, see [GlassQsLook.water]. */
+    private val water: () -> Boolean,
     private val density: Float,
 ) : NestedScrollConnection {
     /** The furthest point of the shade since the panel last turned around. */
@@ -129,9 +132,11 @@ internal class GlassQsMotion(
             scrollPull = 0f
             settledInput = input.copy(pull = maxOf(overPull(), 0f))
             AxShadeScreenshotBlur.setPanelAlpha(-1f)
+            AxShadeScreenshotBlur.setQsClear(false)
             return false
         }
         updateShowing(current)
+        AxShadeScreenshotBlur.setQsClear(water())
         // The blur behind goes with the tiles, see AxShadeScreenshotBlur.
         AxShadeScreenshotBlur.setPanelAlpha(if (showing) -1f else 0f)
 
@@ -324,16 +329,19 @@ internal fun rememberGlassQsMotion(
     val currentProgress by rememberUpdatedState(progress)
     val currentTracking by rememberUpdatedState(tracking)
     val currentOverPull by rememberUpdatedState(overPull)
+    val currentWater by rememberUpdatedState(LocalGlassQsLook.current.water)
     val motion =
         remember(density) {
             GlassQsMotion(
                 { currentProgress() },
                 { currentTracking() },
                 { currentOverPull() },
+                { currentWater },
                 density,
             )
         }
     LaunchedEffect(motion) { motion.run() }
+    DisposableEffect(motion) { onDispose { AxShadeScreenshotBlur.setQsClear(false) } }
     return motion
 }
 

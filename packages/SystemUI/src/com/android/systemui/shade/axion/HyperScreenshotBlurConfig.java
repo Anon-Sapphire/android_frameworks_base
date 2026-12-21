@@ -49,6 +49,16 @@ final class HyperScreenshotBlurConfig {
         }
     }
 
+    /** Clear glass shows the screenshot itself, so that one is larger. The blur does not cost more. */
+    static final int CLEAR_SCALE = 2;
+
+    /** Whether the iOS style Quick Settings show the sharp screen through their tiles. */
+    static boolean isClearGlass(Context context) {
+        return MistQsMode.isGlass()
+                && Settings.Secure.getInt(context.getContentResolver(), "ax_glass_qs_water", 1) != 0
+                && Settings.Secure.getInt(context.getContentResolver(), "ax_glass_qs_dark", 0) == 0;
+    }
+
     /** Tint blended over the blur: BlendMode.SRC_ATOP with this color. */
     static final int BLEND_COLOR = 0x4D555555;
 

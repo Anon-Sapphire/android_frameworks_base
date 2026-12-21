@@ -15,8 +15,9 @@ import android.graphics.Bitmap;
  * Three box-blur passes approximate a gaussian; edges are clamped like TileMode.CLAMP.
  */
 final class AxBlur {
-    /** Blur of the light bitmap, in its own pixels. */
-    private static final float LIGHT_SIGMA = 1.5f;
+    /** Blur of the light bitmap, in its own pixels: while the blur grows, or to look at for longer. */
+    static final float LIGHT_SIGMA = 1.5f;
+    static final float LIGHT_SIGMA_BEHIND_CLEAR = 2.4f;
 
     private AxBlur() {}
 
@@ -29,10 +30,11 @@ final class AxBlur {
      * @param source   the screenshot (may be a hardware bitmap)
      * @param sigma    blur radius measured in pixels of {@code source}
      * @param tintArgb color blended over the result (BlendMode.SRC_ATOP on an opaque image)
-     * @param light    also make a second, slightly blurred bitmap without the tint, of the same size
+     * @param light    also make a second bitmap without the tint, of the same size and with this blur,
+     *                 if it is more than 0
      * @return a new, small, already blurred and tinted bitmap and, or null, the light one; null on failure
      */
-    static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, boolean light) {
+    static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, float light) {
         Bitmap soft = null;
         Bitmap small = null;
         try {
@@ -45,9 +47,9 @@ final class AxBlur {
             final int[] px = new int[w * h];
             small.getPixels(px, 0, w, 0, 0, w, h);
             Bitmap lightBitmap = null;
-            if (light) {
+            if (light > 0f) {
                 final int[] copy = px.clone();
-                boxBlur3(copy, w, h, LIGHT_SIGMA);
+                boxBlur3(copy, w, h, light);
                 lightBitmap = Bitmap.createBitmap(copy, w, h, Bitmap.Config.ARGB_8888);
             }
             boxBlur3(px, w, h, sigma / shrink);

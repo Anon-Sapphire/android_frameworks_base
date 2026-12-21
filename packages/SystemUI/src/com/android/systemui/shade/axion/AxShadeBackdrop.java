@@ -23,13 +23,20 @@ public final class AxShadeBackdrop {
         public final float top;
         public final float width;
         public final float height;
+        /** The same screen without blur or tint, or null. */
+        public final Picture sharp;
 
         Picture(Bitmap bitmap, float left, float top, float width, float height) {
+            this(bitmap, left, top, width, height, null);
+        }
+
+        Picture(Bitmap bitmap, float left, float top, float width, float height, Picture sharp) {
             this.bitmap = bitmap;
             this.left = left;
             this.top = top;
             this.width = width;
             this.height = height;
+            this.sharp = sharp;
         }
     }
 

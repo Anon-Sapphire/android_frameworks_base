@@ -157,6 +157,12 @@ constructor(
             initialValue = repository.glassDark.value,
             source = repository.glassDark,
         )
+    val glassWater by
+        hydrator.hydratedStateOf(
+            traceName = "glassWater",
+            initialValue = repository.glassWater.value,
+            source = repository.glassWater,
+        )
     val glassPanelSize by
         hydrator.hydratedStateOf(
             traceName = "glassPanelSize",

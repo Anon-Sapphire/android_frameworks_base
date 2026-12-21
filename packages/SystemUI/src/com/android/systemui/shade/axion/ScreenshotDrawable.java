@@ -31,6 +31,8 @@ final class ScreenshotDrawable extends Drawable {
     final Bitmap bitmap;
     /** The same picture with little blur and no tint, or null. */
     final Bitmap light;
+    /** The screenshot as it was taken, or null. */
+    final Bitmap sharp;
     /** True when the bitmap is already blurred (by SurfaceFlinger or by AxBlur). */
     final boolean blurred;
     /**
@@ -54,14 +56,18 @@ final class ScreenshotDrawable extends Drawable {
     private final Rect mRect;
     private final Paint mLightPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private float mRatio = 1f;
+    private float mClear;
+    private final int mSharpScale;
     private final float mBitmapCenterX;
     private final float mBitmapCenterY;
 
-    ScreenshotDrawable(Context context, Bitmap bitmap, Bitmap light, int initRotation, boolean blurred,
-            int drawScale) {
+    ScreenshotDrawable(Context context, Bitmap bitmap, Bitmap light, Bitmap sharp, int initRotation,
+            boolean blurred, int drawScale, int sharpScale) {
         this.mContext = context;
         this.bitmap = bitmap;
         this.light = light;
+        this.sharp = sharp;
+        mSharpScale = sharpScale;
         this.mInitRotation = initRotation;
         this.blurred = blurred;
         if (MistQsMode.isGlass()) {
@@ -84,10 +90,17 @@ final class ScreenshotDrawable extends Drawable {
         invalidateSelf();
     }
 
+    /** How much of the soft picture is left out, 0 to 1, so that only the light one is seen. */
+    void setClear(float clear) {
+        if (mClear == clear || light == null) return;
+        mClear = clear;
+        invalidateSelf();
+    }
+
     private void drawPictures(Canvas canvas) {
         float soft = mRatio;
         if (light != null) {
-            soft = Math.max(0f, (mRatio - SOFT_START) / (1f - SOFT_START));
+            soft = Math.max(0f, (mRatio - SOFT_START) / (1f - SOFT_START)) * (1f - mClear);
             if (soft < 1f && !light.isRecycled()) {
                 mLightPaint.setAlpha(Math.round(255f * Math.min(1f, mRatio / LIGHT_END)));
                 canvas.drawBitmap(light, null, mRect, mLightPaint);
@@ -113,8 +126,11 @@ final class ScreenshotDrawable extends Drawable {
     /** The blurred screenshot for surfaces above it, if it is drawn at left and top of the window. */
     AxShadeBackdrop.Picture getPicture(int left, int top) {
         if (!blurred) return null;
+        final AxShadeBackdrop.Picture clear = sharp == null ? null
+                : new AxShadeBackdrop.Picture(sharp, left, top,
+                        sharp.getWidth() * mSharpScale, sharp.getHeight() * mSharpScale);
         return new AxShadeBackdrop.Picture(bitmap, left + mRect.left, top + mRect.top,
-                mRect.width(), mRect.height());
+                mRect.width(), mRect.height(), clear);
     }
 
     @Override

@@ -36,22 +36,28 @@ final class ScreenshotDrawableHelper {
         final Bitmap bitmap;
         /** The same picture with little blur, for the first part of a pull, or null. */
         final Bitmap light;
+        /** The screenshot as it was taken, for clear glass, or null. */
+        final Bitmap sharp;
         final int rotation;
         /** The bitmap is already blurred (by SurfaceFlinger or AxBlur). */
         final boolean blurred;
         /** View pixels covered by one bitmap pixel. */
         final int drawScale;
+        final int sharpScale;
 
         Result(Bitmap bitmap, int rotation, boolean blurred, int drawScale) {
-            this(bitmap, null, rotation, blurred, drawScale);
+            this(bitmap, null, null, rotation, blurred, drawScale, 1);
         }
 
-        Result(Bitmap bitmap, Bitmap light, int rotation, boolean blurred, int drawScale) {
+        Result(Bitmap bitmap, Bitmap light, Bitmap sharp, int rotation, boolean blurred, int drawScale,
+                int sharpScale) {
             this.bitmap = bitmap;
             this.light = light;
+            this.sharp = sharp;
             this.rotation = rotation;
             this.blurred = blurred;
             this.drawScale = drawScale;
+            this.sharpScale = sharpScale;
         }
     }
 
@@ -118,6 +124,7 @@ final class ScreenshotDrawableHelper {
                             } else if (result.bitmap != null) {
                                 result.bitmap.recycle();
                                 if (result.light != null) result.light.recycle();
+                                if (result.sharp != null) result.sharp.recycle();
                             }
                         }
                     });
@@ -141,12 +148,13 @@ final class ScreenshotDrawableHelper {
         final ScreenshotDrawable old = mDrawable;
         mDrawable = result.bitmap == null
                 ? null
-                : new ScreenshotDrawable(mContext, result.bitmap, result.light, result.rotation, result.blurred,
-                        result.drawScale);
+                : new ScreenshotDrawable(mContext, result.bitmap, result.light, result.sharp,
+                        result.rotation, result.blurred, result.drawScale, result.sharpScale);
         if (mListener != null) mListener.onDrawable(mDrawable);
         if (old != null) {
             if (!old.bitmap.isRecycled()) old.bitmap.recycle();
             if (old.light != null && !old.light.isRecycled()) old.light.recycle();
+            if (old.sharp != null && !old.sharp.isRecycled()) old.sharp.recycle();
         }
     }
 
@@ -165,7 +173,9 @@ final class ScreenshotDrawableHelper {
                 Log.i(TAG, "capture screenshot in oneHandMode");
             }
             rotation = mContext.getDisplay() != null ? mContext.getDisplay().getRotation() : 0;
-            final int scale = HyperScreenshotBlurConfig.scale();
+            final boolean clear = HyperScreenshotBlurConfig.isClearGlass(mContext);
+            final int scale = clear ? HyperScreenshotBlurConfig.CLEAR_SCALE
+                    : HyperScreenshotBlurConfig.scale();
             final Bitmap bitmap = AxScreenCapture.capture(
                     mWindowManagerService,
                     bounds,
@@ -177,11 +187,14 @@ final class ScreenshotDrawableHelper {
             // AOSP: blur and tint ONCE on a small copy instead of a RenderEffect on every frame.
             // SurfaceFlinger turns a blur RADIUS into a gaussian sigma like this; the blur ratio is a radius.
             final float sigma = 0.57735f * ((float) HyperScreenshotBlurConfig.ratio(mContext) / scale) + 0.5f;
+            final float light = clear ? AxBlur.LIGHT_SIGMA_BEHIND_CLEAR
+                    : MistQsMode.isGlass() ? AxBlur.LIGHT_SIGMA : 0f;
             final Bitmap[] blurred = AxBlur.blurAndTint(
-                    bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, MistQsMode.isGlass());
+                    bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, light);
             if (blurred != null) {
-                bitmap.recycle();
-                return new Result(blurred[0], blurred[1], rotation, true, scale * AxBlur.shrinkFor(sigma));
+                if (!clear) bitmap.recycle();
+                return new Result(blurred[0], blurred[1], clear ? bitmap : null, rotation, true,
+                        scale * AxBlur.shrinkFor(sigma), scale);
             }
             return new Result(bitmap, rotation, false, scale); // fallback: facade uses the RenderEffect
         } catch (Throwable t) {

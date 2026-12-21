@@ -74,6 +74,8 @@ internal class GlassQsLook(
     val focus: LunarisQsGradient? = null,
     /** White tiles with coloured icons, and music without a wave. */
     val clear: Boolean,
+    /** The glass shows the sharp screen, bent at its edge. */
+    val water: Boolean = false,
 ) {
     /** A tile of its own that is on, or null for the accent. */
     fun tile(spec: String): LunarisQsGradient? =
@@ -166,6 +168,23 @@ internal object GlassQsColors {
             clear = true,
         )
 
+    /** Like [clear], but what is behind is not blurred, only darker for the white icons. */
+    val water =
+        GlassQsLook(
+            glass = tile(Color(0x0AFFFFFF)),
+            inset = tile(Color(0x29FFFFFF)),
+            row = clear.row,
+            rim = noRim,
+            sheetRim = clear.sheetRim,
+            slider = clear.slider,
+            brightness = clear.brightness,
+            volume = clear.volume,
+            filledLevel = clear.filledLevel,
+            focus = clear.focus,
+            clear = true,
+            water = true,
+        )
+
     val dark =
         GlassQsLook(
             glass =
@@ -255,9 +274,19 @@ internal fun glassAccent(): Brush =
 
 /** The same glass in every system theme. The clear look always has blue as its accent. */
 @Composable
-internal fun GlassQsTheme(dark: Boolean, blueAccent: Boolean, content: @Composable () -> Unit) {
+internal fun GlassQsTheme(
+    dark: Boolean,
+    blueAccent: Boolean,
+    water: Boolean,
+    content: @Composable () -> Unit,
+) {
     val wallpaper = colorResource(android.R.color.system_accent1_400)
-    val look = if (dark) GlassQsColors.dark else GlassQsColors.clear
+    val look =
+        when {
+            dark -> GlassQsColors.dark
+            water -> GlassQsColors.water
+            else -> GlassQsColors.clear
+        }
     val blue = blueAccent || look.clear
     val accent = remember(wallpaper, blue) { GlassQsColors.accent(wallpaper, blue) }
     PlatformTheme(isDarkTheme = true) {

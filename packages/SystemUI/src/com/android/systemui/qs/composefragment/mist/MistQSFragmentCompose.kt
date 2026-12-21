@@ -783,7 +783,11 @@ constructor(
                             Modifier,
                         ) {
                             if (MistQsMode.isGlass) {
-                                GlassQsTheme(axQsViewModel.glassDark, axQsViewModel.glassBlueAccent) {
+                                GlassQsTheme(
+                                    axQsViewModel.glassDark,
+                                    axQsViewModel.glassBlueAccent,
+                                    axQsViewModel.glassWater,
+                                ) {
                                     QuickSettingsElement(sharedLayout = sharedLayout)
                                 }
                             } else {
