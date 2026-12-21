@@ -178,13 +178,17 @@ private fun Modifier.sheetOrder(sheets: GlassQsSheetState?, place: GlassQsCell):
         }
     }
 
-/** @param shape of the glass in the cell, or null if that draws its own backdrop */
+/**
+ * @param shape of the glass in the cell, or null if that draws its own backdrop
+ * @param onScreen whether the page of the cell is shown
+ */
 @Composable
 internal fun Modifier.glassCell(
     grid: GlassQsGrid,
     motion: GlassQsMotion,
     place: GlassQsCell,
     shape: RoundedCornerShape? = GlassShape,
+    onScreen: () -> Boolean = { true },
 ): Modifier {
     val sheets = LocalGlassQsSheets.current
     val placed =
@@ -196,6 +200,7 @@ internal fun Modifier.glassCell(
             grid.length(place.columns),
             grid.length(place.rows),
             inPlace = Modifier.graphicsLayer { sheets?.transform(place, this) },
+            asPicture = onScreen,
         )
     return if (shape == null) placed else placed.glassBackdrop(grid, place, shape)
 }
@@ -209,6 +214,7 @@ internal fun Modifier.glassPlace(
     height: Dp,
     moves: Boolean = true,
     inPlace: Modifier = Modifier,
+    asPicture: () -> Boolean = { false },
 ): Modifier =
     offset(x, y)
         .size(width, height)
@@ -219,6 +225,7 @@ internal fun Modifier.glassPlace(
             fromMiddle = grid.fromMiddle(x + width / 2),
             fromTop = y + height / 2,
             moves = moves,
+            asPicture = asPicture,
         )
 
 /** Like [glassCell], but slides to a new place, and follows the finger while it is dragged. */
@@ -247,6 +254,7 @@ internal fun Modifier.glassMovingCell(
             grid,
             fromMiddle = grid.fromMiddle(x + size / 2),
             fromTop = y + size / 2,
+            asPicture = { true },
         )
         .glassBackdrop(grid, place)
 }

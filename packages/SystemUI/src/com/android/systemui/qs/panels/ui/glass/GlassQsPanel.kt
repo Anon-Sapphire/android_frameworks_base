@@ -414,6 +414,7 @@ internal fun ContentScope.GlassQsPanel(
                                 grid = grid,
                                 motion = motion,
                                 visible = { pager.position > 0f && listening() },
+                                onScreen = { pager.position > 0f },
                                 onOpenBattery = { openSheet(GlassQsSheet.BATTERY, grid.battery) },
                             )
                         }
@@ -551,6 +552,7 @@ private fun GlassQsStatsPage(
     grid: GlassQsGrid,
     motion: GlassQsMotion,
     visible: () -> Boolean,
+    onScreen: () -> Boolean,
     onOpenBattery: () -> Unit,
 ) {
     var info by remember { mutableStateOf(GlassQsInfo()) }
@@ -561,41 +563,41 @@ private fun GlassQsStatsPage(
         info,
         scale = grid.scale,
         onClick = onOpenBattery,
-        modifier = Modifier.glassCell(grid, motion, grid.battery, WideShape),
+        modifier = Modifier.glassCell(grid, motion, grid.battery, WideShape, onScreen),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_memory),
         value = info.memory,
         scale = grid.scale,
         fraction = { info.memoryFraction },
-        modifier = Modifier.glassCell(grid, motion, grid.memory, StatShape),
+        modifier = Modifier.glassCell(grid, motion, grid.memory, StatShape, onScreen),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_internet),
         value = info.speed,
         detail = info.dataToday,
         scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.internet, StatShape),
+        modifier = Modifier.glassCell(grid, motion, grid.internet, StatShape, onScreen),
     )
     GlassQsAppVolumeCard(
         apps = info.apps,
         scale = grid.scale,
         onVolumeChange = stats::setAppVolume,
-        modifier = Modifier.glassCell(grid, motion, grid.apps, WideShape),
+        modifier = Modifier.glassCell(grid, motion, grid.apps, WideShape, onScreen),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_refresh_rate),
         value = info.refreshRate,
         detail = info.refreshMode,
         scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.refreshRate, StatShape),
+        modifier = Modifier.glassCell(grid, motion, grid.refreshRate, StatShape, onScreen),
     )
     GlassQsStatCard(
         title = stringResource(R.string.glass_qs_processor),
         value = info.processor,
         detail = info.processorState,
         scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.processor, StatShape),
+        modifier = Modifier.glassCell(grid, motion, grid.processor, StatShape, onScreen),
     )
 }
 

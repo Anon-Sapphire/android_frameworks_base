@@ -22,6 +22,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -77,6 +78,10 @@ internal class GlassQsMotion(
     private var frame by mutableIntStateOf(0)
     private var rested = true
 
+    /** Whether the elements are on their way or hang on the finger. */
+    var isMoving by mutableStateOf(false)
+        private set
+
     /** How far the panel hangs below its place, in dp. Less than 0 while the spring swings back. */
     var pull by mutableFloatStateOf(0f)
         private set
@@ -124,6 +129,7 @@ internal class GlassQsMotion(
             appearance.reset()
             frame++
             rested = true
+            isMoving = false
             pull = 0f
             pullVelocity = 0f
             scrollPull = 0f
@@ -155,6 +161,7 @@ internal class GlassQsMotion(
         rested = rests
         val pullRests = stepPull(input, steps, delta)
         val moving = !rests || !pullRests
+        isMoving = moving
         if (!moving) settledInput = input
         return moving
     }
@@ -346,6 +353,7 @@ internal fun rememberGlassQsMotion(
  * @param fromMiddle how far the element's centre is right of the middle of the panel
  * @param fromTop distance of the element's centre from the top edge of the panel
  * @param moves whether it moves, or only fades
+ * @param asPicture whether it is drawn once and moved as a picture. It must not draw outside its bounds
  */
 internal fun Modifier.glassQsElement(
     motion: GlassQsMotion,
@@ -353,6 +361,7 @@ internal fun Modifier.glassQsElement(
     fromMiddle: Dp,
     fromTop: Dp,
     moves: Boolean = true,
+    asPicture: () -> Boolean = { false },
 ): Modifier {
     val cornerX = grid.corner.x.value
     val cornerY = grid.corner.y.value
@@ -376,8 +385,11 @@ internal fun Modifier.glassQsElement(
             scaleY = scale * longer
         }
         alpha = appearance * motion.tailAlpha()
-        // Fades each draw on its own instead of through an offscreen buffer per element.
-        compositingStrategy = CompositingStrategy.ModulateAlpha
+        // The bent glass has thousands of points, too many to send to the GPU again for each frame.
+        // At rest there is no next frame, and each draw fades on its own without a buffer.
+        compositingStrategy =
+            if (motion.isMoving && asPicture()) CompositingStrategy.Offscreen
+            else CompositingStrategy.ModulateAlpha
     }
 }
 
