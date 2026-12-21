@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
@@ -34,11 +33,13 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.android.systemui.shade.axion.AxShadeBackdrop
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -140,6 +141,8 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
     /** Pairs of x and y, in pixels of the element. */
     val points = FloatArray(OUTLINE * Rings.size * 2)
     val sources = FloatArray(points.size)
+    /** What the colours of the picture are multiplied with. Dark where the icons and the text are. */
+    val shades = IntArray(points.size / 2)
 
     init {
         val outline = outline(width, height, radius)
@@ -171,6 +174,10 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
                 } else {
                     normalY = 1f
                 }
+                val inner = (inside / (half * SHADE_DEPTH)).coerceIn(0f, 1f)
+                val light = lerp(EDGE_LIGHT, INNER_LIGHT, inner * inner * (3f - 2f * inner))
+                val grey = (light * 255f).roundToInt()
+                shades[at / 2] = android.graphics.Color.rgb(grey, grey, grey)
                 points[at] = centerX + x
                 points[at + 1] = centerY + y
                 sources[at] = centerX + x - (if (x < 0f) -normalX else normalX) * shift
@@ -212,6 +219,10 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
         private const val DEPTH = 0.8f
         private const val POWER = 2f
         private const val INSET = 0.5f
+        /** The edge stays light, so that the bend is seen. The rest is dark enough for white icons. */
+        private const val EDGE_LIGHT = 0.86f
+        private const val INNER_LIGHT = 0.46f
+        private const val SHADE_DEPTH = 0.42f
         private const val ARC = 17
         private const val SIDE = 7
         private const val OUTLINE = 4 * (ARC + SIDE)
@@ -247,7 +258,7 @@ private class GlassQsLens(width: Float, height: Float, radius: Float) {
 private class GlassQsBackdropPainter(water: Boolean) {
     private val paint =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = if (water) WaterColors else StrongColors
+            if (!water) colorFilter = StrongColors
         }
     private val matrix = Matrix()
     private var bitmap: Bitmap? = null
@@ -286,7 +297,7 @@ private class GlassQsBackdropPainter(water: Boolean) {
                 0,
                 lens.sources,
                 0,
-                null,
+                lens.shades,
                 0,
                 GlassQsLens.Triangles,
                 0,
@@ -309,9 +320,6 @@ private val EdgeWidth = 1.dp
 
 /** Instead of the picture, while there is none. */
 private val NoPictureFill = Color.White.copy(alpha = 0.16f)
-
-/** Darker, so that white icons can be read on a light screen. */
-private val WaterColors = LightingColorFilter(0xB8B8B8, 0)
 
 /*
  * The grey tint of the shade (0x4D555555, see HyperScreenshotBlurConfig) is taken out of the picture
