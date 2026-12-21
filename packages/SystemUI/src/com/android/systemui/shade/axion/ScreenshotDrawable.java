@@ -56,7 +56,6 @@ final class ScreenshotDrawable extends Drawable {
     private final Rect mRect;
     private final Paint mLightPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private float mRatio = 1f;
-    private float mClear;
     private final int mSharpScale;
     private final float mBitmapCenterX;
     private final float mBitmapCenterY;
@@ -90,17 +89,10 @@ final class ScreenshotDrawable extends Drawable {
         invalidateSelf();
     }
 
-    /** How much of the soft picture is left out, 0 to 1, so that only the light one is seen. */
-    void setClear(float clear) {
-        if (mClear == clear || light == null) return;
-        mClear = clear;
-        invalidateSelf();
-    }
-
     private void drawPictures(Canvas canvas) {
         float soft = mRatio;
         if (light != null) {
-            soft = Math.max(0f, (mRatio - SOFT_START) / (1f - SOFT_START)) * (1f - mClear);
+            soft = Math.max(0f, (mRatio - SOFT_START) / (1f - SOFT_START));
             if (soft < 1f && !light.isRecycled()) {
                 mLightPaint.setAlpha(Math.round(255f * Math.min(1f, mRatio / LIGHT_END)));
                 canvas.drawBitmap(light, null, mRect, mLightPaint);

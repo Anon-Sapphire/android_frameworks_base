@@ -15,9 +15,8 @@ import android.graphics.Bitmap;
  * Three box-blur passes approximate a gaussian; edges are clamped like TileMode.CLAMP.
  */
 final class AxBlur {
-    /** Blur of the light bitmap, in its own pixels: while the blur grows, or to look at for longer. */
+    /** Blur of the light bitmap, in its own pixels. */
     static final float LIGHT_SIGMA = 1.5f;
-    static final float LIGHT_SIGMA_BEHIND_CLEAR = 2.4f;
 
     private AxBlur() {}
 

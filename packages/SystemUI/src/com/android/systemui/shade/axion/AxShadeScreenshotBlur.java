@@ -5,7 +5,6 @@
 
 package com.android.systemui.shade.axion;
 
-import android.animation.ValueAnimator;
 import android.app.KeyguardManager;
 import android.content.ContentResolver;
 import android.os.SystemProperties;
@@ -68,9 +67,6 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static boolean sContentGone;
     /** How much of the iOS style panel is seen while it closes, or -1 while it does not close. */
     private static float sPanelAlpha = -1f;
-    /** Quick Settings with clear glass are open: the screen behind is only a little soft. */
-    private static boolean sQsClear;
-    private static final long CLEAR_MILLIS = 180L;
 
     private final Context mContext;
     private final ScreenshotDrawableHelper mHelper;
@@ -84,8 +80,6 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** The panel is closed: the ratio springs to 0, then the screenshot is destroyed. */
     private boolean mReleaseWhenSettled;
     private final AxBlurSpring mSpring;
-    private float mClear;
-    private ValueAnimator mClearAnimator;
 
     private final ContentObserver mObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
         @Override
@@ -183,36 +177,6 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         }
     }
 
-    /** Main thread only. Quick Settings with clear glass are open, or not any more. */
-    public static void setQsClear(boolean clear) {
-        if (sQsClear == clear) return;
-        sQsClear = clear;
-        final AxShadeScreenshotBlur blur = sInstance;
-        if (blur != null) blur.updateClear();
-    }
-
-    private void updateClear() {
-        final float target = sQsClear ? 1f : 0f;
-        if (mClearAnimator != null) mClearAnimator.cancel();
-        final boolean seen = mCaptured && !mReleaseWhenSettled && mSpring.value() > 0.3f;
-        if (!seen) {
-            // What still fades out keeps its look. A new picture starts with the right one.
-            if (sQsClear || !mCaptured) showClear(target);
-            return;
-        }
-        mClearAnimator = ValueAnimator.ofFloat(mClear, target).setDuration(CLEAR_MILLIS);
-        mClearAnimator.addUpdateListener(
-                animator -> showClear((float) animator.getAnimatedValue()));
-        mClearAnimator.start();
-    }
-
-    private void showClear(float clear) {
-        mClear = clear;
-        if (mBackgroundView.getBackground() instanceof ScreenshotDrawable drawable) {
-            drawable.setClear(clear);
-        }
-    }
-
     private void setEnabled(boolean enabled) {
         mEnabled = enabled;
         sEnabled = enabled;
@@ -304,8 +268,6 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 mBackgroundView.setVisibility(View.INVISIBLE);
             } else {
                 mBackgroundView.setBackground(drawable);
-                if (mClearAnimator != null) mClearAnimator.cancel();
-                showClear(sQsClear ? 1f : 0f);
                 // It comes a few frames late: start from the sharp screen instead of jumping in.
                 if (drawable.light != null && !mReleaseWhenSettled) mSpring.restart();
                 showRatio(Math.max(0f, Math.min(1f, mSpring.value())));

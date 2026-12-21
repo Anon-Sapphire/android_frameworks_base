@@ -187,8 +187,7 @@ final class ScreenshotDrawableHelper {
             // AOSP: blur and tint ONCE on a small copy instead of a RenderEffect on every frame.
             // SurfaceFlinger turns a blur RADIUS into a gaussian sigma like this; the blur ratio is a radius.
             final float sigma = 0.57735f * ((float) HyperScreenshotBlurConfig.ratio(mContext) / scale) + 0.5f;
-            final float light = clear ? AxBlur.LIGHT_SIGMA_BEHIND_CLEAR
-                    : MistQsMode.isGlass() ? AxBlur.LIGHT_SIGMA : 0f;
+            final float light = MistQsMode.isGlass() ? AxBlur.LIGHT_SIGMA : 0f;
             final Bitmap[] blurred = AxBlur.blurAndTint(
                     bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, light);
             if (blurred != null) {
