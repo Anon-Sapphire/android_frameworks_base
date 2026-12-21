@@ -72,14 +72,18 @@ internal class GlassQsLook(
     val filledLevel: Color = Color.White,
     /** Focus while it is on, or null for the accent. */
     val focus: LunarisQsGradient? = null,
-    /** White tiles with coloured icons, and music without a wave. */
+    /** White or coloured tiles, and music without a wave. */
     val clear: Boolean,
     /** The glass shows the sharp screen, bent at its edge. */
     val water: Boolean = false,
 ) {
     /** A tile of its own that is on, or null for the accent. */
     fun tile(spec: String): LunarisQsGradient? =
-        if (clear) GlassQsColors.whiteTile(spec) else null
+        when {
+            water -> GlassQsColors.colorTile(spec)
+            clear -> GlassQsColors.whiteTile(spec)
+            else -> null
+        }
 
     /** A round switch on a card that is on, or null for the accent. */
     fun switch(spec: String): LunarisQsGradient? =
@@ -104,6 +108,7 @@ internal object GlassQsColors {
     private val Green = Color(0xFF28B54D)
     private val Sky = Color(0xFF2FA9E6)
     private val Purple = Color(0xFF8A55D0)
+    private val Indigo = Color(0xFF5E5CE6)
 
     private val IconColors =
         mapOf(
@@ -139,6 +144,23 @@ internal object GlassQsColors {
     fun whiteTile(spec: String): LunarisQsGradient {
         val color = IconColors[spec] ?: Sky
         return whiteTiles.getOrPut(color) { white(color) }
+    }
+
+    /** Coloured glass with a white icon. */
+    private fun colored(color: Color) =
+        lunarisQsActiveFill(
+            startColor = Color.White.copy(alpha = 0.2f).compositeOver(color).copy(alpha = 0.92f),
+            endColor = Color.Black.copy(alpha = 0.07f).compositeOver(color).copy(alpha = 0.84f),
+            contentColor = Color.White,
+            rotation = 90,
+        )
+
+    private val colorTiles = HashMap<Color, LunarisQsGradient>()
+
+    /** Called while composing, which happens on the main thread. */
+    fun colorTile(spec: String): LunarisQsGradient {
+        val color = IconColors[spec] ?: Sky
+        return colorTiles.getOrPut(color) { colored(if (color == Color.Black) Indigo else color) }
     }
 
     val green = lunarisQsActiveFill(Color(0xFF34D15F), Color(0xFF1FB84A), Color.White, rotation = 90)
@@ -180,7 +202,7 @@ internal object GlassQsColors {
             brightness = clear.brightness,
             volume = clear.volume,
             filledLevel = clear.filledLevel,
-            focus = clear.focus,
+            focus = colored(Purple),
             clear = true,
             water = true,
         )
