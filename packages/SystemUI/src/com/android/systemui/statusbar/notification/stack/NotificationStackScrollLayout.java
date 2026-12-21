@@ -317,6 +317,8 @@ public class NotificationStackScrollLayout
     protected boolean mScrollingEnabled;
     protected FooterView mFooterView;
     private boolean mFooterReplaced;
+    /** Where the buttons that replace the footer are in the window, empty while not shown. */
+    private final Rect mFixedButtons = new Rect();
     /** Height of the fixed buttons and a gap above them, see GlassNotificationCenter. */
     private static final float FIXED_BUTTONS_ROOM_DP = 84f;
     private static final float FIXED_BUTTONS_GAP_DP = 4f;
@@ -4208,6 +4210,12 @@ public class NotificationStackScrollLayout
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        // The buttons are in the panel below this view, and a long list reaches over them.
+        if (ev.getActionMasked() == ACTION_DOWN && mFooterReplaced
+                && mStatusBarState == StatusBarState.SHADE
+                && mFixedButtons.contains((int) ev.getRawX(), (int) ev.getRawY())) {
+            return false;
+        }
         if (mColorOsRevealAnimator.shouldBlockTouch()) {
             mDynamicBarMediaTouchActive = false;
             return false;
@@ -5670,6 +5678,11 @@ public class NotificationStackScrollLayout
         mFooterView = footerView;
         mFooterView.setReplaced(mFooterReplaced);
         addView(mFooterView, index);
+    }
+
+    /** Leaves touches that begin inside these bounds in the window to the view below. */
+    public void setFixedButtonsBounds(int left, int top, int right, int bottom) {
+        mFixedButtons.set(left, top, right, bottom);
     }
 
     /** See {@link FooterView#setReplaced}. */

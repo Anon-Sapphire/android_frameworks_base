@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -148,6 +151,7 @@ constructor(
                         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
                         observer = null
                         stackController.get().view.setFooterReplaced(false)
+                        stackController.get().view.setFixedButtonsBounds(0, 0, 0, 0)
                     }
                 }
             )
@@ -158,7 +162,7 @@ constructor(
     @Composable
     private fun Buttons(shown: Boolean) {
         // The height stays the same, so that showing the buttons does not lay the shade out again.
-        Box(Modifier.fillMaxWidth().height(76.dp)) {
+        Box(Modifier.fillMaxWidth().height(76.dp), contentAlignment = Alignment.TopCenter) {
             AnimatedVisibility(visible = shown, enter = fadeIn(), exit = fadeOut()) {
                 val clearable by
                     notifications.hasClearableNotifications.collectAsStateWithLifecycle(
@@ -168,9 +172,23 @@ constructor(
                     notifications.hasNonClearableSilentNotifications.collectAsStateWithLifecycle(
                         initialValue = false
                     )
+                DisposableEffect(Unit) {
+                    onDispose { stackController.get().view.setFixedButtonsBounds(0, 0, 0, 0) }
+                }
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    Modifier.onGloballyPositioned {
+                        val bounds = it.boundsInWindow()
+                        stackController
+                            .get()
+                            .view
+                            .setFixedButtonsBounds(
+                                bounds.left.toInt(),
+                                bounds.top.toInt(),
+                                bounds.right.toInt(),
+                                bounds.bottom.toInt(),
+                            )
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     PillButton(stringResource(R.string.glass_qs_notification_settings)) {
                         openSettings()
