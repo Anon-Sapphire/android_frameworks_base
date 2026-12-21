@@ -25,6 +25,8 @@ final class AxBlur {
      */
     static final int CLEAR_SHRINK = 2;
     private static final float CLEAR_SIGMA = 1.2f;
+    /** Its colours are made stronger, once for both pictures. 256 is no change. */
+    private static final int CLEAR_SATURATION = 371;
     /** The same for the small round tiles, made from the picture above. Only soft colours are left. */
     private static final int DROP_SHRINK = 2;
     private static final float DROP_SIGMA = 2f;
@@ -68,9 +70,11 @@ final class AxBlur {
             }
             boxBlur3(px, w, h, sigma / shrink);
             tint(px, tintArgb);
-            final Bitmap clearBitmap = clear ? smallCopy(soft, CLEAR_SHRINK, CLEAR_SIGMA) : null;
+            final Bitmap clearBitmap = clear ? smallCopy(soft, CLEAR_SHRINK, CLEAR_SIGMA,
+                    CLEAR_SATURATION) : null;
             return new Bitmap[] {Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), lightBitmap,
-                    clearBitmap, clear ? smallCopy(clearBitmap, DROP_SHRINK, DROP_SIGMA) : null};
+                    clearBitmap, clear ? smallCopy(clearBitmap, DROP_SHRINK, DROP_SIGMA, 256)
+                            : null};
         } catch (Throwable t) {
             return null;
         } finally {
@@ -80,7 +84,7 @@ final class AxBlur {
     }
 
     /** Leaves {@code source} as it is. {@code sigma} is measured in pixels of the copy. */
-    private static Bitmap smallCopy(Bitmap source, int shrink, float sigma) {
+    private static Bitmap smallCopy(Bitmap source, int shrink, float sigma, int saturation) {
         final int w = Math.max(1, source.getWidth() / shrink);
         final int h = Math.max(1, source.getHeight() / shrink);
         final Bitmap small = Bitmap.createScaledBitmap(source, w, h, true);
@@ -88,7 +92,26 @@ final class AxBlur {
         small.getPixels(px, 0, w, 0, 0, w, h);
         if (small != source) small.recycle();
         boxBlur3(px, w, h, sigma);
+        if (saturation != 256) saturate(px, saturation);
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    private static void saturate(int[] px, int amount) {
+        for (int i = 0; i < px.length; i++) {
+            final int c = px[i];
+            final int r = (c >> 16) & 255;
+            final int g = (c >> 8) & 255;
+            final int b = c & 255;
+            final int grey = (r * 54 + g * 183 + b * 19) >> 8;
+            px[i] = 0xFF000000
+                    | (channel(grey + (((r - grey) * amount) >> 8)) << 16)
+                    | (channel(grey + (((g - grey) * amount) >> 8)) << 8)
+                    | channel(grey + (((b - grey) * amount) >> 8));
+        }
+    }
+
+    private static int channel(int value) {
+        return value < 0 ? 0 : Math.min(value, 255);
     }
 
     private static void boxBlur3(int[] px, int w, int h, float sigma) {

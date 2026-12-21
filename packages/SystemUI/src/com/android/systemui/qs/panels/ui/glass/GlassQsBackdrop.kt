@@ -74,7 +74,7 @@ internal fun rememberGlassQsBackdrop(scroll: () -> Int): GlassQsBackdrop {
 }
 
 /**
- * Draws what is behind [place] in stronger colours, below the glass, and a thin light edge. Each
+ * Draws what is behind [place] in stronger colours, below the glass, and the light on it above. Each
  * element keeps its part while it moves in, so the animation does not draw it again. While there is
  * no still picture only the edge is drawn, and nothing in the dark look, which has its own.
  */
@@ -96,13 +96,19 @@ internal fun Modifier.glassBackdrop(
         val clear = if (small) soft?.drops ?: soft?.sharp else soft?.sharp
         val picture = if (water) clear ?: soft else soft
         val radius = cornerRadius(shape, size)
-        val lens = if (water) GlassQsLens(size.width, size.height, radius, small) else null
+        val lens =
+            if (water) {
+                GlassQsLens(size.width, size.height, radius, small, LightWidth.toPx())
+            } else {
+                null
+            }
         val rest = grid.bounds(place, this, 0)
         val edgeWidth = EdgeWidth.toPx()
-        val edge = Brush.linearGradient(EdgeColors, Offset.Zero, Offset(size.width, size.height))
+        val edgeColors = if (water) WaterEdgeColors else EdgeColors
+        val edge = Brush.linearGradient(edgeColors, Offset.Zero, Offset(size.width, size.height))
         val edgeSize = Size(size.width - edgeWidth, size.height - edgeWidth)
         val edgeRadius = CornerRadius((radius - edgeWidth / 2f).coerceAtLeast(0f))
-        onDrawBehind {
+        onDrawWithContent {
             if (picture != null) {
                 val left = rest.left - picture.left
                 val top = rest.top - backdrop.scroll() - picture.top
@@ -121,6 +127,9 @@ internal fun Modifier.glassBackdrop(
             } else if (water) {
                 drawRoundRect(NoPictureFill, cornerRadius = CornerRadius(radius))
             }
+            // The light lies on the glass, also where a tile is on.
+            drawContent()
+            if (lens != null) drawIntoCanvas { painter.drawLight(it.nativeCanvas, lens) }
             drawRoundRect(
                 edge,
                 topLeft = Offset(edgeWidth / 2f, edgeWidth / 2f),
@@ -140,12 +149,20 @@ private fun Density.cornerRadius(shape: RoundedCornerShape, size: Size) =
  * from, which is further inside the closer they are to the edge. So the picture is bent there like
  * in a drop of water, and still costs one texture read per pixel and no shader.
  */
-private class GlassQsLens(width: Float, height: Float, radius: Float, small: Boolean) {
+private class GlassQsLens(
+    width: Float,
+    height: Float,
+    radius: Float,
+    small: Boolean,
+    lightWidth: Float,
+) {
     /** Pairs of x and y, in pixels of the element. */
     val points = FloatArray(OUTLINE * Rings.size * 2)
     val sources = FloatArray(points.size)
     /** What the colours of the picture are multiplied with. Dark where the icons and the text are. */
     val shades = IntArray(points.size / 2)
+    /** White that lies over the picture: light on the edge, most at the top left, and a soft shine. */
+    val lights = IntArray(points.size / 2)
 
     init {
         val outline = outline(width, height, radius)
@@ -154,6 +171,7 @@ private class GlassQsLens(width: Float, height: Float, radius: Float, small: Boo
         val half = minOf(centerX, centerY)
         val depth = half * DEPTH
         val power = if (small) SMALL_POWER else POWER
+        val rim = minOf(half * 0.5f, lightWidth)
         val innerLight = if (small) SMALL_INNER_LIGHT else INNER_LIGHT
         var at = 0
         for (ring in Rings) {
@@ -183,6 +201,21 @@ private class GlassQsLens(width: Float, height: Float, radius: Float, small: Boo
                 val light = lerp(EDGE_LIGHT, innerLight, inner * inner * (3f - 2f * inner))
                 val grey = (light * 255f).roundToInt()
                 shades[at / 2] = android.graphics.Color.rgb(grey, grey, grey)
+                val towards =
+                    (if (x < 0f) -normalX else normalX) * LIGHT_X +
+                        (if (y < 0f) -normalY else normalY) * LIGHT_Y
+                val facing = towards * towards * (if (towards > 0f) 1f else BACK_LIGHT)
+                val fall = (1f - inside / rim).coerceIn(0f, 1f)
+                val shine = (1f - (centerY + y) / (height * SHINE_HEIGHT)).coerceIn(0f, 1f)
+                val white =
+                    fall * fall * fall * (RIM_LIGHT + RIM_FACING * facing) + SHINE * shine * shine
+                lights[at / 2] =
+                    android.graphics.Color.argb(
+                        (white.coerceIn(0f, 1f) * 255f).roundToInt(),
+                        255,
+                        255,
+                        255,
+                    )
                 points[at] = centerX + x
                 points[at + 1] = centerY + y
                 sources[at] = centerX + x - (if (x < 0f) -normalX else normalX) * shift
@@ -230,6 +263,14 @@ private class GlassQsLens(width: Float, height: Float, radius: Float, small: Boo
         private const val INNER_LIGHT = 0.46f
         private const val SMALL_INNER_LIGHT = 0.5f
         private const val SHADE_DEPTH = 0.42f
+        /** Where the light comes from, and how much of it gets through to the other side. */
+        private const val LIGHT_X = -0.6f
+        private const val LIGHT_Y = -0.8f
+        private const val BACK_LIGHT = 0.55f
+        private const val RIM_LIGHT = 0.07f
+        private const val RIM_FACING = 0.7f
+        private const val SHINE = 0.13f
+        private const val SHINE_HEIGHT = 0.6f
         private const val ARC = 17
         private const val SIDE = 7
         private const val OUTLINE = 4 * (ARC + SIDE)
@@ -267,9 +308,28 @@ private class GlassQsBackdropPainter(water: Boolean) {
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             if (!water) colorFilter = StrongColors
         }
+    private val lightPaint = Paint().apply { color = android.graphics.Color.WHITE }
     private val matrix = Matrix()
     private var bitmap: Bitmap? = null
     private var shader: BitmapShader? = null
+
+    /** Lays the light of the glass over the picture. One plain layer, no shader and no texture. */
+    fun drawLight(canvas: android.graphics.Canvas, lens: GlassQsLens) {
+        canvas.drawVertices(
+            android.graphics.Canvas.VertexMode.TRIANGLES,
+            lens.points.size,
+            lens.points,
+            0,
+            null,
+            0,
+            lens.lights,
+            0,
+            GlassQsLens.Triangles,
+            0,
+            GlassQsLens.Triangles.size,
+            lightPaint,
+        )
+    }
 
     /** [left] and [top] are the place of the element in the picture, in screen pixels. */
     fun draw(
@@ -323,7 +383,17 @@ private val EdgeColors =
         Color.White.copy(alpha = 0.14f),
         Color.White.copy(alpha = 0.45f),
     )
+private val WaterEdgeColors =
+    listOf(
+        Color.White.copy(alpha = 0.9f),
+        Color.White.copy(alpha = 0.16f),
+        Color.White.copy(alpha = 0.14f),
+        Color.White.copy(alpha = 0.55f),
+    )
 private val EdgeWidth = 1.dp
+
+/** How far the light on the edge reaches into the glass. */
+private val LightWidth = 14.dp
 
 /** Elements up to this size show the softer picture. */
 private val SmallSize = 90.dp
