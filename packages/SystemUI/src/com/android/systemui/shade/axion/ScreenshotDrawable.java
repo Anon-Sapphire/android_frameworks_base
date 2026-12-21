@@ -89,6 +89,16 @@ final class ScreenshotDrawable extends Drawable {
         invalidateSelf();
     }
 
+    /** Whether nothing behind can be seen through the picture, drawn in an area of this size. */
+    boolean covers(int width, int height) {
+        if (!blurred || bitmap.isRecycled() || mRect.right < width || mRect.bottom < height) {
+            return false;
+        }
+        if (light == null ? mRatio < 1f : mRatio < LIGHT_END || light.isRecycled()) return false;
+        final Display display = mContext.getDisplay();
+        return display != null && display.getRotation() == mInitRotation;
+    }
+
     private void drawPictures(Canvas canvas) {
         float soft = mRatio;
         if (light != null) {

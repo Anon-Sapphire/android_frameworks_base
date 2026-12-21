@@ -18,9 +18,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.SurfaceControl;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewRootImpl;
+import android.view.ViewTreeObserver;
 
 import com.android.systemui.qs.flags.MistQsMode;
 import com.android.systemui.shade.ShadeExpansionChangeEvent;
@@ -80,6 +82,14 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** The panel is closed: the ratio springs to 0, then the screenshot is destroyed. */
     private boolean mReleaseWhenSettled;
     private final AxBlurSpring mSpring;
+    private final View mShadeView;
+    /** The window is marked as opaque. */
+    private boolean mOpaque;
+    private boolean mMarksOpaque;
+    private final ViewTreeObserver.OnPreDrawListener mOpaqueUpdater = () -> {
+        updateOpaque();
+        return true;
+    };
 
     private final ContentObserver mObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
         @Override
@@ -125,6 +135,21 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 AxShadeBackdrop.setQsPicture(null);
             }
         });
+        mShadeView = shadeView;
+        mBackgroundView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View view) {
+                view.getViewTreeObserver().addOnPreDrawListener(mOpaqueUpdater);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View view) {
+                view.getViewTreeObserver().removeOnPreDrawListener(mOpaqueUpdater);
+            }
+        });
+        if (mBackgroundView.isAttachedToWindow()) {
+            mBackgroundView.getViewTreeObserver().addOnPreDrawListener(mOpaqueUpdater);
+        }
         sShadeView = shadeView;
         sInstance = this;
         context.getContentResolver().registerContentObserver(
@@ -175,6 +200,36 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 && !sContentGone) {
             blur.mSpring.animateTo(blur.blurRatio(blur.mLastFraction));
         }
+    }
+
+    /**
+     * While the picture covers the whole screen the window is marked as opaque, together with the
+     * frame that shows it. The windows behind are left out then. There are few enough windows left
+     * for the display hardware to put them together, which the GPU had to do before in every frame.
+     */
+    private void updateOpaque() {
+        final ViewRootImpl root = mBackgroundView.getViewRootImpl();
+        final SurfaceControl surface = root == null ? null : root.getSurfaceControl();
+        if (surface == null || !surface.isValid()) {
+            mOpaque = false;
+            return;
+        }
+        final boolean opaque = mMarksOpaque && isScreenCovered();
+        if (opaque == mOpaque) return;
+        mOpaque = opaque;
+        root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, opaque));
+    }
+
+    private boolean isScreenCovered() {
+        return mBackgroundView.getVisibility() == View.VISIBLE
+                && mBackgroundView.getBackground() instanceof ScreenshotDrawable drawable
+                && mBackgroundView.getAlpha() == 1f
+                && mBackgroundView.getWidth() == mShadeView.getWidth()
+                && mBackgroundView.getHeight() == mShadeView.getHeight()
+                && mShadeView.getVisibility() == View.VISIBLE
+                && mShadeView.getAlpha() == 1f
+                && mShadeView.getMatrix().isIdentity()
+                && drawable.covers(mShadeView.getWidth(), mShadeView.getHeight());
     }
 
     private void setEnabled(boolean enabled) {
@@ -229,6 +284,9 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                     Log.d(TAG, "not a shade pull, skipping (fraction=" + fraction + ")");
                 } else {
                     mCaptured = true;
+                    // For comparing with and without it on a device.
+                    mMarksOpaque = SystemProperties.getBoolean(
+                            "debug.sysui.screenshot_blur.opaque", true);
                     Log.d(TAG, "pull started, capturing (fraction=" + fraction + ")");
                     mSpring.setTo(0f);
                     // No live blur until the picture is there, it would be seen to change.
