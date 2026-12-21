@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -82,6 +83,12 @@ internal class GlassQsGrid(
     private val gridTop =
         if (landscape) topPadding + TopRowHeight + StatusRowGap
         else statusTop + StatusRowHeight + StatusRowGap
+
+    /** The top right corner of the tiles: right of the middle, and below the top edge. */
+    val corner = DpOffset(contentWidth / 2, gridTop)
+
+    /** What distances from [corner] are measured in: four columns. */
+    val cornerUnit: Dp = cell * 4 + gap * 3
 
     val connections = GlassQsCell(0, 0, 2, 2)
     val media = GlassQsCell(2, 0, 2, 2)
@@ -208,6 +215,7 @@ internal fun Modifier.glassPlace(
         .then(inPlace)
         .glassQsElement(
             motion,
+            grid,
             fromMiddle = grid.fromMiddle(x + width / 2),
             fromTop = y + height / 2,
             moves = moves,
@@ -236,6 +244,7 @@ internal fun Modifier.glassMovingCell(
         .graphicsLayer { sheets?.transform(place, this) }
         .glassQsElement(
             motion,
+            grid,
             fromMiddle = grid.fromMiddle(x + size / 2),
             fromTop = y + size / 2,
         )

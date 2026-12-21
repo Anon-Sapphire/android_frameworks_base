@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -36,18 +37,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.android.systemui.shade.axion.AxShadeScreenshotBlur
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlinx.coroutines.flow.first
 
 /**
- * Brings the panel in like an elastic band that is let go. While the finger is down the whole
- * panel hangs on it, lower and a little longer, and swings back into place when it is let go. It goes
- * away faster.
+ * Brings the tiles in one after the other. They come out of the top corner, smaller at first, those
+ * close to it before the others, and swing into place. They go back there together, and faster.
  *
- * The progress of the shade is the only input, so a pull can stop or turn around at any point.
- * Elements move with layer transforms only, and no frame is requested once the panel rests.
+ * The progress of the shade only says whether the panel comes or goes, so a pull can turn around at
+ * any point. While the open panel is pulled further it hangs on the finger. Elements move with layer
+ * transforms only, and no frame is requested once the panel rests.
  */
 @Stable
 internal class GlassQsMotion(
@@ -56,22 +60,22 @@ internal class GlassQsMotion(
     private val overPull: () -> Float,
     private val density: Float,
 ) : NestedScrollConnection {
-    private var lastProgress = progress().coerceIn(0f, 1f)
+    /** The furthest point of the shade since the panel last turned around. */
+    private var turn = progress().coerceIn(0f, 1f)
+    private var showing = turn >= 1f
+    private var shownSeconds = 0f
     private var settledInput: Input? = null
-    /** The pull that opens the panel is still going on. */
-    private var opening = false
-    private var sawFinger = false
     private var pullVelocity = 0f
     /** How far the open panel was pulled down by the finger, in pixels. */
     private var scrollPull by mutableFloatStateOf(0f)
-    private var velocity = 0f
-    private var closing = false
-    /** 0 while opening, 1 while closing, blended so that turning around does not jump. */
-    private var closeBlend = 0f
 
-    /** 0 is gone, 1 is in place. Slightly more while the spring swings. */
-    var value by mutableFloatStateOf(target(lastProgress))
-        private set
+    /** Springs for steps of the distance from the corner. Elements in between are mixed from two. */
+    private val sideways = Springs(turn >= 1f)
+    private val downwards = Springs(turn >= 1f)
+    private val appearance = Springs(turn >= 1f)
+    /** Read by the layers, so that they are placed again after each step. */
+    private var frame by mutableIntStateOf(0)
+    private var rested = true
 
     /** How far the panel hangs below its place, in dp. Less than 0 while the spring swings back. */
     var pull by mutableFloatStateOf(0f)
@@ -79,6 +83,15 @@ internal class GlassQsMotion(
 
     /** Fades the last bit out so that nothing pops when the shade hides its content. */
     fun tailAlpha(): Float = (progress() / TAIL_PROGRESS).coerceIn(0f, 1f)
+
+    /** 0 is at the corner and 1 in place, for an element at [distance] from the corner. */
+    fun sidewaysAt(distance: Float): Float = frame.let { sideways.at(distance) }
+
+    fun downwardsAt(distance: Float): Float = frame.let { downwards.at(distance) }
+
+    /** 0 is gone and small, 1 is there. */
+    fun appearanceAt(distance: Float): Float =
+        frame.let { appearance.at(distance).coerceIn(0f, 1f) }
 
     suspend fun run() {
         while (true) {
@@ -104,12 +117,13 @@ internal class GlassQsMotion(
         val input = input()
         val current = input.progress
         if (current <= 0f) {
-            value = 0f
-            velocity = 0f
-            closing = false
-            closeBlend = 0f
-            lastProgress = 0f
-            opening = false
+            turn = 0f
+            showing = false
+            sideways.reset()
+            downwards.reset()
+            appearance.reset()
+            frame++
+            rested = true
             pull = 0f
             pullVelocity = 0f
             scrollPull = 0f
@@ -117,51 +131,51 @@ internal class GlassQsMotion(
             AxShadeScreenshotBlur.setPanelAlpha(-1f)
             return false
         }
-        if (lastProgress <= 0f) {
-            opening = true
-            sawFinger = false
-        }
-        if (input.tracking) sawFinger = true else if (sawFinger || current >= 1f) opening = false
-        if (current >= 1f) {
-            closing = false
-        } else if (current != lastProgress) {
-            closing = current < lastProgress
-        }
-        lastProgress = current
+        updateShowing(current)
+        // The blur behind goes with the tiles, see AxShadeScreenshotBlur.
+        AxShadeScreenshotBlur.setPanelAlpha(if (showing) -1f else 0f)
 
-        val goal = if (closing) 1f else 0f
-        closeBlend += (goal - closeBlend) * minOf(1f, seconds * BLEND_SPEED)
-        if (abs(goal - closeBlend) < 0.01f) closeBlend = goal
-
-        val stiffness = OPEN_STIFFNESS + (CLOSE_STIFFNESS - OPEN_STIFFNESS) * closeBlend
-        val damping = OPEN_DAMPING + (CLOSE_DAMPING - OPEN_DAMPING) * closeBlend
+        shownSeconds += seconds
         val steps = (seconds / MAX_STEP_SECONDS).toInt() + 1
         val delta = seconds / steps
-        val target = target(current)
-        var position = value
-        repeat(steps) {
-            velocity += ((target - position) * stiffness - velocity * damping) * delta
-            position += velocity * delta
+        var rests = true
+        for (index in 0 until STEPS) {
+            val waits = showing && shownSeconds < index * STEP_DISTANCE * DELAY_SECONDS
+            val target = if (showing && !waits) 1f else 0f
+            if (waits) rests = false
+            val side = if (showing) SidewaysIn else SidewaysOut
+            val down = if (showing) DownwardsIn else DownwardsOut
+            val appear = if (showing) AppearanceIn else AppearanceOut
+            rests = sideways.step(index, target, side, steps, delta) && rests
+            rests = downwards.step(index, target, down, steps, delta) && rests
+            rests = appearance.step(index, target, appear, steps, delta) && rests
         }
-        val rests = abs(target - position) < REST_DISTANCE && abs(velocity) < REST_VELOCITY
-        if (rests) {
-            position = target
-            velocity = 0f
-        }
-        value = position
-        // The blur behind fades with the tiles while it closes, see AxShadeScreenshotBlur.
-        AxShadeScreenshotBlur.setPanelAlpha(if (closeBlend >= 0.5f) elementAlpha(position) else -1f)
+        // Nothing to place again while only the shade behind still closes.
+        if (!rests || !rested) frame++
+        rested = rests
         val pullRests = stepPull(input, steps, delta)
-        val moving = !rests || !pullRests || closeBlend != goal
+        val moving = !rests || !pullRests
         if (!moving) settledInput = input
         return moving
     }
 
+    /** A finger that shakes a little does not turn the panel around. */
+    private fun updateShowing(current: Float) {
+        val turns =
+            if (showing) current < turn - TURN_PROGRESS
+            else current >= 1f || current > turn + if (turn <= 0f) 0f else TURN_PROGRESS
+        if (turns) {
+            showing = !showing
+            shownSeconds = 0f
+            turn = current
+        } else {
+            turn = if (showing) maxOf(turn, current) else minOf(turn, current)
+        }
+    }
+
     /** Follows the finger closely, and swings back once it is gone. Returns whether the panel rests. */
     private fun stepPull(input: Input, steps: Int, delta: Float): Boolean {
-        val byOpening =
-            if (opening && input.tracking) (input.progress - PULL_START) * OPEN_TRAVEL_DP else 0f
-        val finger = maxOf(byOpening, input.pull / density)
+        val finger = input.pull / density
         val held = finger > 0f
         val goal = if (held) MAX_PULL_DP * (1f - exp(-finger / PULL_SOFTNESS_DP)) else 0f
         val stiffness = if (held) HELD_STIFFNESS else SWING_STIFFNESS
@@ -193,7 +207,7 @@ internal class GlassQsMotion(
         available: Offset,
         source: NestedScrollSource,
     ): Offset {
-        val open = !opening && progress() >= 1f
+        val open = progress() >= 1f
         if (source != NestedScrollSource.UserInput || available.y <= 0f || !open) {
             return Offset.Zero
         }
@@ -210,23 +224,7 @@ internal class GlassQsMotion(
     /** @param pull how far the open panel is pulled, in pixels */
     private data class Input(val progress: Float, val tracking: Boolean, val pull: Float)
 
-    private fun target(progress: Float): Float {
-        val open = (progress / OPEN_SPAN).coerceIn(0f, 1f)
-        return open + (progress - open) * closeBlend
-    }
-
     private companion object {
-        /** Swings an eighth too far once, like a band that was let go. */
-        const val OPEN_STIFFNESS = 300f
-        const val OPEN_DAMPING = 19.4f
-        const val CLOSE_STIFFNESS = 900f
-        const val CLOSE_DAMPING = 58f
-        /** Part of the shade's travel that opens the panel, so that a short pull is enough. */
-        const val OPEN_SPAN = 0.45f
-        const val BLEND_SPEED = 12f
-        /** Where the finger is when the panel starts to hang on it, as a part of the travel. */
-        const val PULL_START = 0.1f
-        const val OPEN_TRAVEL_DP = 700f
         const val MAX_PULL_DP = 104f
         const val PULL_SOFTNESS_DP = 260f
         const val HELD_STIFFNESS = 900f
@@ -237,11 +235,81 @@ internal class GlassQsMotion(
         const val PULL_REST_DISTANCE = 0.05f
         const val PULL_REST_VELOCITY = 1f
         const val TAIL_PROGRESS = 0.06f
-        const val REST_DISTANCE = 0.0003f
-        const val REST_VELOCITY = 0.004f
+        const val TURN_PROGRESS = 0.015f
+        /** Later start of an element that is one panel width away from the corner. */
+        const val DELAY_SECONDS = 0.083f
         const val FIRST_FRAME_SECONDS = 1f / 120f
         const val MAX_FRAME_SECONDS = 0.034f
         const val MAX_STEP_SECONDS = 1f / 240f
+    }
+}
+
+/** How many distances from the corner have springs of their own, and how far those are apart. */
+private const val STEPS = 13
+private const val STEP_DISTANCE = 0.2f
+
+/** Stiffness and damping for each step of the distance, which is in widths of the panel. */
+private class SpringSet(ratio: (Float) -> Float, seconds: (Float) -> Float) {
+    val stiffness = FloatArray(STEPS)
+    val damping = FloatArray(STEPS)
+
+    init {
+        for (index in 0 until STEPS) {
+            val distance = minOf(index * STEP_DISTANCE, 1.2f)
+            val speed = 2f * PI.toFloat() * SPEED / seconds(distance)
+            stiffness[index] = speed * speed
+            damping[index] = 2f * ratio(distance) * speed
+        }
+    }
+
+    private companion object {
+        const val SPEED = 1.2f
+    }
+}
+
+// The same springs as MiuiQsMotion while the tiles come in.
+private val SidewaysIn = SpringSet({ lerp(0.8f, 0.95f, it) }, { lerp(0.3f, 0.55f, it) })
+private val DownwardsIn = SpringSet({ lerp(0.6f, 0.95f, it) }, { lerp(0.35f, 0.45f, it) })
+private val AppearanceIn = SpringSet({ lerp(0.8f, 0.95f, it) }, { lerp(0.4f, 0.6f, it) })
+private val SidewaysOut = SpringSet({ lerp(0.8f, 0.95f, it) }, { lerp(0.25f, 0.3f, it) })
+private val DownwardsOut = SpringSet({ 0.9f }, { lerp(0.25f, 0.3f, it) })
+private val AppearanceOut = SpringSet({ lerp(0.8f, 0.9f, it) }, { lerp(0.25f, 0.2f, it) })
+
+/** One value for each step of the distance. */
+private class Springs(inPlace: Boolean) {
+    private val values = FloatArray(STEPS) { if (inPlace) 1f else 0f }
+    private val velocities = FloatArray(STEPS)
+
+    fun reset() {
+        values.fill(0f)
+        velocities.fill(0f)
+    }
+
+    fun at(distance: Float): Float {
+        val place = (distance / STEP_DISTANCE).coerceIn(0f, STEPS - 1f)
+        val index = minOf(place.toInt(), STEPS - 2)
+        return lerp(values[index], values[index + 1], place - index)
+    }
+
+    /** Returns whether the value rests at [target]. */
+    fun step(index: Int, target: Float, set: SpringSet, steps: Int, delta: Float): Boolean {
+        var position = values[index]
+        var velocity = velocities[index]
+        if (position == target && velocity == 0f) return true
+        repeat(steps) {
+            velocity +=
+                ((target - position) * set.stiffness[index] - velocity * set.damping[index]) * delta
+            position += velocity * delta
+        }
+        val rests = abs(target - position) < REST_DISTANCE && abs(velocity) < REST_VELOCITY
+        values[index] = if (rests) target else position
+        velocities[index] = if (rests) 0f else velocity
+        return rests
+    }
+
+    private companion object {
+        const val REST_DISTANCE = 0.001f
+        const val REST_VELOCITY = 0.02f
     }
 }
 
@@ -270,47 +338,51 @@ internal fun rememberGlassQsMotion(
 }
 
 /**
- * Moves one element of the panel with [motion]: all elements lie together at the top, flat, and are
- * pulled apart like an elastic band. While the panel hangs on the finger they also stretch together,
- * as one piece that is fixed at the middle of the top edge.
+ * Moves one element of the panel with [motion]: it comes out of the top corner, and goes back there.
+ * While the open panel hangs on the finger all elements also stretch together, as one piece that is
+ * fixed at the middle of the top edge.
  *
+ * @param grid says where the corner is
  * @param fromMiddle how far the element's centre is right of the middle of the panel
  * @param fromTop distance of the element's centre from the top edge of the panel
- * @param moves whether it comes down, or only fades
+ * @param moves whether it moves, or only fades
  */
 internal fun Modifier.glassQsElement(
     motion: GlassQsMotion,
+    grid: GlassQsGrid,
     fromMiddle: Dp,
     fromTop: Dp,
     moves: Boolean = true,
-): Modifier = graphicsLayer {
-    val value = motion.value
-    if (moves) {
-        // Less than 0 while the spring swings too far: then they are a little too far apart.
-        val folded = 1f - value
-        val pull = motion.pull
-        val wider = 1f - NARROWER_PER_DP * pull
-        val longer = 1f + LONGER_PER_DP * pull
-        val middle = fromTop.value - (fromTop.value - FoldedTop.value) * FOLDED_TRAVEL * folded
-        translationX = (fromMiddle.value * (wider - 1f)).dp.toPx()
-        translationY = (middle * longer + pull - fromTop.value).dp.toPx()
-        scaleX = (1f - FOLDED_WIDTH * folded) * wider
-        scaleY = (1f - FOLDED_HEIGHT * folded) * longer
+): Modifier {
+    val cornerX = grid.corner.x.value
+    val cornerY = grid.corner.y.value
+    val distance =
+        hypot(cornerX - fromMiddle.value, fromTop.value - cornerY) / grid.cornerUnit.value
+    return graphicsLayer {
+        val appearance = motion.appearanceAt(distance)
+        if (moves) {
+            // Less than 0 while the springs swing too far.
+            val aside = (1f - motion.sidewaysAt(distance)) * (1f - START_SCALE)
+            val above = (1f - motion.downwardsAt(distance)) * (1f - START_SCALE)
+            val scale = START_SCALE + (1f - START_SCALE) * appearance
+            val pull = motion.pull
+            val wider = 1f - NARROWER_PER_DP * pull
+            val longer = 1f + LONGER_PER_DP * pull
+            val x = lerp(fromMiddle.value, cornerX, aside)
+            val y = lerp(fromTop.value, cornerY, above)
+            translationX = (x * wider - fromMiddle.value).dp.toPx()
+            translationY = (y * longer + pull - fromTop.value).dp.toPx()
+            scaleX = scale * wider
+            scaleY = scale * longer
+        }
+        alpha = appearance * motion.tailAlpha()
+        // Fades each draw on its own instead of through an offscreen buffer per element.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
     }
-    alpha = elementAlpha(value) * motion.tailAlpha()
-    // Fades each draw on its own instead of through an offscreen buffer per element.
-    compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
-/** How much of an element is seen at [value] of the motion: they are gone a little before it ends. */
-internal fun elementAlpha(value: Float): Float = (value * 1.7f - 0.05f).coerceIn(0f, 1f)
-
-/** Where the elements lie together, from the top edge. */
-private val FoldedTop = 34.dp
-/** How much of the way to there they move, and how much narrower and flatter they are. */
-private const val FOLDED_TRAVEL = 0.74f
-private const val FOLDED_WIDTH = 0.16f
-private const val FOLDED_HEIGHT = 0.42f
+/** How large an element is when it begins to show. */
+private const val START_SCALE = 0.65f
 /** Measured: 93 dp lower is an eighth longer and 3 % narrower. */
 private const val LONGER_PER_DP = 0.00134f
 private const val NARROWER_PER_DP = 0.00032f

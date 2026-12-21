@@ -147,6 +147,7 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController.StateList
 import com.android.systemui.power.domain.interactor.PowerInteractor;
 import com.android.systemui.power.shared.model.WakefulnessModel;
 import com.android.systemui.qs.ax.domain.AxQsMediaPolicy;
+import com.android.systemui.qs.flags.MistQsMode;
 import com.android.systemui.qs.flags.QSComposeFragment;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -332,6 +333,8 @@ public final class NotificationPanelViewController implements
     private final boolean mVibrateOnOpening;
     private final VelocityTracker mVelocityTracker = VelocityTracker.obtain();
     private final FlingAnimationUtils mFlingAnimationUtilsClosing;
+    /** Longest time in which the shade closes with the iOS style Quick Settings. */
+    private static final long GLASS_QS_MAX_CLOSE_MILLIS = 300L;
     private final FlingAnimationUtils mFlingAnimationUtilsDismissing;
     private final LatencyTracker mLatencyTracker;
     private final DozeLog mDozeLog;
@@ -1570,6 +1573,11 @@ public final class NotificationPanelViewController implements
             if (animator.getDuration() < OneUiShadeMotion.MIN_CLOSE_MILLIS
                     && mNotificationStackScrollLayoutController.isOneUiShadeMotion()) {
                 animator.setDuration(OneUiShadeMotion.MIN_CLOSE_MILLIS);
+            }
+            // The iOS style panel is gone long before the shade, which only takes touches then.
+            if (animator.getDuration() > GLASS_QS_MAX_CLOSE_MILLIS && MistQsMode.isGlass()
+                    && mQsController.getExpanded()) {
+                animator.setDuration(GLASS_QS_MAX_CLOSE_MILLIS);
             }
 
             // Reset Predictive Back animation's transform after Shade is completely hidden.
