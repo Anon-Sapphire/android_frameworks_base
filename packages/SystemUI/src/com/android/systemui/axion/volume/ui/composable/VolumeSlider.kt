@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -222,17 +223,36 @@ private fun VolumeSlider(
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnOverscroll by rememberUpdatedState(onOverscroll)
     val interactionSource = remember { MutableInteractionSource() }
+    val currentOnInteractionStart by rememberUpdatedState(onInteractionStart)
+    val currentOnInteractionEnd by rememberUpdatedState(onInteractionEnd)
+    val isDragged = remember { booleanArrayOf(false) }
     val view = LocalView.current
 
     LaunchedEffect(interactionSource) {
         interactionSource.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> onInteractionStart()
+                is DragInteraction.Start -> {
+                    isDragged[0] = true
+                    currentOnInteractionStart()
+                }
                 is DragInteraction.Stop,
                 is DragInteraction.Cancel -> {
-                    onInteractionEnd()
+                    isDragged[0] = false
+                    currentOnInteractionEnd()
                     currentOnOverscroll(0f)
                 }
+            }
+        }
+    }
+
+    // A slider that goes away below the finger never hears that the drag has ended, and the dialog
+    // would stay open for good.
+    DisposableEffect(interactionSource) {
+        onDispose {
+            if (isDragged[0]) {
+                isDragged[0] = false
+                currentOnInteractionEnd()
+                currentOnOverscroll(0f)
             }
         }
     }

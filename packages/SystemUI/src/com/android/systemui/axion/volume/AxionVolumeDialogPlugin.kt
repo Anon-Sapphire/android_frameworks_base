@@ -96,6 +96,8 @@ class AxionVolumeDialogPlugin @Inject constructor(
         }
 
         override fun onScreenOff() {
+            // No finger keeps the dialog open, and the screen awake, once the screen is off.
+            viewModel.isInteracting = false
             viewModel.visibilityState = VisibilityState.QUICK_DISMISSED
         }
 
@@ -154,7 +156,7 @@ class AxionVolumeDialogPlugin @Inject constructor(
                     val isDismissEvent = state.visibilityState == VisibilityState.DISMISSED ||
                                        state.visibilityState == VisibilityState.QUICK_DISMISSED
 
-                    if (isDismissEvent && state.isInteracting) {
+                    if (isDismissEvent && state.isInteracting && viewModel.isInteracting) {
                         dismissJob?.cancel()
                         dismissJob = null
                         autoDismissJob?.cancel()
