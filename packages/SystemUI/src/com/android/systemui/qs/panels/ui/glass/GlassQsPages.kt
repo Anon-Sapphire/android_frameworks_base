@@ -152,7 +152,7 @@ internal class GlassQsPager(private val scope: CoroutineScope) {
         const val PAGE_DAMPING = 0.84f
         const val PAGE_STIFFNESS = 260f
         /** A slow swipe moves on once it went this part of a page. */
-        const val SWIPE_PART = 0.22f
+        const val SWIPE_PART = 0.1f
     }
 }
 
@@ -204,6 +204,12 @@ internal fun Modifier.glassPageScroll(pager: GlassQsPager, pageHeight: Int, enab
                 }
 
                 override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    // A quick flick up at the end of Favorites: what Favorites could not scroll
+                    // moves on to the next page, so a light swipe is enough.
+                    if (enabled && pager.page == 0 && pager.position == 0f && available.y < -fling) {
+                        pager.settle(1, -available.y / height)
+                        return available
+                    }
                     // A swipe that ended without a fling still has to come to rest on a page.
                     if (enabled && pager.position != pager.page.toFloat()) {
                         pager.settle(pager.target(available.y, fling), -available.y / height)
@@ -308,7 +314,7 @@ private val RailGap = 6.dp
 /** Also used for the width of the rail. */
 internal val GlassQsRailWidth = RailTouch
 
-private val PageFlingVelocity = 500.dp
+private val PageFlingVelocity = 250.dp
 
 private val RailIcons: List<Pair<Int, Int>> =
     listOf(
