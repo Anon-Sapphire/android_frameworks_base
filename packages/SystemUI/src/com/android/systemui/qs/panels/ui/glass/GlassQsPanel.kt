@@ -353,13 +353,19 @@ internal fun ContentScope.GlassQsPanel(
                         viewModel = viewModel.containerViewModel.shadeHeaderViewModel,
                         modifier =
                             Modifier.glassPlace(
-                                grid,
-                                motion,
-                                grid.contentStart + grid.statusInset,
-                                grid.statusTop,
-                                grid.contentWidth - grid.statusInset * 2,
-                                GlassQsGrid.StatusRowHeight,
-                            ),
+                                    grid,
+                                    motion,
+                                    grid.contentStart + grid.statusInset,
+                                    grid.statusTop,
+                                    grid.contentWidth - grid.statusInset * 2,
+                                    GlassQsGrid.StatusRowHeight,
+                                )
+                                // The pages slide below the date while they move, so it fades out
+                                // and comes back once a page is in place.
+                                .graphicsLayer {
+                                    val between = abs(pager.position - Math.round(pager.position))
+                                    alpha = (1f - between * 5f).coerceIn(0f, 1f)
+                                },
                     )
                     GlassQsPageLayer(
                         index = GlassQsPages.FAVORITES,
