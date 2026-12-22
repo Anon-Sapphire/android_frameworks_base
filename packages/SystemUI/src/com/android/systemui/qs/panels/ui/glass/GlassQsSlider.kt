@@ -184,6 +184,8 @@ private class GlassSliderState {
     }
 }
 
+private const val LiftGrowth = 0.05f
+
 /**
  * A vertical slider. The finger moves the level from wherever it starts. Only the drawing depends on
  * the level, so moving it neither composes nor measures anything.
@@ -229,7 +231,9 @@ private fun GlassSlider(
         modifier
             .onSizeChanged { state.height = it.height }
             .graphicsLayer {
-                val scale = 1f + 0.05f * lift.value
+                // Grow up to the full slot only: anything larger is cut off by the card around it,
+                // which turns the round ends into flat ones with cut corners.
+                val scale = (1f + LiftGrowth * lift.value) / (1f + LiftGrowth)
                 scaleX = scale
                 scaleY = scale
             }
