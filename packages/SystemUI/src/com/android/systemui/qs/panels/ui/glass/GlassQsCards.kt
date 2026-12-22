@@ -509,7 +509,7 @@ internal fun GlassQsIsland(viewModel: AxMediaViewModel, modifier: Modifier = Mod
 }
 
 @Composable
-private fun MediaCover(
+internal fun MediaCover(
     session: MediaSessionModel?,
     size: Dp,
     shape: RoundedCornerShape = CoverShape,
@@ -539,7 +539,7 @@ private fun MediaCover(
 }
 
 @Composable
-private fun MediaOutputButton(
+internal fun MediaOutputButton(
     session: MediaSessionModel,
     onClick: () -> Unit,
     size: Dp,
@@ -565,13 +565,14 @@ private fun MediaOutputButton(
 }
 
 @Composable
-private fun MediaButton(
+internal fun MediaButton(
     @DrawableRes icon: Int,
     alignment: Alignment,
     description: String,
     action: MediaActionModel?,
     viewModel: AxMediaViewModel,
     scale: Float,
+    iconScale: Float = 1f,
 ) {
     val available = action as? MediaActionModel.Action
     val enabled = available?.onClick != null
@@ -587,7 +588,7 @@ private fun MediaButton(
             painter = painterResource(icon),
             contentDescription = description,
             tint = Color.White.copy(alpha = if (enabled) 1f else 0.5f),
-            modifier = Modifier.size(26.dp * scale),
+            modifier = Modifier.size(26.dp * scale * iconScale),
         )
     }
 }

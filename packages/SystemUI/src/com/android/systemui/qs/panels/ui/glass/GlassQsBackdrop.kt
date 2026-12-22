@@ -49,13 +49,19 @@ import kotlin.math.sqrt
  * read per pixel of the elements.
  */
 @Stable
-internal class GlassQsBackdrop(val scroll: () -> Int) {
-    var picture: AxShadeBackdrop.Picture? by mutableStateOf(AxShadeBackdrop.getQsPicture())
-        private set
+internal class GlassQsBackdrop(val scroll: () -> Int, private val source: GlassQsBackdrop? = null) {
+    private var own: AxShadeBackdrop.Picture? by
+        mutableStateOf(if (source == null) AxShadeBackdrop.getQsPicture() else null)
+
+    val picture: AxShadeBackdrop.Picture?
+        get() = source?.picture ?: own
 
     fun update() {
-        picture = AxShadeBackdrop.getQsPicture()
+        own = AxShadeBackdrop.getQsPicture()
     }
+
+    /** The same picture, for elements that stay in place however far the panel is scrolled. */
+    fun pinned(): GlassQsBackdrop = GlassQsBackdrop({ 0 }, this)
 }
 
 internal val LocalGlassQsBackdrop = staticCompositionLocalOf<GlassQsBackdrop?> { null }

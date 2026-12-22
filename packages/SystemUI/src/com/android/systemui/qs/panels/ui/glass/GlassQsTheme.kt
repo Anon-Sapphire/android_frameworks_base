@@ -87,7 +87,12 @@ internal class GlassQsLook(
 
     /** A round switch on a card that is on, or null for the accent. */
     fun switch(spec: String): LunarisQsGradient? =
-        if (clear && spec == MOBILE_DATA) GlassQsColors.green else null
+        when {
+            // Milky with a coloured icon, like the tiles.
+            water -> GlassQsColors.creamTile(spec)
+            clear && spec == MOBILE_DATA -> GlassQsColors.green
+            else -> null
+        }
 
     private companion object {
         const val MOBILE_DATA = "cell"
@@ -169,7 +174,7 @@ internal object GlassQsColors {
     /** Called while composing, which happens on the main thread. */
     fun creamTile(spec: String): LunarisQsGradient {
         val color = IconColors[spec] ?: Sky
-        return creamTiles.getOrPut(color) { cream(if (color == Color.Black) Indigo else color) }
+        return creamTiles.getOrPut(color) { cream(color) }
     }
 
     /** Called while composing, which happens on the main thread. */

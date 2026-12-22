@@ -50,6 +50,11 @@
     <string name="glass_qs_battery_saver_summary">Limits background activity</string>
     <string name="glass_qs_battery_saver_charging">Not available while charging</string>
 
+    <!-- The pages, named for TalkBack and above the third one -->
+    <string name="glass_qs_page_favorites">Favorites</string>
+    <string name="glass_qs_page_music">Music</string>
+    <string name="glass_qs_page_connectivity">Connectivity</string>
+
     <!-- Second page -->
     <string name="glass_qs_charging">Charging</string>
     <string name="glass_qs_charging_off">Not charging</string>

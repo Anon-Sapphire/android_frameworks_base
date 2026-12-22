@@ -18,18 +18,14 @@ package com.android.systemui.qs.panels.ui.glass
 
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -50,13 +46,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,10 +61,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -114,18 +106,17 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
 import kotlin.math.abs
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 /**
  * The iOS style control panel.
  *
  * The first page starts with a card of small switches and music on top, then two tiles and Focus next to the
- * brightness and volume sliders. The other tiles of the user follow in their own order. The second
- * page shows how the phone is doing. Holding something opens its sheet.
+ * brightness and volume sliders. The other tiles of the user follow in their own order. Below lie
+ * two more pages, like in the Control Center of iOS: the music that plays, large, and everything
+ * that connects. Icons on the right edge show the page and go to one with a tap. Holding something
+ * opens its sheet.
  */
 @Composable
 internal fun ContentScope.GlassQsPanel(
@@ -165,6 +156,11 @@ internal fun ContentScope.GlassQsPanel(
     var fixedTiles by remember { mutableStateOf(emptyMap<String, TileViewModel>()) }
     val card = cardTiles ?: GlassQsTiles.DefaultCard
     LaunchedEffect(data, card) { fixedTiles = data.tiles.load(card) }
+    var connectivityTiles by remember { mutableStateOf(emptyList<TileViewModel>()) }
+    LaunchedEffect(data) {
+        val loaded = data.tiles.load(GlassQsConnectivitySpecs)
+        connectivityTiles = GlassQsConnectivitySpecs.mapNotNull { loaded[it] }
+    }
     val userTiles = viewModel.containerViewModel.tileGridViewModel.tileViewModels
     // A place that was emptied stays empty while the panel is edited.
     val cardSpecs: List<String?> = edit.card ?: card
@@ -192,10 +188,25 @@ internal fun ContentScope.GlassQsPanel(
         }
     // Quick Settings has the new order now.
     LaunchedEffect(userTiles) { if (edit.dragged == null) edit.order = null }
-    val listenedTiles = remember(tiles, fixedTiles) { tiles + fixedTiles.values }
+    val listenedTiles =
+        remember(tiles, fixedTiles, connectivityTiles) {
+            (tiles + fixedTiles.values + connectivityTiles).distinct()
+        }
     val canRemove = userTiles.size > integerResource(R.integer.quick_settings_min_num_tiles)
 
     ResetWhenClosed(progress, pager, sheets, picker, edit)
+    // The shade asks this whether a swipe up shows the next page or closes the panel.
+    DisposableEffect(pager) {
+        GlassQsPages.active = true
+        onDispose {
+            GlassQsPages.active = false
+            pager.reset()
+        }
+    }
+    // Every page but the first starts at the top of the panel, with the date and the buttons.
+    LaunchedEffect(pager.page) {
+        if (pager.page > 0) scrollState.animateScrollTo(0, spring(1f, SCROLL_STIFFNESS))
+    }
     BackHandler(enabled = picker.isOpen || sheets.isOpen || edit.active || pager.page != 0) {
         when {
             picker.isOpen -> picker.close()
@@ -206,6 +217,7 @@ internal fun ContentScope.GlassQsPanel(
     }
 
     val backdrop = rememberGlassQsBackdrop { scrollState.value }
+    val pinnedBackdrop = remember(backdrop) { backdrop.pinned() }
     QuickSettingsTheme {
         CompositionLocalProvider(
             LocalGlassQsBackdrop provides backdrop,
@@ -213,7 +225,6 @@ internal fun ContentScope.GlassQsPanel(
         ) {
             BoxWithConstraints(modifier.fillMaxSize()) {
                 val panelWidth = maxWidth
-                val panelWidthPx = constraints.maxWidth
                 val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
                 val configuration = LocalConfiguration.current
                 val landscape = configuration.screenWidthDp > configuration.screenHeightDp
@@ -222,21 +233,30 @@ internal fun ContentScope.GlassQsPanel(
                         GlassQsGrid(panelWidth, topPadding, mirrored, landscape, size)
                     }
                 val density = LocalDensity.current
-                val openSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
+                val openSheetAt: (GlassQsSheet, GlassQsCell, Int) -> Unit = { sheet, place, scroll ->
                     if (!edit.active) {
                         val locked = viewModel.statusBarState != StatusBarState.SHADE
                         data.lists.runUnlocked(locked && sheet.needsUnlock) {
-                            sheets.open(sheet, grid.bounds(place, density, scrollState.value), place)
+                            sheets.open(sheet, grid.bounds(place, density, scroll), place)
                         }
                     }
+                }
+                val openSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
+                    openSheetAt(sheet, place, scrollState.value)
+                }
+                // The other pages do not scroll with the first.
+                val openPinnedSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
+                    openSheetAt(sheet, place, 0)
                 }
                 val openPicker: (Int?) -> Unit = { place ->
                     val locked = viewModel.statusBarState != StatusBarState.SHADE
                     data.lists.runUnlocked(locked) { picker.open(place) }
                 }
                 val shownTiles = tiles.size + if (edit.active) 1 else 0
-                val rows = maxOf(grid.tileRows(shownTiles), grid.statsRows)
-                val contentHeight = grid.bottom(rows) + DotsHeight
+                val contentHeight = grid.bottom(grid.tileRows(shownTiles)) + PageEndSpace
+                val pageHeight = maxHeight
+                val pageHeightPx = constraints.maxHeight
+                val pagesReady = rememberPagesReady(progress, pager)
                 val pickerHeight = maxHeight * if (landscape) 0.7f else 0.5f
                 val addsBelow = picker.visible && picker.slot == null
                 if (addsBelow) {
@@ -270,8 +290,8 @@ internal fun ContentScope.GlassQsPanel(
                             scaleY = 1f - 0.07f * covered
                         }
                         .qsTouchBounds()
-                        .pageSwipe(pager, panelWidthPx, mirrored, enabled = !edit.active)
                         .thenIf(!edit.active) { Modifier.nestedScroll(motion) }
+                        .glassPageScroll(pager, pageHeightPx, enabled = !edit.active)
                         .verticalScroll(scrollState, overscrollEffect = null)
                 ) {
                     Spacer(
@@ -335,7 +355,13 @@ internal fun ContentScope.GlassQsPanel(
                                 GlassQsGrid.StatusRowHeight,
                             ),
                     )
-                    GlassQsPage(index = 0, pager = pager, mirrored = mirrored, height = contentHeight) {
+                    GlassQsPageLayer(
+                        index = GlassQsPages.FAVORITES,
+                        pager = pager,
+                        pageHeight = contentHeight,
+                        scroll = { scrollState.value },
+                        ready = true,
+                    ) {
                         scope.GlassQsConnectionsCard(
                             places = cardPlaces,
                             scale = grid.scale,
@@ -402,33 +428,65 @@ internal fun ContentScope.GlassQsPanel(
                             onLongPress = { openSheet(GlassQsSheet.VOLUME, grid.volume) },
                         )
                     }
-                    if (rememberSecondPageReady(progress, pager)) {
-                        GlassQsPage(
-                            index = 1,
+                    CompositionLocalProvider(LocalGlassQsBackdrop provides pinnedBackdrop) {
+                        GlassQsPageLayer(
+                            index = GlassQsPages.MUSIC,
                             pager = pager,
-                            mirrored = mirrored,
-                            height = contentHeight,
+                            pageHeight = pageHeight,
+                            scroll = { scrollState.value },
+                            ready = pagesReady,
                         ) {
-                            GlassQsStatsPage(
-                                stats = data.stats,
+                            GlassQsMusicPage(
+                                viewModel = mediaViewModel,
                                 grid = grid,
                                 motion = motion,
-                                visible = { pager.position > 0f && listening() },
-                                onScreen = { pager.position > 0f },
-                                onOpenBattery = { openSheet(GlassQsSheet.BATTERY, grid.battery) },
+                                visible = {
+                                    listening() &&
+                                        abs(GlassQsPages.MUSIC - pager.position) < 1f &&
+                                        !sheets.isOpen
+                                },
+                                onOpenOutputs = {
+                                    openPinnedSheet(GlassQsSheet.OUTPUT, grid.musicCard)
+                                },
+                            )
+                        }
+                        GlassQsPageLayer(
+                            index = GlassQsPages.CONNECTIVITY,
+                            pager = pager,
+                            pageHeight = pageHeight,
+                            scroll = { scrollState.value },
+                            ready = pagesReady,
+                        ) {
+                            val place =
+                                grid.connectivityCard(glassQsConnectivityRows(connectivityTiles.size))
+                            scope.GlassQsConnectivityPage(
+                                tiles = connectivityTiles,
+                                grid = grid,
+                                motion = motion,
+                                listening = listening,
+                                visible = {
+                                    abs(GlassQsPages.CONNECTIVITY - pager.position) < 1f
+                                },
+                                onOpen = { openPinnedSheet(it, place) },
                             )
                         }
                     }
-                    PageDots(
-                        pager,
-                        Modifier.glassPlace(
-                            grid,
-                            motion,
-                            grid.contentStart + (grid.contentWidth - DotsWidth) / 2,
-                            contentHeight - DotsHeight,
-                            DotsWidth,
-                            DotsHeight,
-                        ),
+                }
+                if (!edit.active) {
+                    GlassQsPageRail(
+                        pager = pager,
+                        onSelect = { pager.settle(it) },
+                        modifier =
+                            Modifier.align(Alignment.CenterEnd)
+                                .padding(
+                                    end =
+                                        ((grid.contentStart - GlassQsRailWidth) / 2)
+                                            .coerceAtLeast(0.dp)
+                                )
+                                .graphicsLayer {
+                                    val covered = sheets.progress.coerceIn(0f, 1f)
+                                    alpha = motion.tailAlpha() * (1f - covered)
+                                },
                     )
                 }
                 scope.GlassQsSheetHost(
@@ -511,208 +569,20 @@ private fun ResetWhenClosed(
 }
 
 /**
- * The second page is built once the panel rests, so that it costs neither the opening animation nor
- * the first swipe a frame.
+ * The other pages are built once the panel rests, so that they cost neither the opening animation
+ * nor the first swipe a frame.
  */
 @Composable
-private fun rememberSecondPageReady(progress: () -> Float, pager: GlassQsPager): Boolean {
+private fun rememberPagesReady(progress: () -> Float, pager: GlassQsPager): Boolean {
     val currentProgress by rememberUpdatedState(progress)
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         snapshotFlow { currentProgress() >= 1f }.first { it }
-        delay(SECOND_PAGE_DELAY_MS)
+        delay(PAGES_DELAY_MS)
         ready = true
     }
     val moved by remember(pager) { derivedStateOf { pager.position != 0f } }
     return ready || moved
-}
-
-@Composable
-private fun GlassQsPage(
-    index: Int,
-    pager: GlassQsPager,
-    mirrored: Boolean,
-    height: Dp,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    Box(
-        Modifier.fillMaxWidth().height(height).graphicsLayer {
-            val offset = index - pager.position
-            translationX = offset * size.width * if (mirrored) -1f else 1f
-            alpha = if (abs(offset) >= 1f) 0f else 1f
-        },
-        content = content,
-    )
-}
-
-/** Battery, memory, network, app volume, refresh rate and processor. */
-@Composable
-private fun GlassQsStatsPage(
-    stats: GlassQsStats,
-    grid: GlassQsGrid,
-    motion: GlassQsMotion,
-    visible: () -> Boolean,
-    onScreen: () -> Boolean,
-    onOpenBattery: () -> Unit,
-) {
-    var info by remember { mutableStateOf(GlassQsInfo()) }
-    val currentVisible by rememberUpdatedState(visible)
-    val shown by remember { derivedStateOf { currentVisible() } }
-    LaunchedEffect(stats, shown) { if (shown) stats.info.collect { info = it } }
-    GlassQsBatteryCard(
-        info,
-        scale = grid.scale,
-        onClick = onOpenBattery,
-        modifier = Modifier.glassCell(grid, motion, grid.battery, WideShape, onScreen),
-    )
-    GlassQsStatCard(
-        title = stringResource(R.string.glass_qs_memory),
-        value = info.memory,
-        scale = grid.scale,
-        fraction = { info.memoryFraction },
-        modifier = Modifier.glassCell(grid, motion, grid.memory, StatShape, onScreen),
-    )
-    GlassQsStatCard(
-        title = stringResource(R.string.glass_qs_internet),
-        value = info.speed,
-        detail = info.dataToday,
-        scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.internet, StatShape, onScreen),
-    )
-    GlassQsAppVolumeCard(
-        apps = info.apps,
-        scale = grid.scale,
-        onVolumeChange = stats::setAppVolume,
-        modifier = Modifier.glassCell(grid, motion, grid.apps, WideShape, onScreen),
-    )
-    GlassQsStatCard(
-        title = stringResource(R.string.glass_qs_refresh_rate),
-        value = info.refreshRate,
-        detail = info.refreshMode,
-        scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.refreshRate, StatShape, onScreen),
-    )
-    GlassQsStatCard(
-        title = stringResource(R.string.glass_qs_processor),
-        value = info.processor,
-        detail = info.processorState,
-        scale = grid.scale,
-        modifier = Modifier.glassCell(grid, motion, grid.processor, StatShape, onScreen),
-    )
-}
-
-/** Moves between the two pages. [position] goes from 0 to 1. */
-@Stable
-private class GlassQsPager(private val scope: CoroutineScope) {
-    var position by mutableFloatStateOf(0f)
-        private set
-
-    var page by mutableIntStateOf(0)
-        private set
-
-    private var job: Job? = null
-
-    fun drag(pages: Float) {
-        job?.cancel()
-        position = (position + pages).coerceIn(-RUBBER_BAND, 1f + RUBBER_BAND)
-    }
-
-    fun settle(target: Int, velocity: Float = 0f) {
-        page = target
-        job?.cancel()
-        if (position == target.toFloat()) return
-        job =
-            scope.launch {
-                animate(
-                    initialValue = position,
-                    targetValue = target.toFloat(),
-                    initialVelocity = velocity,
-                    animationSpec = spring(PAGE_DAMPING, PAGE_STIFFNESS),
-                ) { value, _ ->
-                    position = value
-                }
-            }
-    }
-
-    fun reset() {
-        job?.cancel()
-        page = 0
-        position = 0f
-    }
-
-    private companion object {
-        const val RUBBER_BAND = 0.12f
-        const val PAGE_DAMPING = 0.84f
-        const val PAGE_STIFFNESS = 260f
-    }
-}
-
-@Composable
-private fun Modifier.pageSwipe(
-    pager: GlassQsPager,
-    width: Int,
-    mirrored: Boolean,
-    enabled: Boolean,
-): Modifier {
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val pageWidth = width.coerceAtLeast(1).toFloat()
-    val state = rememberDraggableState { delta -> pager.drag(-delta / pageWidth) }
-    return draggable(
-        state = state,
-        orientation = Orientation.Horizontal,
-        enabled = enabled,
-        reverseDirection = mirrored,
-        // The shade must not take the swipe over when the finger also moves up or down.
-        onDragStarted = { view.parent?.requestDisallowInterceptTouchEvent(true) },
-        onDragStopped = { velocity ->
-            view.parent?.requestDisallowInterceptTouchEvent(false)
-            val moved = pager.position - pager.page
-            val threshold = with(density) { PageSwipeDistance.toPx() } / pageWidth
-            val fling = with(density) { PageFlingVelocity.toPx() }
-            val target =
-                when {
-                    velocity < -fling -> 1
-                    velocity > fling -> 0
-                    moved > threshold -> 1
-                    moved < -threshold -> 0
-                    else -> pager.page
-                }
-            pager.settle(target, -velocity / pageWidth)
-        },
-    )
-}
-
-/** Two dots. The one of the current page is wider. */
-@Composable
-private fun PageDots(pager: GlassQsPager, modifier: Modifier) {
-    val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Spacer(
-        modifier.drawBehind {
-            val shift = pager.position.coerceIn(0f, 1f)
-            val active = if (mirrored) 1f - shift else shift
-            val dot = DotSize.toPx()
-            val growth = DotLength.toPx() - dot
-            val left = dot + growth * (1f - active)
-            val right = dot + growth * active
-            val top = (size.height - dot) / 2f
-            val start = (size.width - left - dot - right) / 2f
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(start, top),
-                size = Size(left, dot),
-                cornerRadius = CornerRadius(dot / 2f),
-                alpha = 0.4f + 0.6f * (1f - active),
-            )
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(start + left + dot, top),
-                size = Size(right, dot),
-                cornerRadius = CornerRadius(dot / 2f),
-                alpha = 0.4f + 0.6f * active,
-            )
-        }
-    )
 }
 
 /** Moving and removing tiles in place. */
@@ -1002,14 +872,10 @@ private fun GlassQsTopRow(
 }
 
 private const val CLOSING_PROGRESS = 0.98f
-private const val SECOND_PAGE_DELAY_MS = 400L
+private const val PAGES_DELAY_MS = 400L
 private val TileIconSize = 41.dp
 private val TopButtonSize = 32.dp
-private val PageSwipeDistance = 60.dp
-private val PageFlingVelocity = 500.dp
-private val DotsHeight = 31.dp
-private val DotsWidth = 60.dp
-private val DotSize = 7.dp
-private val DotLength = 20.dp
+/** Room below the last tiles of the first page. */
+private val PageEndSpace = 31.dp
 private val DoneShape = RoundedCornerShape(20.dp)
 private const val SCROLL_STIFFNESS = 260f

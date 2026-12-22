@@ -104,6 +104,12 @@ internal class GlassQsGrid(
     val processor = if (landscape) GlassQsCell(6, 1, 2, 1) else GlassQsCell(2, 4, 2, 1)
     val statsRows = if (landscape) 3 else 5
 
+    /** The large music player of the second page. */
+    val musicCard = GlassQsCell(0, 0, 4, 6)
+
+    /** The card of the third page, with [rows] rows. */
+    fun connectivityCard(rows: Int) = GlassQsCell(0, 0, 4, rows)
+
     private val firstFreeRow = if (landscape) 2 else 4
 
     /** The first two tiles lie above Focus, the others in rows of their own. */
