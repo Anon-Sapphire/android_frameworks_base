@@ -107,6 +107,7 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.AudioStreamSliderViewModel
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -485,6 +486,14 @@ internal fun ContentScope.GlassQsPanel(
                     }
                 }
                 if (!edit.active) {
+                    // The buttons gather with the tiles next to them, so they do not stay alone on
+                    // the screen after the tiles went.
+                    val railDistance =
+                        hypot(
+                            grid.corner.x.value -
+                                grid.fromMiddle(panelWidth - grid.contentStart / 2).value,
+                            (pageHeight / 2).value - grid.corner.y.value,
+                        ) / grid.cornerUnit.value
                     GlassQsPageRail(
                         pager = pager,
                         onSelect = { pager.settle(it) },
@@ -497,7 +506,10 @@ internal fun ContentScope.GlassQsPanel(
                                 )
                                 .graphicsLayer {
                                     val covered = sheets.progress.coerceIn(0f, 1f)
-                                    alpha = motion.tailAlpha() * (1f - covered)
+                                    alpha =
+                                        motion.appearanceAt(railDistance) *
+                                            motion.tailAlpha() *
+                                            (1f - covered)
                                 },
                     )
                 }
