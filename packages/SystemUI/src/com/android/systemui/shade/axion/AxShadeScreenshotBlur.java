@@ -16,6 +16,7 @@ import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.SurfaceControl;
@@ -52,6 +53,8 @@ import com.android.systemui.shade.ShadeExpansionListener;
  */
 public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static final String TAG = "AxShotBlur";
+    /** How often the opaque mark is set again while the shade draws. */
+    private static final long OPAQUE_REPEAT_MILLIS = 250L;
     private static final String KEY = "ax_shade_screenshot_blur";
     /** A real pull starts small. A first event at or above this is not a pull (lock screen, expand command). */
     private static final float MAX_START_FRACTION = 0.5f;
@@ -85,6 +88,10 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private final View mShadeView;
     /** The window is marked as opaque. */
     private boolean mOpaque;
+    /** The surface that was marked as opaque, and when it was marked last. */
+    private SurfaceControl mOpaqueSurface;
+    private long mOpaqueMillis;
+    private boolean mOpaqueRepeatLogged;
     private String mUncoveredReason;
     private boolean mMarksOpaque;
     private final ViewTreeObserver.OnPreDrawListener mOpaqueUpdater = () -> {
@@ -213,13 +220,36 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         final SurfaceControl surface = root == null ? null : root.getSurfaceControl();
         if (surface == null || !surface.isValid()) {
             mOpaque = false;
+            mOpaqueSurface = null;
             return;
         }
         final boolean opaque = mMarksOpaque && isScreenCovered();
         if (!opaque && mMarksOpaque && mCaptured) logUncovered();
-        if (opaque == mOpaque) return;
+        final long now = SystemClock.uptimeMillis();
+        if (opaque == mOpaque) {
+            // The mark was seen to get lost in SurfaceFlinger while the window still said opaque,
+            // and then the hidden launcher and wallpaper were composed by the GPU on every frame.
+            // So while the shade draws, it is set again now and then, and at once on a new surface.
+            if (!opaque || (surface == mOpaqueSurface
+                    && now - mOpaqueMillis < OPAQUE_REPEAT_MILLIS)) {
+                return;
+            }
+            if (!mOpaqueRepeatLogged) {
+                mOpaqueRepeatLogged = true;
+                Log.d(TAG, "window opaque set again" + (surface == mOpaqueSurface
+                        ? "" : " on a new surface"));
+            }
+            mOpaqueSurface = surface;
+            mOpaqueMillis = now;
+            // The picture is on screen already: no need to wait for the next frame.
+            new SurfaceControl.Transaction().setOpaque(surface, true).apply();
+            return;
+        }
         Log.d(TAG, "window opaque=" + opaque);
         mOpaque = opaque;
+        mOpaqueSurface = opaque ? surface : null;
+        mOpaqueMillis = now;
+        if (!opaque) mOpaqueRepeatLogged = false;
         root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, opaque));
     }
 
