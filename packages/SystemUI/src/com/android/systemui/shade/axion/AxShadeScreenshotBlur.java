@@ -315,8 +315,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                             "debug.sysui.screenshot_blur.opaque", true);
                     Log.d(TAG, "pull started, capturing (fraction=" + fraction + ")");
                     mSpring.setTo(0f);
-                    // No live blur until the picture is there, it would be seen to change.
-                    if (MistQsMode.isGlass()) sActive = true;
+                    // The live blur covers the screen until the picture is there (about 0.3 s).
+                    // Without it the sharp app stood behind the notifications in those frames.
                     mHelper.createScreenshot(HyperScreenshotBlurConfig.CAPTURE_IN_BG);
                 }
             }
@@ -352,8 +352,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 mBackgroundView.setVisibility(View.INVISIBLE);
             } else {
                 mBackgroundView.setBackground(drawable);
-                // It comes a few frames late: start from the sharp screen instead of jumping in.
-                if (drawable.light != null && !mReleaseWhenSettled) mSpring.restart();
+                // It comes a few frames late, when the live blur already softened the screen:
+                // it takes over at the same strength instead of starting from the sharp screen.
                 showRatio(Math.max(0f, Math.min(1f, mSpring.value())));
                 // Normally the bitmap is already blurred once (AxBlur / SurfaceFlinger); RenderEffect is only the fallback.
                 mBackgroundView.setRenderEffect(drawable.blurred ? null : renderEffect());
