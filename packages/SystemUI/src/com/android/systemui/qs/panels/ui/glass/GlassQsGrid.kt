@@ -56,7 +56,9 @@ internal class GlassQsGrid(
     val topPadding: Dp,
     val mirrored: Boolean,
     val landscape: Boolean,
-    size: Float,
+    private val size: Float,
+    /** Moves the cards down, below the date, so that a short page sits in the middle like on iOS. */
+    val pageShift: Dp = 0.dp,
 ) {
     val columns = if (landscape) 8 else 4
 
@@ -82,7 +84,7 @@ internal class GlassQsGrid(
 
     private val gridTop =
         if (landscape) topPadding + TopRowHeight + StatusRowGap
-        else statusTop + StatusRowHeight + StatusRowGap
+        else statusTop + StatusRowHeight + StatusRowGap + pageShift
 
     /** The top right corner of the tiles: right of the middle, and below the top edge. */
     val corner = DpOffset(contentWidth / 2, gridTop)
@@ -141,6 +143,24 @@ internal class GlassQsGrid(
     fun top(row: Int): Dp = gridTop + (cell + gap) * row
 
     fun length(cells: Int): Dp = cell * cells + gap * (cells - 1)
+
+    /**
+     * How far a page of [rows] rows moves down so that its middle is the middle of a screen of
+     * [screenHeight], level with the page buttons on the side, like on iOS. It never goes above
+     * the date nor below [endSpace] at the end: a card too long for that moves down only as far as
+     * it fits. Landscape has no room to spare.
+     */
+    fun middleShift(rows: Int, screenHeight: Dp, endSpace: Dp): Dp {
+        if (landscape || rows <= 0) return 0.dp
+        val centered = screenHeight / 2 - length(rows) / 2 - top(0)
+        val fits = screenHeight - endSpace - top(0) - length(rows)
+        return minOf(centered, fits).coerceAtLeast(0.dp)
+    }
+
+    /** The same grid with the cards moved down by [shift]. */
+    fun shifted(shift: Dp): GlassQsGrid =
+        if (shift == pageShift) this
+        else GlassQsGrid(width, topPadding, mirrored, landscape, size, shift)
 
     /** How far [centre], a distance from the start, is right of the middle of the panel. */
     fun fromMiddle(centre: Dp): Dp = if (mirrored) width / 2 - centre else centre - width / 2

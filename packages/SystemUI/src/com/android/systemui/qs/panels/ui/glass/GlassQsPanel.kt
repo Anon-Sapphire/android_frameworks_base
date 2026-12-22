@@ -235,31 +235,50 @@ internal fun ContentScope.GlassQsPanel(
                 val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
                 val configuration = LocalConfiguration.current
                 val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-                val grid =
+                val baseGrid =
                     remember(panelWidth, topPadding, mirrored, landscape, size) {
                         GlassQsGrid(panelWidth, topPadding, mirrored, landscape, size)
                     }
+                val shownTiles = tiles.size + if (edit.active) 1 else 0
+                // The first page starts below the date. The music and connectivity pages sit in the
+                // middle below it, like on iOS.
+                val grid = baseGrid
+                val musicGrid =
+                    remember(baseGrid, maxHeight) {
+                        baseGrid.shifted(
+                            baseGrid.middleShift(baseGrid.musicCard.rows, maxHeight, PageEndSpace)
+                        )
+                    }
+                val connectivityRows = glassQsConnectivityRows(connectivityTiles.size)
+                val connectivityGrid =
+                    remember(baseGrid, maxHeight, connectivityRows) {
+                        baseGrid.shifted(
+                            baseGrid.middleShift(connectivityRows, maxHeight, PageEndSpace)
+                        )
+                    }
                 val density = LocalDensity.current
-                val openSheetAt: (GlassQsSheet, GlassQsCell, Int) -> Unit = { sheet, place, scroll ->
-                    if (!edit.active) {
-                        val locked = viewModel.statusBarState != StatusBarState.SHADE
-                        data.lists.runUnlocked(locked && sheet.needsUnlock) {
-                            sheets.open(sheet, grid.bounds(place, density, scroll), place)
+                val openSheetAt:
+                    (GlassQsSheet, GlassQsGrid, GlassQsCell, Int) -> Unit =
+                    { sheet, onGrid, place, scroll ->
+                        if (!edit.active) {
+                            val locked = viewModel.statusBarState != StatusBarState.SHADE
+                            data.lists.runUnlocked(locked && sheet.needsUnlock) {
+                                sheets.open(sheet, onGrid.bounds(place, density, scroll), place)
+                            }
                         }
                     }
-                }
                 val openSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
-                    openSheetAt(sheet, place, scrollState.value)
+                    openSheetAt(sheet, grid, place, scrollState.value)
                 }
                 // The other pages do not scroll with the first.
-                val openPinnedSheet: (GlassQsSheet, GlassQsCell) -> Unit = { sheet, place ->
-                    openSheetAt(sheet, place, 0)
-                }
+                val openPinnedSheet: (GlassQsSheet, GlassQsGrid, GlassQsCell) -> Unit =
+                    { sheet, onGrid, place ->
+                        openSheetAt(sheet, onGrid, place, 0)
+                    }
                 val openPicker: (Int?) -> Unit = { place ->
                     val locked = viewModel.statusBarState != StatusBarState.SHADE
                     data.lists.runUnlocked(locked) { picker.open(place) }
                 }
-                val shownTiles = tiles.size + if (edit.active) 1 else 0
                 val contentHeight = grid.bottom(grid.tileRows(shownTiles)) + PageEndSpace
                 val pageHeight = maxHeight
                 val pageHeightPx = constraints.maxHeight
@@ -451,7 +470,7 @@ internal fun ContentScope.GlassQsPanel(
                         ) {
                             GlassQsMusicPage(
                                 viewModel = mediaViewModel,
-                                grid = grid,
+                                grid = musicGrid,
                                 motion = motion,
                                 visible = {
                                     listening() &&
@@ -459,7 +478,11 @@ internal fun ContentScope.GlassQsPanel(
                                         !sheets.isOpen
                                 },
                                 onOpenOutputs = {
-                                    openPinnedSheet(GlassQsSheet.OUTPUT, grid.musicCard)
+                                    openPinnedSheet(
+                                        GlassQsSheet.OUTPUT,
+                                        musicGrid,
+                                        musicGrid.musicCard,
+                                    )
                                 },
                             )
                         }
@@ -470,17 +493,16 @@ internal fun ContentScope.GlassQsPanel(
                             scroll = { scrollState.value },
                             ready = pagesReady,
                         ) {
-                            val place =
-                                grid.connectivityCard(glassQsConnectivityRows(connectivityTiles.size))
+                            val place = connectivityGrid.connectivityCard(connectivityRows)
                             scope.GlassQsConnectivityPage(
                                 tiles = connectivityTiles,
-                                grid = grid,
+                                grid = connectivityGrid,
                                 motion = motion,
                                 listening = listening,
                                 visible = {
                                     abs(GlassQsPages.CONNECTIVITY - pager.position) < 1f
                                 },
-                                onOpen = { openPinnedSheet(it, place) },
+                                onOpen = { openPinnedSheet(it, connectivityGrid, place) },
                             )
                         }
                     }
