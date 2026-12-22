@@ -61,6 +61,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -223,7 +224,12 @@ internal fun ContentScope.GlassQsPanel(
             LocalGlassQsBackdrop provides backdrop,
             LocalGlassQsSheets provides sheets,
         ) {
-            BoxWithConstraints(modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                // While the notifications show, the closed panel is still laid out behind them, and
+                // its glass and tiles were drawn in each frame of every notification swipe. A closed
+                // panel draws nothing now, so neither do the pictures of its moving elements.
+                modifier.fillMaxSize().drawWithContent { if (progress() > 0f) drawContent() }
+            ) {
                 val panelWidth = maxWidth
                 val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
                 val configuration = LocalConfiguration.current

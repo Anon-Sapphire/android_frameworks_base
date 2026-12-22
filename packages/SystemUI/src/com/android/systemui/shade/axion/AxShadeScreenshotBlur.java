@@ -85,6 +85,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private final View mShadeView;
     /** The window is marked as opaque. */
     private boolean mOpaque;
+    private String mUncoveredReason;
     private boolean mMarksOpaque;
     private final ViewTreeObserver.OnPreDrawListener mOpaqueUpdater = () -> {
         updateOpaque();
@@ -215,9 +216,34 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             return;
         }
         final boolean opaque = mMarksOpaque && isScreenCovered();
+        if (!opaque && mMarksOpaque && mCaptured) logUncovered();
         if (opaque == mOpaque) return;
+        Log.d(TAG, "window opaque=" + opaque);
         mOpaque = opaque;
         root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, opaque));
+    }
+
+    /** Says once per reason why the window is not marked as opaque, to find it on a device. */
+    private void logUncovered() {
+        final String reason;
+        if (mBackgroundView.getVisibility() != View.VISIBLE) reason = "background hidden";
+        else if (!(mBackgroundView.getBackground() instanceof ScreenshotDrawable drawable)) {
+            reason = "no picture";
+        } else if (mBackgroundView.getAlpha() != 1f) reason = "background alpha " + mBackgroundView.getAlpha();
+        else if (mBackgroundView.getWidth() != mShadeView.getWidth()
+                || mBackgroundView.getHeight() != mShadeView.getHeight()) {
+            reason = "background " + mBackgroundView.getWidth() + "x" + mBackgroundView.getHeight()
+                    + " shade " + mShadeView.getWidth() + "x" + mShadeView.getHeight();
+        } else if (mShadeView.getVisibility() != View.VISIBLE) reason = "shade hidden";
+        else if (mShadeView.getAlpha() != 1f) reason = "shade alpha " + mShadeView.getAlpha();
+        else if (!mShadeView.getMatrix().isIdentity()) reason = "shade moved " + mShadeView.getMatrix();
+        else if (!drawable.covers(mShadeView.getWidth(), mShadeView.getHeight())) {
+            reason = "picture does not cover (blurred=" + drawable.blurred + ")";
+        } else reason = "covered";
+        if (!reason.equals(mUncoveredReason)) {
+            mUncoveredReason = reason;
+            Log.d(TAG, "window not opaque: " + reason);
+        }
     }
 
     private boolean isScreenCovered() {
