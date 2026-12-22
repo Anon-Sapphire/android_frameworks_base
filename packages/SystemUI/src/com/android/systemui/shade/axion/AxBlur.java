@@ -39,6 +39,7 @@ final class AxBlur {
      * @param source   the screenshot (may be a hardware bitmap)
      * @param sigma    blur radius measured in pixels of {@code source}
      * @param tintArgb color blended over the result (BlendMode.SRC_ATOP on an opaque image)
+     * @param saturation how much stronger the colours of the result get before the tint, 256 is no change
      * @param light    also make a second bitmap without the tint, of the same size and with this blur,
      *                 if it is more than 0
      * @param clearSigma if more than 0, also make a third bitmap for the clear tiles with this blur, in
@@ -48,8 +49,8 @@ final class AxBlur {
      * @return a new, small, already blurred and tinted bitmap and, or null, the light one and the two
      *         for the clear tiles; null on failure
      */
-    static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, float light,
-            float clearSigma, int clearTint) {
+    static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, int saturation,
+            float light, float clearSigma, int clearTint) {
         final boolean clear = clearSigma > 0f;
         Bitmap soft = null;
         Bitmap small = null;
@@ -69,6 +70,7 @@ final class AxBlur {
                 lightBitmap = Bitmap.createBitmap(copy, w, h, Bitmap.Config.ARGB_8888);
             }
             boxBlur3(px, w, h, sigma / shrink);
+            if (saturation != 256) saturate(px, saturation);
             tint(px, tintArgb);
             final Bitmap clearBitmap = clear
                     ? smallCopy(soft, CLEAR_SHRINK, clearSigma / CLEAR_SHRINK, 256, clearTint) : null;

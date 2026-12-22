@@ -213,7 +213,8 @@ internal object GlassQsColors {
     /** Like [clear], but what is behind is not blurred, only darker for the white icons. */
     val water =
         GlassQsLook(
-            glass = tile(Color(0x0AFFFFFF)),
+            // A light pink white veil, more at the top.
+            glass = lunarisQsTileFill(Color(0x42FFFAFC), Color(0x29FFF0F8), Color.White, rotation = 65),
             inset = tile(Color(0x29FFFFFF)),
             row = clear.row,
             rim = noRim,

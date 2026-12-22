@@ -96,8 +96,8 @@ internal fun Modifier.glassBackdrop(
     val water = look.water
     val painter = remember(water) { GlassQsBackdropPainter(water) }
     return drawWithCache {
-        // Its own lighter picture of the screen, bent only at the edge. The shade around it is softer.
-        val picture = backdrop.picture?.let { it.sharp ?: it }
+        // The same soft, colourful picture as around the glass: it is only bent at the edge.
+        val picture = backdrop.picture
         val small = size.maxDimension <= SmallSize.toPx()
         val radius = cornerRadius(shape, size)
         val lens =
@@ -395,10 +395,10 @@ private val EdgeColors =
     )
 private val WaterEdgeColors =
     listOf(
-        Color.White.copy(alpha = 0.85f),
-        Color.White.copy(alpha = 0.3f),
-        Color.White.copy(alpha = 0.26f),
-        Color.White.copy(alpha = 0.6f),
+        Color.White.copy(alpha = 0.95f),
+        Color.White.copy(alpha = 0.45f),
+        Color.White.copy(alpha = 0.4f),
+        Color.White.copy(alpha = 0.7f),
     )
 private val EdgeWidth = 1.dp
 
@@ -419,10 +419,17 @@ private const val SATURATION = 3f
 private const val GAIN = 0.95f
 private const val OFFSET = -20f
 
-/** The colours bent through the clear glass are a little richer than around it. */
-private const val GLASS_SATURATION = 1.25f
+/** The colours through the clear glass are much richer and lighter than around it. */
+private const val GLASS_SATURATION = 2.2f
+private const val GLASS_LIGHT = 1.15f
 
-private val GlassColors = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(GLASS_SATURATION) })
+private val GlassColors =
+    ColorMatrixColorFilter(
+        ColorMatrix().apply {
+            setSaturation(GLASS_SATURATION)
+            postConcat(ColorMatrix().apply { setScale(GLASS_LIGHT, GLASS_LIGHT, GLASS_LIGHT, 1f) })
+        }
+    )
 
 private val StrongColors =
     ColorMatrixColorFilter(

@@ -43,16 +43,12 @@ final class HyperScreenshotBlurConfig {
             final int radius = Math.max(1, Math.round(max * Math.max(0f, Math.min(100f, pct)) / 100f));
             if (!MistQsMode.isGlass()) return radius;
             final float density = context.getResources().getDisplayMetrics().density;
-            // The clear glass has its own lighter picture, see clearRatio(). Behind the notifications
-            // the shade stays as soft as without it, or the app behind them can be read.
+            // Also with the clear tiles: behind the notifications the app must not be read.
             return Math.max(radius, Math.round(IOS_MIN_RADIUS_DP * density));
         } catch (Throwable t) {
             return 60;
         }
     }
-
-    /** Clear glass shows the screenshot itself, so that one is larger. The blur does not cost more. */
-    static final int CLEAR_SCALE = 2;
 
     /** Whether the iOS style Quick Settings show the sharp screen through their tiles. */
     static boolean isClearGlass(Context context) {
@@ -64,25 +60,18 @@ final class HyperScreenshotBlurConfig {
     /** Tint blended over the blur: BlendMode.SRC_ATOP with this color. */
     static final int BLEND_COLOR = 0x4D555555;
 
-    /** Behind the clear glass the screen is only a little darker, with its own colours. */
-    private static final int CLEAR_BLEND_COLOR = 0x33000000;
+    /**
+     * Behind the clear tiles the screen keeps its colours, much stronger, under a little dark
+     * instead of the grey tint: soft patches of colour that shine through the glass.
+     */
+    private static final int COLORFUL_BLEND_COLOR = 0x24000000;
 
-    /** The blur radius behind the clear glass, in dp. */
-    private static final float CLEAR_RADIUS_DP = 16f;
+    /** How much stronger the colours behind the clear tiles are, 256 is no change. */
+    static final int COLORFUL_SATURATION = 589;
 
-    /** The blur radius of the picture inside the clear tiles, in pixels like {@link #ratio}. */
-    static int clearRatio(Context context) {
-        return Math.round(CLEAR_RADIUS_DP * context.getResources().getDisplayMetrics().density);
-    }
-
-    /** The tint of the picture inside the clear tiles. */
-    static int clearBlendColor() {
-        return CLEAR_BLEND_COLOR;
-    }
-
-    /** The tint of the shade, see {@link #BLEND_COLOR}. The same with the clear tiles. */
+    /** The tint of the shade, see {@link #BLEND_COLOR}. */
     static int blendColor(Context context) {
-        return BLEND_COLOR;
+        return isClearGlass(context) ? COLORFUL_BLEND_COLOR : BLEND_COLOR;
     }
 
     private HyperScreenshotBlurConfig() {}

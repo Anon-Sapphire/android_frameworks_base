@@ -179,8 +179,8 @@ final class ScreenshotDrawableHelper {
             }
             rotation = mContext.getDisplay() != null ? mContext.getDisplay().getRotation() : 0;
             final boolean clear = HyperScreenshotBlurConfig.isClearGlass(mContext);
-            final int scale = clear ? HyperScreenshotBlurConfig.CLEAR_SCALE
-                    : HyperScreenshotBlurConfig.scale();
+            // The clear tiles show the same soft picture as the shade, so it can be small too.
+            final int scale = HyperScreenshotBlurConfig.scale();
             final Bitmap bitmap = AxScreenCapture.capture(
                     mWindowManagerService,
                     bounds,
@@ -193,13 +193,9 @@ final class ScreenshotDrawableHelper {
             // SurfaceFlinger turns a blur RADIUS into a gaussian sigma like this; the blur ratio is a radius.
             final float sigma = 0.57735f * ((float) HyperScreenshotBlurConfig.ratio(mContext) / scale) + 0.5f;
             final float light = MistQsMode.isGlass() ? AxBlur.LIGHT_SIGMA : 0f;
-            // The clear tiles get their own, lighter picture; the shade keeps the usual blur.
-            final float clearSigma = clear
-                    ? 0.57735f * ((float) HyperScreenshotBlurConfig.clearRatio(mContext) / scale) + 0.5f
-                    : 0f;
             final Bitmap[] blurred = AxBlur.blurAndTint(
-                    bitmap, sigma, HyperScreenshotBlurConfig.blendColor(mContext), light, clearSigma,
-                    HyperScreenshotBlurConfig.clearBlendColor());
+                    bitmap, sigma, HyperScreenshotBlurConfig.blendColor(mContext),
+                    clear ? HyperScreenshotBlurConfig.COLORFUL_SATURATION : 256, light, 0f, 0);
             if (blurred != null) {
                 bitmap.recycle();
                 return new Result(blurred[0], blurred[1], blurred[2], blurred[3], rotation, true,
