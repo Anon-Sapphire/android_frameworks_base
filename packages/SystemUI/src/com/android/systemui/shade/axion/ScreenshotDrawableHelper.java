@@ -186,7 +186,7 @@ final class ScreenshotDrawableHelper {
                     bounds,
                     1f / scale,
                     HyperScreenshotBlurConfig.ratio(mContext) / scale,
-                    HyperScreenshotBlurConfig.BLEND_COLOR);
+                    HyperScreenshotBlurConfig.blendColor(mContext));
             if (bitmap == null) return new Result(null, rotation, false, scale);
             if (supportsBlurBySf()) return new Result(bitmap, rotation, true, scale);
             // AOSP: blur and tint ONCE on a small copy instead of a RenderEffect on every frame.
@@ -194,7 +194,7 @@ final class ScreenshotDrawableHelper {
             final float sigma = 0.57735f * ((float) HyperScreenshotBlurConfig.ratio(mContext) / scale) + 0.5f;
             final float light = MistQsMode.isGlass() ? AxBlur.LIGHT_SIGMA : 0f;
             final Bitmap[] blurred = AxBlur.blurAndTint(
-                    bitmap, sigma, HyperScreenshotBlurConfig.BLEND_COLOR, light, clear);
+                    bitmap, sigma, HyperScreenshotBlurConfig.blendColor(mContext), light, clear);
             if (blurred != null) {
                 bitmap.recycle();
                 return new Result(blurred[0], blurred[1], blurred[2], blurred[3], rotation, true,

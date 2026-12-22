@@ -365,7 +365,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             final float radius = HyperScreenshotBlurConfig.ratio(mContext);
             final RenderEffect blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
             final RenderEffect tint = RenderEffect.createColorFilterEffect(
-                    new BlendModeColorFilter(HyperScreenshotBlurConfig.BLEND_COLOR, BlendMode.SRC_ATOP));
+                    new BlendModeColorFilter(HyperScreenshotBlurConfig.blendColor(mContext), BlendMode.SRC_ATOP));
             mRenderEffect = RenderEffect.createChainEffect(tint, blur); // (outer, inner): inner = blur runs first
         }
         return mRenderEffect;

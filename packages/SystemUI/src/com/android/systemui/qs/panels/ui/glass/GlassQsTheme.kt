@@ -80,7 +80,7 @@ internal class GlassQsLook(
     /** A tile of its own that is on, or null for the accent. */
     fun tile(spec: String): LunarisQsGradient? =
         when {
-            water -> GlassQsColors.colorTile(spec)
+            water -> GlassQsColors.creamTile(spec)
             clear -> GlassQsColors.whiteTile(spec)
             else -> null
         }
@@ -157,6 +157,21 @@ internal object GlassQsColors {
 
     private val colorTiles = HashMap<Color, LunarisQsGradient>()
 
+    /** Milky cream with a coloured icon, for the tiles of the clear glass that are on. */
+    private val CreamTop = Color(0xF7FBF8F0)
+    private val CreamBottom = Color(0xF2EFEBE1)
+
+    private fun cream(content: Color) =
+        lunarisQsActiveFill(CreamTop, CreamBottom, content, rotation = 90)
+
+    private val creamTiles = HashMap<Color, LunarisQsGradient>()
+
+    /** Called while composing, which happens on the main thread. */
+    fun creamTile(spec: String): LunarisQsGradient {
+        val color = IconColors[spec] ?: Sky
+        return creamTiles.getOrPut(color) { cream(if (color == Color.Black) Indigo else color) }
+    }
+
     /** Called while composing, which happens on the main thread. */
     fun colorTile(spec: String): LunarisQsGradient {
         val color = IconColors[spec] ?: Sky
@@ -202,7 +217,7 @@ internal object GlassQsColors {
             brightness = clear.brightness,
             volume = clear.volume,
             filledLevel = clear.filledLevel,
-            focus = colored(Purple),
+            focus = cream(Purple),
             clear = true,
             water = true,
         )

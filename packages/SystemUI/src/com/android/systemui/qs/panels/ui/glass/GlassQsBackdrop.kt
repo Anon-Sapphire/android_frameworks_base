@@ -90,11 +90,9 @@ internal fun Modifier.glassBackdrop(
     val water = look.water
     val painter = remember(water) { GlassQsBackdropPainter(water) }
     return drawWithCache {
-        val soft = backdrop.picture
-        // The icons of the screen behind would be spots in a tile that is hardly larger than one.
+        // The same soft picture as around the glass: it is only bent at the edge.
+        val picture = backdrop.picture
         val small = size.maxDimension <= SmallSize.toPx()
-        val clear = if (small) soft?.drops ?: soft?.sharp else soft?.sharp
-        val picture = if (water) clear ?: soft else soft
         val radius = cornerRadius(shape, size)
         val lens =
             if (water) {
@@ -146,8 +144,9 @@ private fun Density.cornerRadius(shape: RoundedCornerShape, size: Size) =
 
 /**
  * A net of triangles over one element. Its points know where in the picture they take their colour
- * from, which is further inside the closer they are to the edge. So the picture is bent there like
- * in a drop of water, and still costs one texture read per pixel and no shader.
+ * from, which is further inside the closer they are to the edge. So the picture is bent in a thin
+ * band along the edge, like at the rim of thick glass, and still costs one texture read per pixel
+ * and no shader. The middle shows the picture as it is.
  */
 private class GlassQsLens(
     width: Float,
@@ -253,24 +252,29 @@ private class GlassQsLens(
     }
 
     companion object {
-        /** How deep the bend reaches, as a part of half the element, and how strong it is. */
-        private const val DEPTH = 0.8f
-        private const val POWER = 2f
-        private const val SMALL_POWER = 1.4f
+        /**
+         * How deep the bend reaches, as a part of half the element, and how strong it is. Only a
+         * thin band along the edge is bent, a quarter of half the element.
+         */
+        private const val DEPTH = 0.26f
+        private const val POWER = 2.2f
+        private const val SMALL_POWER = 1.8f
         private const val INSET = 0.5f
-        /** The edge stays light, so that the bend is seen. The rest is dark enough for white icons. */
-        private const val EDGE_LIGHT = 0.86f
-        private const val INNER_LIGHT = 0.46f
-        private const val SMALL_INNER_LIGHT = 0.5f
-        private const val SHADE_DEPTH = 0.42f
+        /** The bent band is a little darker, like thick glass. The middle keeps its light. */
+        private const val EDGE_LIGHT = 0.84f
+        private const val INNER_LIGHT = 1f
+        private const val SMALL_INNER_LIGHT = 1f
+        private const val SHADE_DEPTH = 0.26f
         /** Where the light comes from, and how much of it gets through to the other side. */
         private const val LIGHT_X = -0.6f
         private const val LIGHT_Y = -0.8f
         private const val BACK_LIGHT = 0.55f
-        private const val RIM_LIGHT = 0.07f
-        private const val RIM_FACING = 0.7f
-        private const val SHINE = 0.13f
-        private const val SHINE_HEIGHT = 0.6f
+        /** A crisp light line right at the edge, brightest at the top left. */
+        private const val RIM_LIGHT = 0.4f
+        private const val RIM_FACING = 0.35f
+        /** A faint white glaze over all of the glass, a little more at the top. */
+        private const val SHINE = 0.1f
+        private const val SHINE_HEIGHT = 1.6f
         private const val ARC = 17
         private const val SIDE = 7
         private const val OUTLINE = 4 * (ARC + SIDE)
@@ -306,7 +310,7 @@ private class GlassQsLens(
 private class GlassQsBackdropPainter(water: Boolean) {
     private val paint =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            if (!water) colorFilter = StrongColors
+            colorFilter = if (water) GlassColors else StrongColors
         }
     private val lightPaint = Paint().apply { color = android.graphics.Color.WHITE }
     private val matrix = Matrix()
@@ -385,15 +389,15 @@ private val EdgeColors =
     )
 private val WaterEdgeColors =
     listOf(
-        Color.White.copy(alpha = 0.9f),
-        Color.White.copy(alpha = 0.16f),
-        Color.White.copy(alpha = 0.14f),
-        Color.White.copy(alpha = 0.55f),
+        Color.White.copy(alpha = 0.85f),
+        Color.White.copy(alpha = 0.3f),
+        Color.White.copy(alpha = 0.26f),
+        Color.White.copy(alpha = 0.6f),
     )
 private val EdgeWidth = 1.dp
 
-/** How far the light on the edge reaches into the glass. */
-private val LightWidth = 14.dp
+/** How far the light on the edge reaches into the glass: a crisp line, not a glow. */
+private val LightWidth = 3.dp
 
 /** Elements up to this size show the softer picture. */
 private val SmallSize = 90.dp
@@ -408,6 +412,11 @@ private val NoPictureFill = Color.White.copy(alpha = 0.16f)
 private const val SATURATION = 3f
 private const val GAIN = 0.95f
 private const val OFFSET = -20f
+
+/** The colours bent through the clear glass are a little richer than around it. */
+private const val GLASS_SATURATION = 1.25f
+
+private val GlassColors = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(GLASS_SATURATION) })
 
 private val StrongColors =
     ColorMatrixColorFilter(

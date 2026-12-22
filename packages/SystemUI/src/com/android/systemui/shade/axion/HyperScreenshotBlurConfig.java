@@ -42,8 +42,10 @@ final class HyperScreenshotBlurConfig {
             final float pct = Settings.Secure.getFloat(context.getContentResolver(), "system_blur_radius_pct", 100f);
             final int radius = Math.max(1, Math.round(max * Math.max(0f, Math.min(100f, pct)) / 100f));
             if (!MistQsMode.isGlass()) return radius;
-            return Math.max(radius,
-                    Math.round(IOS_MIN_RADIUS_DP * context.getResources().getDisplayMetrics().density));
+            final float density = context.getResources().getDisplayMetrics().density;
+            // The clear glass keeps the shapes behind it: soft, but still to be recognised.
+            if (isClearGlass(context)) return Math.round(CLEAR_RADIUS_DP * density);
+            return Math.max(radius, Math.round(IOS_MIN_RADIUS_DP * density));
         } catch (Throwable t) {
             return 60;
         }
@@ -61,6 +63,17 @@ final class HyperScreenshotBlurConfig {
 
     /** Tint blended over the blur: BlendMode.SRC_ATOP with this color. */
     static final int BLEND_COLOR = 0x4D555555;
+
+    /** Behind the clear glass the screen is only a little darker, with its own colours. */
+    private static final int CLEAR_BLEND_COLOR = 0x33000000;
+
+    /** The blur radius behind the clear glass, in dp. */
+    private static final float CLEAR_RADIUS_DP = 16f;
+
+    /** The tint for the current look, see {@link #BLEND_COLOR}. */
+    static int blendColor(Context context) {
+        return isClearGlass(context) ? CLEAR_BLEND_COLOR : BLEND_COLOR;
+    }
 
     private HyperScreenshotBlurConfig() {}
 }
