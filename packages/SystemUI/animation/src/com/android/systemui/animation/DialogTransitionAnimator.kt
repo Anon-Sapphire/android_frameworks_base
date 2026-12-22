@@ -24,6 +24,8 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Log
 import android.util.MathUtils
 import android.view.View
@@ -282,9 +284,18 @@ constructor(
             return
         }
 
+        val bounceEnabled =
+            Settings.System.getIntForUser(
+                dialog.context.contentResolver,
+                Settings.System.DIALOG_BOUNCE_ANIMATION,
+                1,
+                UserHandle.USER_CURRENT,
+            ) != 0
+
         val animatedDialog =
             AnimatedDialog(
                 transitionAnimator = transitionAnimator,
+                bounceEnabled = bounceEnabled,
                 callback = callback,
                 interactionJankMonitor = interactionJankMonitor,
                 controller = controller,
@@ -517,6 +528,7 @@ data class DialogCuj(@CujType val cujType: Int, val tag: String? = null)
 
 private class AnimatedDialog(
     private val transitionAnimator: TransitionAnimator,
+    private val bounceEnabled: Boolean,
     private val callback: DialogTransitionAnimator.Callback,
     private val interactionJankMonitor: InteractionJankMonitor,
 
@@ -844,7 +856,7 @@ private class AnimatedDialog(
                 if (Flags.qsTileTransitionInteractionRefinement()) {
                     dialogTouchInterceptorView?.visibility = View.GONE
                 }
-                if (!dismissRequested) {
+                if (bounceEnabled && !dismissRequested) {
                     dialogContentWithBackground?.let(::continueLaunchJellySettle)
                 }
             },
@@ -1153,7 +1165,11 @@ private class AnimatedDialog(
 
                     // The end view is visible only iff the starting view is not visible.
                     state.visible = !state.visible
-                    if (isOpening && endController is GhostedViewTransitionAnimatorController) {
+                    if (
+                        bounceEnabled &&
+                            isOpening &&
+                            endController is GhostedViewTransitionAnimatorController
+                    ) {
                         if (!forceDisableSynchronization &&
                             ValueAnimator.areAnimatorsEnabled() && state.visible
                         ) {

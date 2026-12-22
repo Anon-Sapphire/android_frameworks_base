@@ -809,6 +809,9 @@ public class WindowManagerService extends IWindowManager.Stub
     @GuardedBy("mGlobalLock")
     boolean mLockscreenWallpaperZoomEnabled = true;
 
+    @GuardedBy("mGlobalLock")
+    boolean mDialogBounceEnabled = true;
+
     final EmbeddedWindowController mEmbeddedWindowController;
     final AnrController mAnrController;
 
@@ -846,6 +849,8 @@ public class WindowManagerService extends IWindowManager.Stub
                 Settings.System.getUriFor(Settings.System.WALLPAPER_ZOOM_ENABLED);
         private final Uri mLockscreenWallpaperZoomEnabledUri =
                 Settings.System.getUriFor(Settings.System.LOCKSCREEN_WALLPAPER_ZOOM_ENABLED);
+        private final Uri mDialogBounceAnimationUri =
+                Settings.System.getUriFor(Settings.System.DIALOG_BOUNCE_ANIMATION);
         private final Uri mImmersiveModeConfirmationsUri =
                 Settings.Secure.getUriFor(Settings.Secure.IMMERSIVE_MODE_CONFIRMATIONS);
         private final Uri mDisableSecureWindowsUri =
@@ -885,6 +890,8 @@ public class WindowManagerService extends IWindowManager.Stub
             resolver.registerContentObserver(mWallpaperZoomEnabledUri, false, this,
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(mLockscreenWallpaperZoomEnabledUri, false, this,
+                    UserHandle.USER_ALL);
+            resolver.registerContentObserver(mDialogBounceAnimationUri, false, this,
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(mImmersiveModeConfirmationsUri, false, this,
                     UserHandle.USER_ALL);
@@ -963,6 +970,11 @@ public class WindowManagerService extends IWindowManager.Stub
                 return;
             }
 
+            if (mDialogBounceAnimationUri.equals(uri)) {
+                updateDialogBounceEnabled();
+                return;
+            }
+
             if (mMagnifyImeEnabledUri.equals(uri)) {
                 updateMagnifyIme();
             }
@@ -993,6 +1005,15 @@ public class WindowManagerService extends IWindowManager.Stub
             updateDisableSecureWindows();
             updateMagnifyIme();
             updateWallpaperZoomEnabled();
+            updateDialogBounceEnabled();
+        }
+
+        void updateDialogBounceEnabled() {
+            synchronized (mGlobalLock) {
+                mDialogBounceEnabled = Settings.System.getIntForUser(
+                        mContext.getContentResolver(), Settings.System.DIALOG_BOUNCE_ANIMATION,
+                        1, mCurrentUserId) != 0;
+            }
         }
 
         void updateWallpaperZoomEnabled() {
@@ -4085,6 +4106,7 @@ public class WindowManagerService extends IWindowManager.Stub
             // is correctly re-evaluated and applied for the new user.
             mSettingsObserver.updateMagnifyIme();
             mSettingsObserver.updateWallpaperZoomEnabled();
+            mSettingsObserver.updateDialogBounceEnabled();
         }
     }
 
