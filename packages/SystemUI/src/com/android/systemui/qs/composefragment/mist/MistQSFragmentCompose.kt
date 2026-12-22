@@ -173,6 +173,7 @@ import com.android.systemui.qs.panels.ui.compose.AxNotificationCenterHeader
 import com.android.systemui.qs.panels.ui.glass.GlassNotificationCenter
 import com.android.systemui.qs.panels.ui.glass.GlassQsColors
 import com.android.systemui.qs.panels.ui.glass.GlassQsData
+import com.android.systemui.qs.panels.ui.glass.GlassQsPages
 import com.android.systemui.qs.panels.ui.glass.GlassQsPanel
 import com.android.systemui.qs.panels.ui.glass.GlassQsTheme
 import com.android.systemui.shade.axion.AxShadeScreenshotBlur
@@ -429,6 +430,8 @@ constructor(
                 override fun forward(): Boolean {
                     if (isCustomizing) return true
                     if (!viewModel.isQsFullyExpanded) return false
+                    // The iOS style panel shows its next page, the last one lets the shade close.
+                    if (GlassQsPages.active) return GlassQsPages.forward()
                     val pager = splitQsPagerState
                     if (useSplitQsPages && pager != null) {
                         return pager.currentPage < pager.pageCount - 1 ||
@@ -440,6 +443,10 @@ constructor(
                 override fun backward(): Boolean {
                     if (isCustomizing) return true
                     if (!viewModel.isQsFullyExpanded) return false
+                    if (GlassQsPages.active) {
+                        return GlassQsPages.backward() ||
+                            (activeQsScrollState ?: scrollState).canScrollBackward
+                    }
                     val pager = splitQsPagerState
                     if (useSplitQsPages && pager != null) {
                         return pager.currentPage > 0 ||
