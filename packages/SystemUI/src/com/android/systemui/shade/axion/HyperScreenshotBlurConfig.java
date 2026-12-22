@@ -43,8 +43,8 @@ final class HyperScreenshotBlurConfig {
             final int radius = Math.max(1, Math.round(max * Math.max(0f, Math.min(100f, pct)) / 100f));
             if (!MistQsMode.isGlass()) return radius;
             final float density = context.getResources().getDisplayMetrics().density;
-            // The clear glass keeps the shapes behind it: soft, but still to be recognised.
-            if (isClearGlass(context)) return Math.round(CLEAR_RADIUS_DP * density);
+            // The clear glass has its own lighter picture, see clearRatio(). Behind the notifications
+            // the shade stays as soft as without it, or the app behind them can be read.
             return Math.max(radius, Math.round(IOS_MIN_RADIUS_DP * density));
         } catch (Throwable t) {
             return 60;
@@ -70,9 +70,19 @@ final class HyperScreenshotBlurConfig {
     /** The blur radius behind the clear glass, in dp. */
     private static final float CLEAR_RADIUS_DP = 16f;
 
-    /** The tint for the current look, see {@link #BLEND_COLOR}. */
+    /** The blur radius of the picture inside the clear tiles, in pixels like {@link #ratio}. */
+    static int clearRatio(Context context) {
+        return Math.round(CLEAR_RADIUS_DP * context.getResources().getDisplayMetrics().density);
+    }
+
+    /** The tint of the picture inside the clear tiles. */
+    static int clearBlendColor() {
+        return CLEAR_BLEND_COLOR;
+    }
+
+    /** The tint of the shade, see {@link #BLEND_COLOR}. The same with the clear tiles. */
     static int blendColor(Context context) {
-        return isClearGlass(context) ? CLEAR_BLEND_COLOR : BLEND_COLOR;
+        return BLEND_COLOR;
     }
 
     private HyperScreenshotBlurConfig() {}

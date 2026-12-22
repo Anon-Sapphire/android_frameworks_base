@@ -24,9 +24,6 @@ final class AxBlur {
      * would turn into rings there. Shapes and colours stay clear.
      */
     static final int CLEAR_SHRINK = 2;
-    private static final float CLEAR_SIGMA = 1.2f;
-    /** Its colours are made stronger, once for both pictures. 256 is no change. */
-    private static final int CLEAR_SATURATION = 371;
     /** The same for the small round tiles, made from the picture above. Only soft colours are left. */
     private static final int DROP_SHRINK = 2;
     private static final float DROP_SIGMA = 2f;
@@ -44,13 +41,16 @@ final class AxBlur {
      * @param tintArgb color blended over the result (BlendMode.SRC_ATOP on an opaque image)
      * @param light    also make a second bitmap without the tint, of the same size and with this blur,
      *                 if it is more than 0
-     * @param clear    also make a third bitmap for the clear tiles, see {@link #CLEAR_SHRINK}, and a
-     *                 fourth one for the small ones, of the same area
+     * @param clearSigma if more than 0, also make a third bitmap for the clear tiles with this blur, in
+     *                 pixels of {@code source}, see {@link #CLEAR_SHRINK}, and a fourth one for the
+     *                 small ones, of the same area
+     * @param clearTint  color blended over the third bitmap
      * @return a new, small, already blurred and tinted bitmap and, or null, the light one and the two
      *         for the clear tiles; null on failure
      */
     static Bitmap[] blurAndTint(Bitmap source, float sigma, int tintArgb, float light,
-            boolean clear) {
+            float clearSigma, int clearTint) {
+        final boolean clear = clearSigma > 0f;
         Bitmap soft = null;
         Bitmap small = null;
         try {
@@ -70,10 +70,10 @@ final class AxBlur {
             }
             boxBlur3(px, w, h, sigma / shrink);
             tint(px, tintArgb);
-            final Bitmap clearBitmap = clear ? smallCopy(soft, CLEAR_SHRINK, CLEAR_SIGMA,
-                    CLEAR_SATURATION) : null;
+            final Bitmap clearBitmap = clear
+                    ? smallCopy(soft, CLEAR_SHRINK, clearSigma / CLEAR_SHRINK, 256, clearTint) : null;
             return new Bitmap[] {Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), lightBitmap,
-                    clearBitmap, clear ? smallCopy(clearBitmap, DROP_SHRINK, DROP_SIGMA, 256)
+                    clearBitmap, clear ? smallCopy(clearBitmap, DROP_SHRINK, DROP_SIGMA, 256, 0)
                             : null};
         } catch (Throwable t) {
             return null;
@@ -84,7 +84,8 @@ final class AxBlur {
     }
 
     /** Leaves {@code source} as it is. {@code sigma} is measured in pixels of the copy. */
-    private static Bitmap smallCopy(Bitmap source, int shrink, float sigma, int saturation) {
+    private static Bitmap smallCopy(Bitmap source, int shrink, float sigma, int saturation,
+            int tintArgb) {
         final int w = Math.max(1, source.getWidth() / shrink);
         final int h = Math.max(1, source.getHeight() / shrink);
         final Bitmap small = Bitmap.createScaledBitmap(source, w, h, true);
@@ -93,6 +94,7 @@ final class AxBlur {
         if (small != source) small.recycle();
         boxBlur3(px, w, h, sigma);
         if (saturation != 256) saturate(px, saturation);
+        if (tintArgb != 0) tint(px, tintArgb);
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 

@@ -193,8 +193,13 @@ final class ScreenshotDrawableHelper {
             // SurfaceFlinger turns a blur RADIUS into a gaussian sigma like this; the blur ratio is a radius.
             final float sigma = 0.57735f * ((float) HyperScreenshotBlurConfig.ratio(mContext) / scale) + 0.5f;
             final float light = MistQsMode.isGlass() ? AxBlur.LIGHT_SIGMA : 0f;
+            // The clear tiles get their own, lighter picture; the shade keeps the usual blur.
+            final float clearSigma = clear
+                    ? 0.57735f * ((float) HyperScreenshotBlurConfig.clearRatio(mContext) / scale) + 0.5f
+                    : 0f;
             final Bitmap[] blurred = AxBlur.blurAndTint(
-                    bitmap, sigma, HyperScreenshotBlurConfig.blendColor(mContext), light, clear);
+                    bitmap, sigma, HyperScreenshotBlurConfig.blendColor(mContext), light, clearSigma,
+                    HyperScreenshotBlurConfig.clearBlendColor());
             if (blurred != null) {
                 bitmap.recycle();
                 return new Result(blurred[0], blurred[1], blurred[2], blurred[3], rotation, true,

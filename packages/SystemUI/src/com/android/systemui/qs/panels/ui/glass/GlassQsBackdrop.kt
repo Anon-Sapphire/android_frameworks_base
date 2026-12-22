@@ -96,8 +96,8 @@ internal fun Modifier.glassBackdrop(
     val water = look.water
     val painter = remember(water) { GlassQsBackdropPainter(water) }
     return drawWithCache {
-        // The same soft picture as around the glass: it is only bent at the edge.
-        val picture = backdrop.picture
+        // Its own lighter picture of the screen, bent only at the edge. The shade around it is softer.
+        val picture = backdrop.picture?.let { it.sharp ?: it }
         val small = size.maxDimension <= SmallSize.toPx()
         val radius = cornerRadius(shape, size)
         val lens =
