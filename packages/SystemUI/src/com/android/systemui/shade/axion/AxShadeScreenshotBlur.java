@@ -115,7 +115,13 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     public AxShadeScreenshotBlur(Context context, ViewGroup shadeView) {
         mContext = context;
         mHelper = new ScreenshotDrawableHelper(context);
-        mBackgroundView = new View(context);
+        mBackgroundView = new View(context) {
+            @Override
+            public boolean hasOverlappingRendering() {
+                // Only the picture is drawn: fade it directly, not through a full-screen buffer.
+                return false;
+            }
+        };
         // Not GONE: it has to keep its size, see the layout listener below.
         mBackgroundView.setVisibility(View.INVISIBLE);
         mSpring = new AxBlurSpring(new AxBlurSpring.Callback() {

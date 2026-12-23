@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -532,6 +533,7 @@ internal fun ContentScope.GlassQsPanel(
                                         motion.appearanceAt(railDistance) *
                                             motion.tailAlpha() *
                                             (1f - covered)
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
                                 },
                     )
                 }
@@ -542,7 +544,12 @@ internal fun ContentScope.GlassQsPanel(
                     volumeSliders = volumeSliders,
                     connections = cardPlaces.filterNotNull(),
                     listening = listening,
-                    modifier = Modifier.graphicsLayer { alpha = motion.tailAlpha() },
+                    modifier =
+                        Modifier.graphicsLayer {
+                            alpha = motion.tailAlpha()
+                            // A full-screen fade through an offscreen buffer costs a GPU pass per frame.
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
                 )
                 val placeInCard = picker.slot
                 val hidden =
@@ -570,7 +577,12 @@ internal fun ContentScope.GlassQsPanel(
                             picker.close()
                         }
                     },
-                    modifier = Modifier.graphicsLayer { alpha = motion.tailAlpha() },
+                    modifier =
+                        Modifier.graphicsLayer {
+                            alpha = motion.tailAlpha()
+                            // A full-screen fade through an offscreen buffer costs a GPU pass per frame.
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
                 )
             }
         }
