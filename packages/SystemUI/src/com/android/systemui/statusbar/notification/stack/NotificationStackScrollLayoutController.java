@@ -959,6 +959,15 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         mView.setStackStateLogger(mStackStateLogger);
         mView.setController(this);
         mView.setLogger(mLogger);
+        if (com.android.systemui.qs.flags.MistQsMode.isEnabled()) {
+            // Notifications and their buttons stay hidden while the iOS style panel shows,
+            // also when the shade state still says the notification panel is open.
+            com.android.systemui.shade.axion.AxGlassQsShowing.setListener(showing -> {
+                if (com.android.systemui.qs.flags.MistQsMode.isGlass()) {
+                    mMistNotificationStackVisibility.setGlassQsShowing(mView, showing);
+                }
+            });
+        }
         mTouchHandler = new TouchHandler();
         mView.setTouchHandler(mTouchHandler);
         mView.setResetUserExpandedStatesRunnable(mNotificationsController::resetUserExpandedStates);

@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.ui.glass
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.android.systemui.shade.axion.AxGlassQsShowing
 import com.android.systemui.shade.axion.AxShadeScreenshotBlur
 import kotlin.math.PI
 import kotlin.math.abs
@@ -135,8 +137,10 @@ internal class GlassQsMotion(
             scrollPull = 0f
             settledInput = input.copy(pull = maxOf(overPull(), 0f))
             AxShadeScreenshotBlur.setPanelAlpha(-1f)
+            AxGlassQsShowing.set(false)
             return false
         }
+        AxGlassQsShowing.set(true)
         updateShowing(current)
         // The blur behind goes with the tiles, see AxShadeScreenshotBlur.
         AxShadeScreenshotBlur.setPanelAlpha(if (showing) -1f else 0f)
@@ -341,6 +345,8 @@ internal fun rememberGlassQsMotion(
             )
         }
     LaunchedEffect(motion) { motion.run() }
+    // A panel that leaves the screen half open must not keep the notifications hidden.
+    DisposableEffect(motion) { onDispose { AxGlassQsShowing.set(false) } }
     return motion
 }
 

@@ -22,6 +22,7 @@ class AxNotificationStackVisibility {
     private var requestedVisibility: Int? = null
     private var quickQsHidden = false
     private var separateShadeCollapsing = false
+    private var glassQsShowing = false
 
     fun update(view: View, visible: Boolean) {
         val next = if (visible) View.VISIBLE else View.INVISIBLE
@@ -46,8 +47,18 @@ class AxNotificationStackVisibility {
         apply(view)
     }
 
+    /** The iOS style Quick Settings are on screen: nothing of the notifications may show. */
+    fun setGlassQsShowing(view: View, showing: Boolean) {
+        val req = requestedVisibility ?: view.visibility
+        if (requestedVisibility == req && glassQsShowing == showing) return
+        requestedVisibility = req
+        glassQsShowing = showing
+        apply(view)
+    }
+
     private fun targetVisibility(requested: Int): Int =
-        if (quickQsHidden || separateShadeCollapsing) View.INVISIBLE else requested
+        if (quickQsHidden || separateShadeCollapsing || glassQsShowing) View.INVISIBLE
+        else requested
 
     private fun apply(view: View) {
         val target = targetVisibility(requestedVisibility ?: view.visibility)
