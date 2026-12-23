@@ -112,7 +112,7 @@ internal fun MotoStreamSlider(
         stepDistance = 1f / (stream.maxLevel - stream.minLevel).coerceAtLeast(1),
         onValueChanged = {
             viewModel.setActiveStream(stream.streamType)
-            viewModel.setVolume(stream.streamType, it)
+            viewModel.setVolumeFraction(stream, it)
         },
         onIconClick = { viewModel.toggleMute(stream.streamType) },
         icon = {

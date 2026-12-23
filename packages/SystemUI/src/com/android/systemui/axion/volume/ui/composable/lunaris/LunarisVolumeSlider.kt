@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.android.systemui.axion.volume.domain.model.AxionAppVolumeModel
@@ -218,7 +219,7 @@ fun LunarisSliderColumn(
     val muted = stream.isMuted
     LunarisVolumeSlider(
         value = if (muted) 0f else stream.level,
-        onValueChange = { viewModel.setVolume(stream.streamType, it) },
+        onValueChange = { viewModel.setVolumeFraction(stream, it) },
         isMuted = muted,
         viewModel = viewModel,
         streamType = stream.streamType,
@@ -228,7 +229,8 @@ fun LunarisSliderColumn(
         showPercentage = showPercentage,
         icon = {
             Icon(
-                imageVector = if (muted) stream.mutedIcon else stream.icon,
+                // Axion: the stream model carries drawable icons.
+                painter = painterResource(if (muted) stream.mutedIconRes else stream.iconRes),
                 contentDescription = stream.streamInfo.label,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(iconSize)

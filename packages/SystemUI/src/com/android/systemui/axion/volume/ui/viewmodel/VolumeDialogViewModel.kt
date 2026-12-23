@@ -287,6 +287,16 @@ class AxionVolumeDialogViewModel @Inject constructor(
         )
     }
 
+    /**
+     * Axion: sets a stream from a 0..1 slider position. The Lunaris and Moto styles slide in
+     * fractions, while [setVolume] takes the stream's own volume steps.
+     */
+    fun setVolumeFraction(stream: AxionVolumeStreamModel, fraction: Float) {
+        val range = stream.maxLevel - stream.minLevel
+        if (range <= 0) return
+        setVolume(stream.streamType, stream.minLevel + fraction.coerceIn(0f, 1f) * range)
+    }
+
     fun setActiveStream(streamType: Int) {
         interactor.setActiveStream(streamType)
     }
