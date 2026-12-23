@@ -73,6 +73,24 @@ constructor(
             return template == Notification.MediaStyle::class.java.name ||
                 template == Notification.DecoratedMediaCustomViewStyle::class.java.name
         }
+
+        fun needsHeadsUp(sbn: StatusBarNotification): Boolean =
+            sbn.notification.fullScreenIntent != null ||
+                sbn.notification.flags and Notification.FLAG_FSI_REQUESTED_BUT_DENIED != 0 ||
+                CallNotificationInfo.from(sbn) != null
+
+        fun isPresentedAsAlert(sbn: StatusBarNotification): Boolean {
+            if (sbn.isOngoing || sbn.packageName in SUPPRESSED_PACKAGES) return false
+            if (needsHeadsUp(sbn)) return false
+            val extras = sbn.notification.extras
+            return when (sbn.notification.category) {
+                Notification.CATEGORY_TRANSPORT -> false
+                Notification.CATEGORY_SERVICE ->
+                    extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false) ||
+                        extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
+                else -> true
+            }
+        }
     }
 
     private val _timerEvent = MutableStateFlow<IslandEvent.Timer?>(null)
