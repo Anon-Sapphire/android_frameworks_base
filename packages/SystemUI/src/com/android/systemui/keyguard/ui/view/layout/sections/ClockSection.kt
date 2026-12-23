@@ -58,6 +58,8 @@ import dagger.Lazy
 import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
 import kotlin.math.roundToInt
+import android.os.UserHandle
+import android.provider.Settings
 
 internal fun ConstraintSet.setVisibility(views: Iterable<View>, visibility: Int) =
     views.forEach { view -> this.setVisibility(view.id, visibility) }
@@ -108,6 +110,8 @@ constructor(
         }
     }
 
+    internal val currentClock: ClockController? get() = keyguardClockViewModel.currentClock.value
+
     override fun removeViews(constraintLayout: ConstraintLayout) {
         disposableHandle?.dispose()
     }
@@ -132,6 +136,19 @@ constructor(
             setVisibility(nonTargetViews, GONE)
             setAlpha(targetViews, 1F)
             setAlpha(nonTargetViews, 0F)
+
+            // Hide small clock when custom clock is enabled by setting alpha to 0
+            val isCustomClockEnabled = Settings.Secure.getIntForUser(
+                    context.contentResolver,
+                    Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
+                    0,
+                    UserHandle.USER_CURRENT
+            ) != 0
+            
+            if (isCustomClockEnabled) {
+                setAlpha(ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL, 0F)
+                setAlpha(ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE, 0F)
+            }
 
             if (!keyguardClockViewModel.isLargeClockVisible.value) {
                 if (keyguardClockViewModel.shouldDateWeatherBeBelowSmallClock.value && !useAxClocks) {
@@ -290,6 +307,7 @@ constructor(
                 END,
             )
             val smallClockTopMargin = keyguardClockViewModel.getSmallClockTopMargin()
+                    + context.resources.getDimensionPixelSize(R.dimen.keyguard_clock_top_margin)
             create(R.id.small_clock_guideline_top, ConstraintSet.HORIZONTAL_GUIDELINE)
             setGuidelineBegin(R.id.small_clock_guideline_top, smallClockTopMargin)
             connect(

@@ -20,6 +20,7 @@ import com.android.systemui.keyguard.ui.view.InWindowLauncherUnlockAnimationMana
 import com.android.systemui.keyguard.ui.viewmodel.InWindowLauncherAnimationViewModel
 import kotlinx.coroutines.CoroutineScope
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.systemui.keyguard.shared.model.TransitionState
 
 /**
  * Binds the [InWindowLauncherUnlockAnimationManager] "view", which manages the lifecycle and state
@@ -55,6 +56,17 @@ object InWindowLauncherAnimationViewBinder {
                     // we started the animation, since we'll need to start it again if the
                     // conditions become true again.
                     inWindowLauncherUnlockAnimationManager.clearStartedUnlockAnimation()
+                }
+            }
+        }
+
+        scope.launch {
+            viewModel.unlockTransition.collect { step ->
+                when (step.transitionState) {
+                    TransitionState.STARTED -> inWindowLauncherUnlockAnimationManager.startClockUnlock()
+                    TransitionState.CANCELED -> inWindowLauncherUnlockAnimationManager.finishClockUnlock(true)
+                    TransitionState.FINISHED -> inWindowLauncherUnlockAnimationManager.finishClockUnlock(false)
+                    else -> Unit
                 }
             }
         }

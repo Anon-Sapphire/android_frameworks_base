@@ -69,6 +69,8 @@ import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFea
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandEnabled
 import kotlinx.coroutines.launch
 import lineageos.providers.LineageSettings
+import android.content.Context
+import android.graphics.Color
 
 /**
  * Interface to assist with binding the [CollapsedStatusBarFragment] to [HomeStatusBarViewModel].
@@ -134,6 +136,10 @@ constructor(
         val batteryView = view.findViewById<View>(R.id.battery_composable_view)
         val leftLogo: LogoImage = view.requireViewById(R.id.statusbar_logo)
 
+        val leftPaddingInit = leftClock.capturePadding()
+        val centerPaddingInit = centerClock.capturePadding()
+        val rightPaddingInit = rightClock.capturePadding()
+
         // CollapsedStatusBarFragment doesn't need this
         if (StatusBarRootModernization.isEnabled) {
             // GONE because this shouldn't take space in the layout
@@ -171,6 +177,16 @@ constructor(
                     Settings.Secure.getUriFor(StatusBarIconController.ICON_HIDE_LIST)
                 val statusBarClockUri: Uri =
                     LineageSettings.System.getUriFor(LineageSettings.System.STATUS_BAR_CLOCK)
+                val statusBarClockChipUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP)
+                val gradientStartColorUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_START_COLOR)
+                val gradientEndColorUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_END_COLOR)
+                val gradientAngleUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_ANGLE)
+                val gradientMaskTextUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_MASK_TEXT)
 
                 val taskStackListener =
                     object : TaskStackChangeListener {
@@ -237,13 +253,45 @@ constructor(
                                         current.copy(
                                             position = context.contentResolver.readClockPosition()
                                         )
+                                    statusBarClockChipUri -> {
+                                        val chipStyle =
+                                            Settings.System.getIntForUser(context.contentResolver,
+                                                Settings.System.STATUSBAR_CLOCK_CHIP, 0,
+                                                UserHandle.USER_CURRENT
+                                            )
+                                        current.copy(
+                                            chipStyle = chipStyle
+                                        )
+                                    }
+                                    gradientStartColorUri ->
+                                        current.copy(
+                                            gradientStartColor =
+                                                context.contentResolver.readGradientStartColor()
+                                        )
+                                    gradientEndColorUri ->
+                                        current.copy(
+                                            gradientEndColor =
+                                                context.contentResolver.readGradientEndColor()
+                                        )
+                                    gradientAngleUri ->
+                                        current.copy(
+                                            gradientAngle =
+                                                context.contentResolver.readGradientAngle()
+                                        )
+                                    gradientMaskTextUri ->
+                                       current.copy(
+                                           gradientMaskText =
+                                               context.contentResolver.readGradientMaskText()
+                                       )
                                     else -> current
                                 }
                             }
                         }
                     }
 
-                val urisToObserve = listOf(clockAutoHideUri, iconHideListUri, statusBarClockUri)
+                val urisToObserve = listOf(clockAutoHideUri, iconHideListUri, statusBarClockUri,
+                    statusBarClockChipUri, gradientStartColorUri, gradientEndColorUri, gradientAngleUri,
+                    gradientMaskTextUri)
                 urisToObserve.forEach { uri ->
                     context.contentResolver.registerContentObserver(
                         uri,
@@ -472,6 +520,13 @@ constructor(
                     }
 
                     launch {
+                        var lastChipStyle: Int? = null
+                        var lastClockPosition: Int? = null
+                        var lastGradientStartColor: Int? = null
+                        var lastGradientEndColor: Int? = null
+                        var lastGradientAngle: Float? = null
+                        var lastGradientMaskText: Boolean? = null
+
                         clockState.collect { state ->
                             // We only want to hide left clock for HUN
                             val hunBlocksClock =
@@ -508,6 +563,41 @@ constructor(
 
                             // Show only the active one
                             activeClock.adjustVisibility(finalVisibility)
+
+                            // Only touch chip UI when needed
+                            val gradientParamsChanged =
+                                state.chipStyle == CHIP_STYLE_CUSTOM_GRADIENT && (
+                                    lastGradientStartColor != state.gradientStartColor ||
+                                    lastGradientEndColor != state.gradientEndColor ||
+                                    lastGradientAngle != state.gradientAngle ||
+                                    lastGradientMaskText != state.gradientMaskText
+                                )
+                            val chipNeedsUpdate = (lastChipStyle != state.chipStyle)
+                                        || (lastClockPosition != state.position)
+                                        || gradientParamsChanged
+                            if (chipNeedsUpdate) {
+                                applyClockChip(
+                                    context = context,
+                                    chipStyle = state.chipStyle,
+                                    activeClock = activeClock,
+                                    leftClock = leftClock,
+                                    centerClock = centerClock,
+                                    rightClock = rightClock,
+                                    leftPaddingInit = leftPaddingInit,
+                                    centerPaddingInit = centerPaddingInit,
+                                    rightPaddingInit = rightPaddingInit,
+                                    gradientStartColor = state.gradientStartColor,
+                                    gradientEndColor = state.gradientEndColor,
+                                    gradientAngle = state.gradientAngle,
+                                    gradientMaskText = state.gradientMaskText,
+                                )
+                                lastChipStyle = state.chipStyle
+                                lastClockPosition = state.position
+                                lastGradientStartColor = state.gradientStartColor
+                                lastGradientEndColor = state.gradientEndColor
+                                lastGradientAngle = state.gradientAngle
+                                lastGradientMaskText = state.gradientMaskText
+                            }
                         }
                     }
 
@@ -617,6 +707,38 @@ constructor(
         )
     }
 
+    private fun ContentResolver.readGradientStartColor(): Int =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_START_COLOR,
+            Color.parseColor("#FF6B6B"),
+            UserHandle.USER_CURRENT,
+        )
+
+    private fun ContentResolver.readGradientEndColor(): Int =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_END_COLOR,
+            Color.parseColor("#4ECDC4"),
+            UserHandle.USER_CURRENT,
+        )
+
+    private fun ContentResolver.readGradientAngle(): Float =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_ANGLE,
+            0,
+            UserHandle.USER_CURRENT,
+        ).toFloat()
+
+    private fun ContentResolver.readGradientMaskText(): Boolean =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_MASK_TEXT,
+            0,
+            UserHandle.USER_CURRENT,
+        ) == GRADIENT_TEXT_STYLE_MASK
+    
     private fun shouldClockAutoHideForCurrentTask(): Boolean {
         return ActivityManagerWrapper.getInstance()
             .runningTask
@@ -676,6 +798,146 @@ constructor(
             this.show(model.shouldAnimateChange)
         } else {
             this.hide(model.visibility, model.shouldAnimateChange)
+        }
+    }
+
+    private fun View.capturePadding() = Padding(paddingStart, paddingTop, paddingEnd, paddingBottom)
+
+    private fun dpToPx(context: Context, dp: Int): Int {
+        return (dp * context.resources.displayMetrics.density).toInt()
+    }
+
+    private fun applyClockChip(
+        context: Context,
+        chipStyle: Int,
+        activeClock: Clock,
+        leftClock: Clock,
+        centerClock: Clock,
+        rightClock: Clock,
+        leftPaddingInit: Padding,
+        centerPaddingInit: Padding,
+        rightPaddingInit: Padding,
+        gradientStartColor: Int = Color.parseColor("#FF6B6B"),
+        gradientEndColor: Int = Color.parseColor("#4ECDC4"),
+        gradientAngle: Float = 0f,
+        gradientMaskText: Boolean = false,
+    ) {
+        fun reset(clock: Clock, padding: Padding) {
+            if (clock == null || padding == null) return
+            clock.setBackgroundResource(0)
+            clock.setPaddingRelative(padding.start, padding.top, padding.end, padding.bottom)
+            clock.setMaskTextMode(false)
+            // Reset text color - Clock will handle it via DarkIconDispatcher
+        }
+
+        fun apply(clock: Clock, style: Int) {
+            val clockBackgrounds = listOf(
+                R.drawable.sb_date_bg1,
+                R.drawable.sb_date_bg2,
+                R.drawable.sb_date_bg3,
+                R.drawable.sb_date_bg4,
+                R.drawable.sb_date_bg5,
+                R.drawable.sb_date_bg6,
+                R.drawable.sb_date_bg7,
+                R.drawable.sb_date_bg8,
+                R.drawable.sb_date_bg9,
+                R.drawable.sb_date_bg10,
+                R.drawable.sb_date_bg11,
+                R.drawable.sb_date_bg12
+            )
+            
+            if (style < 1 || style > clockBackgrounds.size) {
+                clock.setStaticColor(false)
+                return
+            }
+            
+            val chipTopBottomPadding = context.resources.getDimensionPixelSize(
+                R.dimen.status_bar_clock_chip_tb_padding)
+            val chipLeftRightPadding = context.resources.getDimensionPixelSize(
+                R.dimen.status_bar_clock_chip_lr_padding)
+            
+            clock.setBackgroundResource(clockBackgrounds[style - 1])
+            clock.setPadding(
+                chipLeftRightPadding, 
+                chipTopBottomPadding, 
+                chipLeftRightPadding, 
+                chipTopBottomPadding
+            )
+            clock.setTextAlignment(View.TEXT_ALIGNMENT_CENTER)
+            // Set text color to white for visibility on filled chip backgrounds
+            // Styles 2 and 8 are outline-only (transparent background), so use normal color
+            if (style != 2 && style != 8) {
+                clock.setStaticColor(true)
+                clock.setTextColor(Color.WHITE)
+            } else {
+                clock.setStaticColor(false)
+            }
+            // For outline styles (2, 8), let Clock's DarkIconDispatcher handle the color
+        }
+
+        // Always reset first so the previous active clock loses chip when position changes
+        reset(leftClock, leftPaddingInit)
+        reset(centerClock, centerPaddingInit)
+        reset(rightClock, rightPaddingInit)
+
+        if (chipStyle == 0) return
+
+        if (chipStyle == CHIP_STYLE_CUSTOM_GRADIENT) {
+            applyGradient(activeClock, gradientStartColor, gradientEndColor, gradientAngle, context, maskTextMode = gradientMaskText)
+        } else {
+            apply(activeClock, chipStyle)
+        }
+    }
+
+    private fun applyGradient(
+        clock: Clock,
+        startColor: Int,
+        endColor: Int,
+        angleDeg: Float,
+        context: Context,
+        maskTextMode: Boolean = false,
+    ) {
+        val chipTopBottomPadding = context.resources.getDimensionPixelSize(
+            R.dimen.status_bar_clock_chip_tb_padding)
+        val chipLeftRightPadding = context.resources.getDimensionPixelSize(
+            R.dimen.status_bar_clock_chip_lr_padding)
+        val cornerPx = try {
+            context.resources.getDimension(R.dimen.chip_corner_radius)
+        } catch (e: Exception) {
+            chipTopBottomPadding * 2f
+        }
+        val existing = clock.background as? ClockChipGradientDrawable
+        if (existing != null) {
+            existing.updateColors(startColor, endColor)
+            existing.updateAngle(angleDeg)
+            if (existing.maskTextMode != maskTextMode) {
+               clock.background = ClockChipGradientDrawable(
+                   startColor = startColor,
+                   endColor = endColor,
+                   angleDeg = angleDeg,
+                   cornerRadiusPx = cornerPx,
+                   maskTextMode = maskTextMode,
+               )
+           }
+        } else {
+            clock.background = ClockChipGradientDrawable(
+                startColor = startColor,
+                endColor = endColor,
+                angleDeg = angleDeg,
+                cornerRadiusPx = cornerPx,
+                maskTextMode = maskTextMode,
+            )
+        }
+        clock.setPadding(chipLeftRightPadding, chipTopBottomPadding,
+            chipLeftRightPadding, chipTopBottomPadding)
+        clock.setTextAlignment(View.TEXT_ALIGNMENT_CENTER)
+        if (maskTextMode) {
+            clock.setStaticColor(true)
+            clock.setTextColor(Color.WHITE)
+            clock.setMaskTextMode(true)
+        } else {
+            clock.setMaskTextMode(false)
+            clock.setStaticColor(false)
         }
     }
 

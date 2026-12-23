@@ -422,6 +422,7 @@ android_library {
     static_libs: [
         "SystemUISharedLib",
         "SystemUICustomizationLib",
+        "LunarisClockFonts",
         "SettingsLib",
         "WindowManager-Shell",
         "ax_blur",
@@ -510,6 +511,7 @@ filegroup {
 
 android_library {
     name: "SystemUI-core",
+    additional_manifests: ["LockscreenWidgetsManifest.xml"],
     srcs: [
         ":SystemUI-core-srcs",
         ":ReleaseJavaFiles",
@@ -531,6 +533,9 @@ android_library {
         "ax_essentials_common",
         "ax_essentials_systemui_res",
         "ax_systemui_res",
+        "LunarisClockMaker",
+        "LunarisLockscreenWidgets",
+        "LunarisExtraInfoWidgets",
         "SystemUI-res",
         "WifiTrackerLib",
         "WindowManager-Shell",

@@ -276,6 +276,7 @@ import android.view.IRotationWatcher;
 import android.view.IScrollCaptureResponseListener;
 import android.view.ISystemGestureExclusionListener;
 import android.view.IWallpaperVisibilityListener;
+import android.view.IWallpaperZoomListener;
 import android.view.IWindow;
 import android.view.IWindowId;
 import android.view.IWindowManager;
@@ -801,6 +802,13 @@ public class WindowManagerService extends IWindowManager.Stub
     WindowManagerInternal.OnImeRequestedChangedListener mOnImeRequestedChangedListener;
 
     SettingsObserver mSettingsObserver;
+
+    @GuardedBy("mGlobalLock")
+    boolean mWallpaperZoomEnabled = true;
+
+    @GuardedBy("mGlobalLock")
+    boolean mLockscreenWallpaperZoomEnabled = true;
+
     final EmbeddedWindowController mEmbeddedWindowController;
     final AnrController mAnrController;
 
@@ -834,6 +842,10 @@ public class WindowManagerService extends IWindowManager.Stub
                 Settings.Global.getUriFor(Settings.Global.TRANSITION_ANIMATION_SCALE);
         private final Uri mAnimationDurationScaleUri =
                 Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE);
+        private final Uri mWallpaperZoomEnabledUri =
+                Settings.System.getUriFor(Settings.System.WALLPAPER_ZOOM_ENABLED);
+        private final Uri mLockscreenWallpaperZoomEnabledUri =
+                Settings.System.getUriFor(Settings.System.LOCKSCREEN_WALLPAPER_ZOOM_ENABLED);
         private final Uri mImmersiveModeConfirmationsUri =
                 Settings.Secure.getUriFor(Settings.Secure.IMMERSIVE_MODE_CONFIRMATIONS);
         private final Uri mDisableSecureWindowsUri =
@@ -869,6 +881,10 @@ public class WindowManagerService extends IWindowManager.Stub
             resolver.registerContentObserver(mTransitionAnimationScaleUri, false, this,
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(mAnimationDurationScaleUri, false, this,
+                    UserHandle.USER_ALL);
+            resolver.registerContentObserver(mWallpaperZoomEnabledUri, false, this,
+                    UserHandle.USER_ALL);
+            resolver.registerContentObserver(mLockscreenWallpaperZoomEnabledUri, false, this,
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(mImmersiveModeConfirmationsUri, false, this,
                     UserHandle.USER_ALL);
@@ -941,6 +957,12 @@ public class WindowManagerService extends IWindowManager.Stub
                 return;
             }
 
+            if (mWallpaperZoomEnabledUri.equals(uri)
+                    || mLockscreenWallpaperZoomEnabledUri.equals(uri)) {
+                updateWallpaperZoomEnabled();
+                return;
+            }
+
             if (mMagnifyImeEnabledUri.equals(uri)) {
                 updateMagnifyIme();
             }
@@ -970,6 +992,26 @@ public class WindowManagerService extends IWindowManager.Stub
             updateMaximumObscuringOpacityForTouch();
             updateDisableSecureWindows();
             updateMagnifyIme();
+            updateWallpaperZoomEnabled();
+        }
+
+        void updateWallpaperZoomEnabled() {
+            synchronized (mGlobalLock) {
+                final boolean enabled = Settings.System.getIntForUser(
+                        mContext.getContentResolver(), Settings.System.WALLPAPER_ZOOM_ENABLED,
+                        1, mCurrentUserId) != 0;
+                final boolean lockscreenEnabled = Settings.System.getIntForUser(
+                        mContext.getContentResolver(),
+                        Settings.System.LOCKSCREEN_WALLPAPER_ZOOM_ENABLED,
+                        1, mCurrentUserId) != 0;
+                if (mWallpaperZoomEnabled == enabled
+                        && mLockscreenWallpaperZoomEnabled == lockscreenEnabled) {
+                    return;
+                }
+                mWallpaperZoomEnabled = enabled;
+                mLockscreenWallpaperZoomEnabled = lockscreenEnabled;
+                mRoot.forAllDisplays(display -> display.mWallpaperController.updateWallpaperZoom());
+            }
         }
 
         void updateMaximumObscuringOpacityForTouch() {
@@ -2263,6 +2305,8 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         final DisplayContent dc = win.getDisplayContent();
+
+        dc.mWallpaperController.onWindowRemoved(win);
 
         win.resetAppOpsState();
 
@@ -4040,6 +4084,7 @@ public class WindowManagerService extends IWindowManager.Stub
             // This call is crucial on user switch to ensure the Magnify IME state
             // is correctly re-evaluated and applied for the new user.
             mSettingsObserver.updateMagnifyIme();
+            mSettingsObserver.updateWallpaperZoomEnabled();
         }
     }
 
@@ -5247,6 +5292,31 @@ public class WindowManagerService extends IWindowManager.Stub
         synchronized (mGlobalLock) {
             mWallpaperVisibilityListeners
                     .unregisterWallpaperVisibilityListener(listener, displayId);
+        }
+    }
+
+    @EnforcePermission(REGISTER_WINDOW_MANAGER_LISTENERS)
+    @Override
+    public void registerWallpaperZoomListener(IWallpaperZoomListener listener, int displayId) {
+        registerWallpaperZoomListener_enforcePermission();
+        synchronized (mGlobalLock) {
+            final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
+            if (displayContent == null) {
+                throw new IllegalArgumentException("Invalid display: " + displayId);
+            }
+            displayContent.mWallpaperController.registerWallpaperZoomListener(listener);
+        }
+    }
+
+    @EnforcePermission(REGISTER_WINDOW_MANAGER_LISTENERS)
+    @Override
+    public void unregisterWallpaperZoomListener(IWallpaperZoomListener listener, int displayId) {
+        unregisterWallpaperZoomListener_enforcePermission();
+        synchronized (mGlobalLock) {
+            final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
+            if (displayContent != null) {
+                displayContent.mWallpaperController.unregisterWallpaperZoomListener(listener);
+            }
         }
     }
 

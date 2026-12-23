@@ -36,6 +36,7 @@ import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardRootViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardSmartspaceViewModel
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
+import com.android.systemui.clocks.DynamicClockLayout
 import com.android.systemui.res.R as R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shared.Flags.clockReactiveSmartspaceLayout
@@ -138,7 +139,9 @@ constructor(
         val dateWeatherBelowLargeClock =
             keyguardClockViewModel.shouldDateWeatherBeBelowLargeClock.value
 
-        val isLargeClockVisible = keyguardClockViewModel.isLargeClockVisible.value
+        val dynamicClock = (smartspaceView?.parent as? View)?.let(DynamicClockLayout::findClock)
+        val isLargeClockVisible = keyguardClockViewModel.isLargeClockVisible.value &&
+            dynamicClock?.isDynamicClockLayoutActive != true
 
         if (clockReactiveSmartspaceLayout()) {
             if (dateWeatherBelowSmallClock) {
@@ -359,14 +362,7 @@ constructor(
     }
 
     override fun removeViews(constraintLayout: ConstraintLayout) {
-        if (!keyguardSmartspaceViewModel.isSmartspaceEnabled) return
-
-        val list =
-            if (clockReactiveSmartspaceLayout()) {
-                listOf(smartspaceView, dateView, dateViewLargeClock)
-            } else {
-                listOf(smartspaceView, dateView)
-            }
+        val list = listOf(smartspaceView, dateView, dateViewLargeClock)
         list.forEach {
             it?.let {
                 if (it.parent == constraintLayout) {
@@ -376,6 +372,12 @@ constructor(
         }
         smartspaceView?.viewTreeObserver?.removeOnGlobalLayoutListener(smartspaceVisibilityListener)
         smartspaceVisibilityListener = null
+        if (keyguardUnlockAnimationController.lockscreenSmartspace == smartspaceView) {
+            keyguardUnlockAnimationController.lockscreenSmartspace = null
+        }
+        smartspaceView = null
+        dateView = null
+        dateViewLargeClock = null
 
         disposableHandle?.dispose()
     }
@@ -417,6 +419,14 @@ constructor(
                 } else {
                     setVisibility(sharedR.id.date_smartspace_view_large, GONE)
                 }
+            }
+
+            // Custom clock styles draw their own date, so this one would sit over them.
+            if (smartspaceController.isCustomClockEnabled) {
+                setVisibility(sharedR.id.date_smartspace_view, GONE)
+                setAlpha(sharedR.id.date_smartspace_view, 0f)
+                setVisibility(sharedR.id.date_smartspace_view_large, GONE)
+                setAlpha(sharedR.id.date_smartspace_view_large, 0f)
             }
         }
     }

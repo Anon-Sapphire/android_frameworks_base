@@ -1,0 +1,27 @@
+// Lunaris ax_blur, kept apart from Axion's own ax_blur. Only the
+// extra info widgets use it.
+android_library {
+    name: "LunarisWidgetBlur",
+    manifest: "AndroidManifest.xml",
+    srcs: [
+        "src/**/*.kt",
+        "src/**/*.java",
+    ],
+    resource_dirs: ["res"],
+    static_libs: [
+        "ax_kt",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "kotlin-stdlib",
+        "kotlinx-coroutines-android",
+        "kotlinx-coroutines-core",
+    ],
+    platform_apis: true,
+    kotlincflags: [
+        "-Xjvm-default=all",
+        "-P plugin:androidx.compose.compiler.plugins.kotlin:sourceInformation=true",
+    ],
+    use_resource_processor: true,
+    visibility: ["//visibility:public"],
+}

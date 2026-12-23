@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lunaris clock system: line spacing of the default lock screen clock. -->
+<resources>
+    <item name="keyguard_clock_line_spacing_scale" type="dimen" format="float">.7</item>
+    <java-symbol type="dimen" name="keyguard_clock_line_spacing_scale" />
+</resources>

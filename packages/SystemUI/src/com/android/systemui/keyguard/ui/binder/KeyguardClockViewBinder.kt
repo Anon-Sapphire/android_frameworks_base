@@ -30,6 +30,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.viewpager2.widget.ViewPager2
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.keyguard.domain.interactor.KeyguardBlueprintInteractor
+import com.android.systemui.clocks.DynamicClockLayout
+import com.android.systemui.res.R
 import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.shared.model.ClockSize
 import com.android.systemui.keyguard.ui.view.layout.blueprints.transitions.IntraBlueprintTransition.Config
@@ -48,6 +50,8 @@ import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import android.os.UserHandle
+import android.provider.Settings
 
 object KeyguardClockViewBinder {
     private val TAG = KeyguardClockViewBinder::class.simpleName!!
@@ -90,11 +94,19 @@ object KeyguardClockViewBinder {
                                     lastClock = currentClock
                                 }
 
-                                addClockViews(currentClock, keyguardRootView)
+                                val isCustomClockEnabled = Settings.Secure.getIntForUser(
+                                    keyguardRootView.context.contentResolver,
+                                    Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
+                                    0,
+                                    UserHandle.USER_CURRENT
+                                ) != 0
+
+                                addClockViews(currentClock, keyguardRootView, isCustomClockEnabled)
                                 updateBurnInLayer(
                                     keyguardRootView,
                                     viewModel,
                                     viewModel.clockSize.value,
+                                    isCustomClockEnabled,
                                 )
                                 applyConstraints(clockSection, keyguardRootView, true)
                                 keyguardClockInteractor.clockEventController.syncClockVisibility(
@@ -110,8 +122,17 @@ object KeyguardClockViewBinder {
 
                     launch {
                         viewModel.clockSize.collect { clockSize ->
-                            updateBurnInLayer(keyguardRootView, viewModel, clockSize)
-                            blueprintInteractor.refreshBlueprint(Type.ClockSize)
+                            val isCustomClockEnabled = Settings.Secure.getIntForUser(
+                                keyguardRootView.context.contentResolver,
+                                Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
+                                0,
+                                UserHandle.USER_CURRENT
+                            ) != 0
+                            updateBurnInLayer(keyguardRootView, viewModel, clockSize, isCustomClockEnabled)
+                            val customClock = DynamicClockLayout.findClock(keyguardRootView)
+                            blueprintInteractor.refreshBlueprint(
+                                if (customClock?.isDynamicClockLayoutActive == true)
+                                    Type.DynamicClockSize else Type.ClockSize)
                         }
                     }
 
@@ -129,7 +150,9 @@ object KeyguardClockViewBinder {
                             .collect { (isCentered, isLargeVisible) ->
                                 viewModel.currentClock.value?.let { clock ->
                                     clock.events.onClockLayoutChanged(isCentered, isLargeVisible)
-                                    if (clock.largeClock.config.hasCustomPositionUpdatedAnimation) {
+                                    if (DynamicClockLayout.findClock(keyguardRootView)?.isDynamicClockLayoutActive == true) {
+                                        blueprintInteractor.refreshBlueprint(Type.DynamicClockSize)
+                                    } else if (clock.largeClock.config.hasCustomPositionUpdatedAnimation) {
                                         blueprintInteractor.refreshBlueprint(Type.DefaultClockStepping)
                                     } else {
                                         blueprintInteractor.refreshBlueprint(Type.DefaultTransition)
@@ -184,7 +207,9 @@ object KeyguardClockViewBinder {
                             viewModel.shouldDateWeatherBeBelowSmallClock.collect {
                                 blueprintInteractor.refreshBlueprint(
                                     Config(
-                                        Type.SmartspaceVisibility,
+                                        if (DynamicClockLayout.findClock(keyguardRootView)
+                                            ?.isDynamicClockTransitionRunning == true) Type.DynamicClockSize
+                                        else Type.SmartspaceVisibility,
                                         checkPriority = false,
                                         terminatePrevious = false,
                                     )
@@ -196,7 +221,9 @@ object KeyguardClockViewBinder {
                             viewModel.shouldDateWeatherBeBelowLargeClock.collect {
                                 blueprintInteractor.refreshBlueprint(
                                     Config(
-                                        Type.SmartspaceVisibility,
+                                        if (DynamicClockLayout.findClock(keyguardRootView)
+                                            ?.isDynamicClockTransitionRunning == true) Type.DynamicClockSize
+                                        else Type.SmartspaceVisibility,
                                         checkPriority = false,
                                         terminatePrevious = false,
                                     )
@@ -228,7 +255,10 @@ object KeyguardClockViewBinder {
         keyguardRootView: ConstraintLayout,
         viewModel: KeyguardClockViewModel,
         clockSize: ClockSize,
+        isCustomClockEnabled: Boolean,
     ) {
+        if (isCustomClockEnabled) return
+
         val burnInLayer = viewModel.burnInLayer
         val clockController = viewModel.currentClock.value
         // Large clocks won't be added to or removed from burn in layer
@@ -262,7 +292,11 @@ object KeyguardClockViewBinder {
     }
 
     @VisibleForTesting
-    fun addClockViews(clockController: ClockController?, rootView: ConstraintLayout) {
+    fun addClockViews(
+        clockController: ClockController?,
+        rootView: ConstraintLayout,
+        isCustomClockEnabled: Boolean,
+    ) {
         // We'll collect the same clock when exiting wallpaper picker without changing clock
         // so we need to remove clock views from parent before addView again
         clockController?.let { clock ->
@@ -270,13 +304,17 @@ object KeyguardClockViewBinder {
                 if (it.parent != null) {
                     (it.parent as ViewGroup).removeView(it)
                 }
-                rootView.addView(it).apply { it.visibility = INVISIBLE }
+                if (!isCustomClockEnabled) {
+                    rootView.addView(it).apply { it.visibility = INVISIBLE }
+                }
             }
             clock.largeClock.layout.views.forEach {
                 if (it.parent != null) {
                     (it.parent as ViewGroup).removeView(it)
                 }
-                rootView.addView(it).apply { it.visibility = INVISIBLE }
+                if (!isCustomClockEnabled) {
+                    rootView.addView(it).apply { it.visibility = INVISIBLE }
+                }
             }
         }
     }
@@ -289,7 +327,8 @@ object KeyguardClockViewBinder {
     ) {
         val constraintSet = ConstraintSet().apply { clone(rootView) }
         clockSection.applyConstraints(constraintSet)
-        if (animated) {
+        DynamicClockLayout.applyConstraints(rootView, constraintSet, clockSection.currentClock)
+        if (animated && DynamicClockLayout.findClock(rootView)?.isDynamicClockLayoutActive != true) {
             set?.let { TransitionManager.beginDelayedTransition(rootView, it) }
                 ?: run { TransitionManager.beginDelayedTransition(rootView) }
         }

@@ -24,6 +24,10 @@ import androidx.constraintlayout.widget.ConstraintSet.END
 import androidx.constraintlayout.widget.ConstraintSet.PARENT_ID
 import androidx.constraintlayout.widget.ConstraintSet.START
 import androidx.constraintlayout.widget.ConstraintSet.TOP
+import com.android.systemui.customization.clocks.R as clocksR
+import com.android.systemui.keyguard.domain.interactor.KeyguardBlueprintInteractor
+import com.android.systemui.clocks.DynamicClockLayout
+import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.res.R
 import com.android.systemui.shade.LargeScreenHeaderHelper
 import com.android.systemui.shade.NotificationPanelView
@@ -33,6 +37,12 @@ import com.android.systemui.statusbar.notification.stack.ui.viewbinder.SharedNot
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel
 import dagger.Lazy
 import javax.inject.Inject
+import android.os.UserHandle
+import android.provider.Settings
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.constraintlayout.widget.ConstraintSet.HORIZONTAL_GUIDELINE
+import com.android.systemui.tuner.TunerService
+import com.android.systemui.util.settings.SecureSettings
 
 /** Single column format for notifications (default for phones) */
 class DefaultNotificationStackScrollLayoutSection
@@ -44,6 +54,10 @@ constructor(
     sharedNotificationContainerViewModel: SharedNotificationContainerViewModel,
     sharedNotificationContainerBinder: SharedNotificationContainerBinder,
     private val largeScreenHeaderHelperLazy: Lazy<LargeScreenHeaderHelper>,
+    private val secureSettings: SecureSettings,
+    private val tunerService: TunerService,
+    private val blueprintInteractor: Lazy<KeyguardBlueprintInteractor>,
+    private val keyguardClockViewModel: KeyguardClockViewModel,
 ) :
     NotificationStackScrollLayoutSection(
         context,
@@ -52,6 +66,29 @@ constructor(
         sharedNotificationContainerViewModel,
         sharedNotificationContainerBinder,
     ) {
+    private var keyguardRoot: ConstraintLayout? = null
+    private val positioningTunable = TunerService.Tunable { _, _ ->
+        blueprintInteractor.get().refreshBlueprint()
+    }
+
+    override fun bindData(constraintLayout: ConstraintLayout) {
+        keyguardRoot = constraintLayout
+        super.bindData(constraintLayout)
+        tunerService.addTunable(
+            positioningTunable,
+            Settings.Secure.LOCK_SCREEN_NOTIFICATIONS_ABOVE_CLOCK,
+            Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
+            Settings.Secure.LOCK_SCREEN_DYNAMIC_CLOCK_ENABLED,
+            org.lunaris.lockscreenwidgets.WidgetContract.ENABLED,
+        )
+    }
+
+    override fun removeViews(constraintLayout: ConstraintLayout) {
+        keyguardRoot = null
+        tunerService.removeTunable(positioningTunable)
+        super.removeViews(constraintLayout)
+    }
+
     override fun applyConstraints(constraintSet: ConstraintSet) {
         constraintSet.apply {
             val bottomMargin =
@@ -60,10 +97,42 @@ constructor(
                 context.resources.getBoolean(R.bool.config_use_large_screen_shade_header)
             val marginTopLargeScreen =
                 largeScreenHeaderHelperLazy.get().getLargeScreenHeaderHeight()
+            val notificationsAboveClock =
+                secureSettings.getIntForUser(
+                    Settings.Secure.LOCK_SCREEN_NOTIFICATIONS_ABOVE_CLOCK,
+                    0,
+                    UserHandle.USER_CURRENT,
+                ) != 0 &&
+                    (secureSettings.getIntForUser(
+                        Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    ) != 0 || keyguardRoot?.let {
+                        DynamicClockLayout.findClock(it)?.isDynamicClockLayoutActive == true
+                    } == true)
+            if (notificationsAboveClock) {
+                val normalClockBottom =
+                    keyguardClockViewModel.getSmallClockTopMargin() +
+                        context.resources.getDimensionPixelSize(clocksR.dimen.small_clock_height)
+                val dateWeatherHeight =
+                    if (keyguardClockViewModel.shouldDateWeatherBeBelowSmallClock.value) {
+                        context.resources.getDimensionPixelSize(
+                            clocksR.dimen.date_weather_view_height
+                        )
+                    } else {
+                        0
+                    }
+                create(R.id.nssl_placeholder_guideline_top, HORIZONTAL_GUIDELINE)
+                setGuidelineBegin(
+                    R.id.nssl_placeholder_guideline_top,
+                    normalClockBottom + dateWeatherHeight,
+                )
+            }
             connect(
                 R.id.nssl_placeholder,
                 TOP,
-                R.id.smart_space_barrier_bottom,
+                if (notificationsAboveClock) R.id.nssl_placeholder_guideline_top
+                else R.id.smart_space_barrier_bottom,
                 BOTTOM,
                 bottomMargin +
                     if (useLargeScreenHeader) {
@@ -76,6 +145,10 @@ constructor(
             connect(R.id.nssl_placeholder, END, PARENT_ID, END)
 
             addNotificationPlaceholderBarrier(this)
+            if (notificationsAboveClock && secureSettings.getIntForUser(
+                    org.lunaris.lockscreenwidgets.WidgetContract.ENABLED, 0, UserHandle.USER_CURRENT) != 0) {
+                connect(R.id.nssl_placeholder, BOTTOM, R.id.keyguard_app_widgets, TOP)
+            }
         }
     }
 }

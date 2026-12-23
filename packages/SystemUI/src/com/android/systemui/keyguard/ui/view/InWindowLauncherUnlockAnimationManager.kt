@@ -22,6 +22,7 @@ import android.graphics.Rect
 import android.os.DeadObjectException
 import android.util.Log
 import android.view.View
+import com.android.systemui.clocks.HomeClockProvider
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.keyguard.domain.interactor.InWindowLauncherUnlockAnimationInteractor
@@ -32,6 +33,7 @@ import com.android.systemui.shared.system.smartspace.ISysuiUnlockAnimationContro
 import com.android.systemui.shared.system.smartspace.SmartspaceState
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import com.android.systemui.statusbar.phone.BiometricUnlockController.MODE_WAKE_AND_UNLOCK_FROM_DREAM
 
 private val TAG = InWindowLauncherUnlockAnimationManager::class.simpleName
 private const val UNLOCK_ANIMATION_DURATION = 633L
@@ -114,11 +116,18 @@ constructor(
                 preparedForUnlock = true
                 manualUnlockAmount = null
 
-                launcher.prepareForUnlock(
-                    false,
-                    Rect(),
-                    0,
-                ) // TODO(b/293894758): Add smartspace animation support.
+                HomeClockProvider.startUnlockAnimation()
+                try {
+                    launcher.prepareForUnlock(
+                        false,
+                        Rect(),
+                        0,
+                    )
+                } catch (e: DeadObjectException) {
+                    preparedForUnlock = false
+                    HomeClockProvider.finishUnlock(true)
+                    Log.e(TAG, "DeadObjectException in prepareForUnlock", e)
+                }
             }
         }
     }
@@ -161,8 +170,24 @@ constructor(
     ) {
         if (preparedForUnlock) {
             launcherAnimationController?.let { launcher ->
-                launcher.playUnlockAnimation(unlocked, duration, startDelay)
-                interactor.setStartedUnlockAnimation(true)
+                try {
+                    HomeClockProvider.playUnlockAnimation(unlocked, duration, startDelay)
+                    if (isPixelLauncherUnderneath()) {
+                        launcher.playUnlockAnimation(unlocked, duration, startDelay)
+                    } else {
+                        launcher.playUnlockAnimationWithWallpaperDepth(
+                            unlocked,
+                            duration,
+                            startDelay,
+                            biometricUnlockController.isWakeAndUnlock &&
+                                biometricUnlockController.mode != MODE_WAKE_AND_UNLOCK_FROM_DREAM,
+                        )
+                    }
+                    interactor.setStartedUnlockAnimation(true)
+                } catch (e: DeadObjectException) {
+                    HomeClockProvider.finishUnlock(true)
+                    Log.e(TAG, "DeadObjectException in playUnlockAnimation", e)
+                }
             }
         } else {
             Log.e(TAG, "Attempted to call playUnlockAnimation() before prepareToUnlock().")
@@ -181,6 +206,16 @@ constructor(
         interactor.setStartedUnlockAnimation(false)
     }
 
+    fun startClockUnlock() {
+        if (interactor.transitioningToGoneWithInWindowAnimation.value) {
+            HomeClockProvider.startUnlockAnimation()
+        }
+    }
+
+    fun finishClockUnlock(showKeyguard: Boolean) {
+        HomeClockProvider.finishUnlock(showKeyguard)
+    }
+
     /**
      * Manually sets the unlock amount on launcher. This is used to explicitly set us to fully
      * unlocked, or to manually control the animation (such as during a swipe to unlock).
@@ -196,7 +231,9 @@ constructor(
 
             try {
                 it.setUnlockAmount(amount, forceIfAnimating)
+                HomeClockProvider.setUnlockAmount(amount, forceIfAnimating)
             } catch (e: DeadObjectException) {
+                HomeClockProvider.finishUnlock(true)
                 Log.e(TAG, "DeadObjectException in setUnlockAmount($amount, $forceIfAnimating)", e)
             }
         }

@@ -65,6 +65,7 @@ import com.android.systemui.log.dagger.KeyguardBlueprintLog
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
+import com.android.systemui.clocks.DynamicClockLayout
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shared.R as sharedR
@@ -87,6 +88,7 @@ import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import org.lunaris.extrainfowidgets.ExtraInfoFreeformView
 
 /** Bind occludingAppDeviceEntryMessageViewModel to run whenever the keyguard view is attached. */
 object KeyguardRootViewBinder {
@@ -210,6 +212,8 @@ object KeyguardRootViewBinder {
                             childViews[burnInLayerId]?.alpha = alpha
                             childViews[sliceViewId]?.alpha = alpha
                             childViews[widgetArea]?.alpha = alpha
+                            childViews[R.id.keyguard_app_widgets]?.alpha = alpha
+                            childViews[R.id.keyguard_independent_info_widgets]?.alpha = alpha
                         }
                     }
 
@@ -240,6 +244,10 @@ object KeyguardRootViewBinder {
                             childViews[burnInLayerId]?.translationY = y
                             childViews[sliceViewId]?.translationY = y
                             childViews[widgetArea]?.translationY = y
+                            childViews[R.id.keyguard_app_widgets]?.translationY = y
+                            childViews[R.id.keyguard_independent_info_widgets]?.let {
+                                (it as? ExtraInfoFreeformView)?.burnInOffsetY = y
+                            }
                             childViews[largeClockId]?.translationY = y
                             if (com.android.systemui.shared.Flags.clockReactiveSmartspaceLayout()) {
                                 childViews[largeClockDateId]?.translationY = y
@@ -258,6 +266,9 @@ object KeyguardRootViewBinder {
                                     childViews[burnInLayerId]?.translationX = px
                                     childViews[sliceViewId]?.translationX = px
                                     childViews[widgetArea]?.translationX = px
+                                    childViews[R.id.keyguard_independent_info_widgets]?.let {
+                                        (it as? ExtraInfoFreeformView)?.burnInOffsetX = px
+                                    }
                                     childViews[aodPromotedNotificationId]?.translationX = px
                                     childViews[aodNotificationIconContainerId]?.translationX = px
                                 }
@@ -337,7 +348,8 @@ object KeyguardRootViewBinder {
                                     viewModel.onNotificationContainerBoundsChanged(
                                         notificationListPlaceholder.top.toFloat(),
                                         notificationListPlaceholder.bottom.toFloat(),
-                                        animate = true,
+                                        animate = DynamicClockLayout.findClock(childViews)
+                                            ?.isDynamicClockTransitionRunning != true,
                                     )
                                 }
                             }
@@ -493,7 +505,9 @@ object KeyguardRootViewBinder {
             childViews[nsslPlaceholderId]?.let { notificationListPlaceholder ->
                 // Do not update a second time while a blueprint transition is running
                 val transition = blueprintViewModel.currentTransition.value
-                val shouldAnimate = transition != null && transition.config.type.animateNotifChanges
+                val dynamicClockTransition = DynamicClockLayout.findClock(childViews)
+                    ?.isDynamicClockTransitionRunning == true
+                val shouldAnimate = !dynamicClockTransition && transition != null && transition.config.type.animateNotifChanges
                 if (prevTransition == transition && shouldAnimate && !smartspaceVisibilityChanged) {
                     logger.w("Skipping onNotificationContainerBoundsChanged during transition")
                     return
@@ -503,7 +517,7 @@ object KeyguardRootViewBinder {
                 viewModel.onNotificationContainerBoundsChanged(
                     notificationListPlaceholder.top.toFloat(),
                     notificationListPlaceholder.bottom.toFloat(),
-                    animate = (shouldAnimate || smartspaceVisibilityChanged),
+                    animate = !dynamicClockTransition && (shouldAnimate || smartspaceVisibilityChanged),
                 )
             }
 
@@ -527,6 +541,8 @@ object KeyguardRootViewBinder {
 
         private fun isUserVisible(view: View): Boolean {
             return view.id != burnInLayerId &&
+                view.id != R.id.keyguard_independent_info_widgets &&
+                view.id != R.id.ax_dynamic_bar_keyguard_dismiss_area &&
                 view.visibility == VISIBLE &&
                 view.width > 0 &&
                 view.height > 0
@@ -599,6 +615,7 @@ object KeyguardRootViewBinder {
 
     private val burnInLayerId = R.id.burn_in_layer
     private val sliceViewId = R.id.keyguard_slice_view
+    private val weatherAreaId = R.id.keyguard_weather_area
     private val aodPromotedNotificationId = AodPromotedNotificationSection.viewId
     private val aodNotificationIconContainerId = R.id.aod_notification_icon_container
     private val largeClockId = ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE

@@ -62,6 +62,7 @@ import java.util.function.Consumer;
 
 import javax.inject.Inject;
 import javax.inject.Named;
+import com.android.systemui.statusbar.policy.HotspotController;
 
 /**
  * Class to handle ugly dependencies throughout sysui until we determine the

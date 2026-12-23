@@ -166,7 +166,7 @@ abstract class DigitalClockTextView(
     override fun onTouchEvent(evt: MotionEvent): Boolean {
         if (super.onTouchEvent(evt)) return true
 
-        if (clockFidgetAnimation() && evt.action == MotionEvent.ACTION_DOWN) {
+        if (evt.action == MotionEvent.ACTION_DOWN) {
             val pt = VPointF(evt.x, evt.y)
             return (parent as? DigitalClockTextViewParent)?.animateFidget(pt, enforceBounds = false)
                 ?: animateFidget(pt, enforceBounds = false)
@@ -565,7 +565,7 @@ abstract class DigitalClockTextView(
         this.textStyle = textStyle
         lockScreenPaint.strokeJoin = Paint.Join.ROUND
         lockScreenPaint.typeface = typefaceCache.getTypefaceForVariant(fontVariations.lockscreen)
-        lockScreenPaint.fontFeatureSettings = if (isLargeClock) "" else "pnum"
+        lockScreenPaint.fontFeatureSettings = if (isLargeClock) "tnum" else "pnum"
         typeface = lockScreenPaint.typeface
         textStyle.lineHeight?.let { lineHeight = it.roundToInt() }
 

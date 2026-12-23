@@ -99,6 +99,8 @@ import java.io.PrintWriter
 import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.flow.MutableStateFlow
+import android.content.res.ColorStateList
+import com.android.systemui.tuner.TunerService
 
 /**
  * Controller for QS header.
@@ -161,6 +163,9 @@ constructor(
 
         @VisibleForTesting internal val DEFAULT_CLOCK_INTENT = Intent(AlarmClock.ACTION_SHOW_ALARMS)
 
+        internal val QS_HEADER_CLOCK_STYLE =
+            "system:" + "qs_header_clock_style"
+
         private fun Int.stateToString() =
             when (this) {
                 QQS_HEADER_CONSTRAINT -> "QQS Header"
@@ -171,6 +176,8 @@ constructor(
     }
 
     var shadeCollapseAction: Runnable? = null
+
+    private var qsClockStyle = 0
 
     private lateinit var iconManager: TintedIconManager
     private lateinit var carrierIconSlots: List<String>
@@ -357,6 +364,7 @@ constructor(
                     getFgColor(),
                     getBgColor(),
                 )
+                updateQsHeaderClockDateVisibility()
                 loadConstraints()
                 header.minHeight =
                     resources.getDimensionPixelSize(R.dimen.large_screen_shade_header_min_height)
@@ -371,17 +379,35 @@ constructor(
 
             override fun onThemeChanged() {
                 updateColors()
+                updateShadeHeaderColors()
+                updateQsHeaderClockDateVisibility()
             }
 
             override fun onUiModeChanged() {
                 updateColors()
+                updateShadeHeaderColors()
+                updateQsHeaderClockDateVisibility()
             }
         }
+
+    fun updateShadeHeaderColors() {
+        if (qsClockStyle == 0) {
+            clock.setTextAppearance(R.style.TextAppearance_QS_Status)
+            date.setTextAppearance(R.style.TextAppearance_QS_Status)
+        }
+    }
 
     private val nextAlarmCallback =
         NextAlarmController.NextAlarmChangeCallback { nextAlarm ->
             nextAlarmIntent = nextAlarm?.showIntent
         }
+
+    fun updateQsHeaderClockDateVisibility() {
+        val color = if (qsClockStyle != 0) android.graphics.Color.TRANSPARENT else getFgColor()
+        val colorStateList = ColorStateList.valueOf(color)
+        clock.setTextColor(colorStateList)
+        date.setTextColor(colorStateList) 
+    }
 
     override fun onInit() {
         variableDateViewControllerFactory.create(date as VariableDateView).init()
@@ -509,6 +535,9 @@ constructor(
         systemIconsHoverContainer.setOnHoverListener(
             statusOverlayHoverListenerFactory.createListener(systemIconsHoverContainer)
         )
+
+        updateQsHeaderClockDateVisibility()
+        tunerService.addTunable(this, QS_HEADER_CLOCK_STYLE)
     }
 
     override fun onViewDetached() {
@@ -520,6 +549,23 @@ constructor(
         statusBarIconController.removeIconGroup(iconManager)
         nextAlarmController.removeCallback(nextAlarmCallback)
         systemIconsHoverContainer.setOnHoverListener(null)
+        tunerService.removeTunable(this)
+    }
+
+    fun setShadeOverscrollAmount(amount: Float) {
+        header.translationY = amount
+    }
+
+    override fun onTuningChanged(key: String?, value: String?) {
+        when (key) {
+
+            QS_HEADER_CLOCK_STYLE -> {
+                qsClockStyle = TunerService.parseInteger(value, 0)
+                updateQsHeaderClockDateVisibility()
+            }
+
+            else -> return
+        }
     }
 
     fun disable(state1: Int, state2: Int, animate: Boolean) {

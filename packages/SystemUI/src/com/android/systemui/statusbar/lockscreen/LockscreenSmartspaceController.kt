@@ -34,6 +34,8 @@ import android.os.UserHandle
 import android.provider.Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS
 import android.provider.Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS
 import android.provider.Settings.Secure.LOCK_SCREEN_WEATHER_ENABLED
+import android.provider.Settings.Secure.LOCKSCREEN_SMARTSPACE_ENABLED
+import android.provider.Settings.System.LOCKSCREEN_WEATHER_ENABLED
 import android.provider.Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN
 import android.util.Log
 import android.view.ContextThemeWrapper
@@ -82,6 +84,7 @@ import java.util.Optional
 import java.util.concurrent.Executor
 import javax.inject.Inject
 import javax.inject.Named
+import android.provider.Settings
 
 /** Controller for managing the smartspace view on the lockscreen */
 @SysUISingleton
@@ -125,6 +128,15 @@ constructor(
     private val weatherPlugin: BcSmartspaceDataPlugin? = optionalWeatherPlugin.orElse(null)
     private val plugin: BcSmartspaceDataPlugin? = optionalPlugin.orElse(null)
     private val configPlugin: BcSmartspaceConfigPlugin? = optionalConfigPlugin.orElse(null)
+    private val smartspaceConfigPlugin =
+        object : BcSmartspaceConfigPlugin {
+            override val isDefaultDateWeatherDisabled: Boolean
+                get() = isDateWeatherDecoupled || (configPlugin?.isDefaultDateWeatherDisabled ?: false)
+            override val isViewPager2Enabled: Boolean
+                get() = configPlugin?.isViewPager2Enabled ?: false
+            override val isSwipeEventLoggingEnabled: Boolean
+                get() = configPlugin?.isSwipeEventLoggingEnabled ?: false
+        }
 
     // This stores recently received Smartspace pushes to be included in dumpsys.
     private val recentSmartspaceData: Deque<List<SmartspaceTarget>> = LinkedList()
@@ -304,17 +316,38 @@ constructor(
         dumpManager.registerDumpable(this)
     }
 
-    val isEnabled: Boolean = plugin != null
+    val isDateWeatherDecoupled: Boolean
+        get() = datePlugin != null && weatherPlugin != null
 
-    val isDateWeatherDecoupled: Boolean = datePlugin != null && weatherPlugin != null
+    val isCustomClockEnabled: Boolean
+        get() {
+            val customClock =
+                secureSettings.getIntForUser(Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE, 0, userTracker.userId) !=
+                    0
+            return customClock
+        }
 
     val isWeatherEnabled: Boolean
         get() {
             val showWeather =
-                secureSettings.getIntForUser(LOCK_SCREEN_WEATHER_ENABLED, 1, userTracker.userId) ==
+                secureSettings.getIntForUser(LOCKSCREEN_SMARTSPACE_ENABLED, 1, userTracker.userId) ==
                     1
-            return showWeather
+            return showWeather && !isCustomClockEnabled
         }
+
+    val isOmniWeatherEnabled: Boolean
+        get() {
+            val showCustomWeather =
+                systemSettings.getIntForUser(
+                    LOCKSCREEN_WEATHER_ENABLED,
+                    0,
+                    userTracker.userId,
+                ) == 1
+            return showCustomWeather && !isWeatherEnabled && !isCustomClockEnabled
+        }
+
+    val isEnabled: Boolean
+        get() = plugin != null && isWeatherEnabled
 
     private fun updateBypassEnabled() {
         val bypassEnabled = bypassController.bypassEnabled

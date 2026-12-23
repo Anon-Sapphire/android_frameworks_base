@@ -648,6 +648,10 @@ constructor(
             filter,
         )
         statusBarStateController.addCallback(dozeCallback)
+
+        // Proactively update timezone on listener registration to avoid race conditions on startup.
+        clock?.events?.onTimeZoneChanged(IcuTimeZone.getDefault())
+
         configurationController.addCallback(configListener)
         batteryController.addCallback(batteryCallback)
         keyguardUpdateMonitor.registerCallback(keyguardUpdateMonitorCallback)

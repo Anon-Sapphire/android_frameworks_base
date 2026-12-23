@@ -42,6 +42,7 @@ import com.android.systemui.statusbar.lockscreen.LockscreenSmartspaceController
 import com.android.systemui.statusbar.policy.ConfigurationController
 import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
+import android.widget.LinearLayout
 
 class KeyguardSliceViewSection
 @Inject
@@ -66,7 +67,22 @@ constructor(
         if (smartspaceController.isEnabled) return
         sliceView =
             layoutInflater.inflate(R.layout.keyguard_slice_view, null, false) as KeyguardSliceView
-        constraintLayout.addView(sliceView)
+        view.addView(
+            smartspaceExtrasController.buildView(context),
+            LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+                .apply {
+                    marginEnd =
+                        context.resources.getDimensionPixelSize(clocksR.dimen.clock_padding_start) +
+                            context.resources.getDimensionPixelSize(
+                                clocksR.dimen.status_view_margin_horizontal
+                            )
+                },
+        )
+        sliceView = view
+        constraintLayout.addView(view)
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
@@ -124,12 +140,21 @@ constructor(
                 ConstraintSet.BOTTOM,
             )
 
-            createBarrier(
-                R.id.smart_space_barrier_bottom,
-                Barrier.BOTTOM,
-                0,
-                *intArrayOf(R.id.keyguard_slice_view),
-            )
+            if (!smartspaceController.isOmniWeatherEnabled) {
+                createBarrier(
+                    R.id.smart_space_barrier_bottom,
+                    Barrier.BOTTOM,
+                    0,
+                    *intArrayOf(R.id.keyguard_slice_view),
+                )
+            } else {
+                createBarrier(
+                    R.id.keyguard_weather_area,
+                    Barrier.BOTTOM,
+                    0,
+                    *intArrayOf(R.id.keyguard_slice_view),
+                )
+            }
         }
     }
 
