@@ -18,6 +18,7 @@ package com.android.systemui.media.controls.domain
 
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.media.ClockMediaBridge
 import com.android.systemui.media.MediaSessionManager
 import com.android.systemui.media.controls.domain.pipeline.LegacyMediaDataManagerImpl
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
@@ -52,6 +53,11 @@ interface MediaDomainModule {
     @IntoMap
     @ClassKey(MediaSessionManager::class)
     fun bindMediaSessionManager(manager: MediaSessionManager): CoreStartable
+
+    @Binds
+    @IntoMap
+    @ClassKey(ClockMediaBridge::class)
+    fun bindClockMediaBridge(bridge: ClockMediaBridge): CoreStartable
 
     companion object {
 

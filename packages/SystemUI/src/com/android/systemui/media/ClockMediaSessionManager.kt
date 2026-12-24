@@ -20,7 +20,7 @@ import android.media.MediaMetadata
 import android.media.session.PlaybackState
 import com.android.systemui.util.WeakListenerManager
 
-class MediaSessionManager private constructor() {
+class ClockMediaSessionManager private constructor() {
 
     interface MediaDataListener {
         fun onPlaybackStateChanged(state: Int) {}
@@ -123,11 +123,11 @@ class MediaSessionManager private constructor() {
     }
 
     companion object {
-        @Volatile private var INSTANCE: MediaSessionManager? = null
+        @Volatile private var INSTANCE: ClockMediaSessionManager? = null
 
-        fun get(): MediaSessionManager {
+        fun get(): ClockMediaSessionManager {
             return INSTANCE
-                ?: synchronized(this) { INSTANCE ?: MediaSessionManager().also { INSTANCE = it } }
+                ?: synchronized(this) { INSTANCE ?: ClockMediaSessionManager().also { INSTANCE = it } }
         }
     }
 }

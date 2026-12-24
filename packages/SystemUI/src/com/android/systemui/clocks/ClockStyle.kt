@@ -56,7 +56,7 @@ import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.graphics.ColorUtils
 import com.android.systemui.Dependency
 import com.android.systemui.keyguard.WakefulnessLifecycle
-import com.android.systemui.media.MediaSessionManager
+import com.android.systemui.media.ClockMediaSessionManager
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
@@ -446,7 +446,7 @@ class ClockStyle @JvmOverloads constructor(
         }
     }
 
-    private val mediaDataListener = object : MediaSessionManager.MediaDataListener {
+    private val mediaDataListener = object : ClockMediaSessionManager.MediaDataListener {
         override fun onPlaybackStateChanged(state: Int) {
             handler.post {
                 if (state != PlaybackState.STATE_PLAYING) {
@@ -1070,7 +1070,7 @@ class ClockStyle @JvmOverloads constructor(
             applyLayoutFont()
         }
         if (albumArtColorEnabled) {
-            MediaSessionManager.get().addListener(mediaDataListener)
+            ClockMediaSessionManager.get().addListener(mediaDataListener)
         }
 
         applyClockAlpha()
@@ -1133,7 +1133,7 @@ class ClockStyle @JvmOverloads constructor(
             wakefulnessLifecycle.removeObserver(parallaxWakefulnessObserver)
         }
         tunerService.removeTunable(this)
-        runCatching { MediaSessionManager.get().removeListener(mediaDataListener) }
+        runCatching { ClockMediaSessionManager.get().removeListener(mediaDataListener) }
         handler.removeCallbacks(burnInProtectionRunnable)
         handler.removeCallbacks(aodTickRunnable)
         currentClockView?.animate()?.cancel()
@@ -1236,9 +1236,9 @@ class ClockStyle @JvmOverloads constructor(
                 albumArtColorEnabled = TunerService.parseInteger(newValue, 0) != 0
                 when {
                     albumArtColorEnabled && !wasEnabled ->
-                        MediaSessionManager.get().addListener(mediaDataListener)
+                        ClockMediaSessionManager.get().addListener(mediaDataListener)
                     !albumArtColorEnabled && wasEnabled -> {
-                        runCatching { MediaSessionManager.get().removeListener(mediaDataListener) }
+                        runCatching { ClockMediaSessionManager.get().removeListener(mediaDataListener) }
                         currentAlbumColor = null
                     }
                 }

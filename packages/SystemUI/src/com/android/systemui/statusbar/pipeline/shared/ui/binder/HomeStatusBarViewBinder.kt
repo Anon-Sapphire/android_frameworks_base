@@ -116,6 +116,10 @@ constructor(
         val dynamicIslandEnabled: Boolean = false,
     )
 
+    private data class Padding(
+        val start: Int, val top: Int, val end: Int, val bottom: Int,
+    )
+
     override fun bind(
         displayId: Int,
         view: View,
