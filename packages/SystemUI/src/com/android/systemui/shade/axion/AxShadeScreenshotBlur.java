@@ -72,6 +72,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static boolean sContentGone;
     /** How much of the iOS style panel is seen while it closes, or -1 while it does not close. */
     private static float sPanelAlpha = -1f;
+    /** The brightness slider is held: only the slider shows, over the live screen. */
+    private static boolean sMirrorShowing;
 
     private final Context mContext;
     private final ScreenshotDrawableHelper mHelper;
@@ -217,6 +219,21 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     }
 
     /**
+     * Main thread only. While the brightness slider is held the shade hides and only the slider
+     * shows. The picture goes too, so that the live screen is seen and not a black window.
+     */
+    public static void setBrightnessMirrorShowing(boolean showing) {
+        if (sMirrorShowing == showing) return;
+        sMirrorShowing = showing;
+        final AxShadeScreenshotBlur blur = sInstance;
+        if (blur == null) return;
+        if (showing) blur.updateOpaque();
+        if (blur.mEnabled && blur.mCaptured && !blur.mReleaseWhenSettled && !sContentGone) {
+            blur.mSpring.animateTo(blur.blurRatio(blur.mLastFraction));
+        }
+    }
+
+    /**
      * While the picture covers the whole screen the window is marked as opaque, together with the
      * frame that shows it. The windows behind are left out then. There are few enough windows left
      * for the display hardware to put them together, which the GPU had to do before in every frame.
@@ -229,7 +246,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             mOpaqueSurface = null;
             return;
         }
-        final boolean opaque = mMarksOpaque && isScreenCovered();
+        final boolean opaque = mMarksOpaque && !sMirrorShowing && isScreenCovered();
         if (!opaque && mMarksOpaque && mCaptured) logUncovered();
         final long now = SystemClock.uptimeMillis();
         if (opaque == mOpaque) {
@@ -256,6 +273,12 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         mOpaqueSurface = opaque ? surface : null;
         mOpaqueMillis = now;
         if (!opaque) mOpaqueRepeatLogged = false;
+        if (!opaque) {
+            // Seeing through at once is safe: the picture still covers what is behind. Waiting for
+            // the next frame of the shade left the window opaque over a hidden shade, all black.
+            new SurfaceControl.Transaction().setOpaque(surface, false).apply();
+            return;
+        }
         root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, opaque));
     }
 
@@ -370,6 +393,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
      * fraction times the screen height (ASSUMPTION: this equals the finger travel in pixels).
      */
     private float blurRatio(float fraction) {
+        if (sMirrorShowing) return 0f;
         if (MistQsMode.isGlass()) {
             final float ratio = Math.max(0f, Math.min(1f, fraction / IOS_BLUR_SPAN));
             return sPanelAlpha < 0f ? ratio : Math.min(ratio, sPanelAlpha);

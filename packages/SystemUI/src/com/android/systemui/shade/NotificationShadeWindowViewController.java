@@ -790,6 +790,7 @@ public class NotificationShadeWindowViewController implements Dumpable {
 
     private void setBrightnessMirrorShowingForDepth(boolean showing) {
         mDepthController.setBrightnessMirrorVisible(showing);
+        AxShadeScreenshotBlur.setBrightnessMirrorShowing(showing);
     }
 
     @Override
