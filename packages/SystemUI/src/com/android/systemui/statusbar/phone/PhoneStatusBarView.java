@@ -88,6 +88,7 @@ public class PhoneStatusBarView extends FrameLayout {
     private float mIslandDownX;
     private float mIslandDownY;
     private boolean mIslandGesture;
+    private boolean mIslandHandlesSwipeDown;
 
     /**
      * Draw this many pixels into the left/right side of the cutout to optimally use the space
@@ -309,15 +310,17 @@ public class PhoneStatusBarView extends FrameLayout {
             } else if (mIslandGesture && event.getActionMasked() == MotionEvent.ACTION_MOVE) {
                 float dx = event.getRawX() - mIslandDownX;
                 float dy = event.getRawY() - mIslandDownY;
-                if (dy < -Math.abs(dx)) return false;
+                if (Math.abs(dy) > Math.abs(dx)
+                        && (dy < 0 || mIslandHandlesSwipeDown)) return false;
             }
         }
         return mTouchEventHandler.onInterceptTouchEvent(event);
     }
 
     /** Bounds of the Dynamic Island in screen coordinates, or null when it is not shown. */
-    public void setIslandSwipeBounds(@Nullable RectF bounds) {
+    public void setIslandSwipeBounds(@Nullable RectF bounds, boolean handlesSwipeDown) {
         mIslandSwipeBounds = bounds;
+        mIslandHandlesSwipeDown = handlesSwipeDown;
         if (bounds == null) {
             mIslandGesture = false;
         }

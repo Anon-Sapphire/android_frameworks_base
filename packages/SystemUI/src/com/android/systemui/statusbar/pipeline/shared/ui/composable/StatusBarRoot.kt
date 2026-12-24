@@ -394,7 +394,7 @@ fun StatusBarRoot(
                                 DisposableEffect(Unit) {
                                     onDispose {
                                         visibility = View.GONE
-                                        phoneStatusBarView.setIslandSwipeBounds(null)
+                                        phoneStatusBarView.setIslandSwipeBounds(null, false)
                                     }
                                 }
                                 StatusBarDynamicIslandContainer(
@@ -407,7 +407,7 @@ fun StatusBarRoot(
                                             popupShowing
                                     },
                                     onIslandBoundsChanged = iconFader::update,
-                                    onIslandSwipeBoundsChanged = { bounds ->
+                                    onIslandSwipeBoundsChanged = { bounds, handlesSwipeDown ->
                                         phoneStatusBarView.setIslandSwipeBounds(
                                             bounds?.let {
                                                 android.graphics.RectF(
@@ -416,7 +416,8 @@ fun StatusBarRoot(
                                                     it.right,
                                                     it.bottom,
                                                 )
-                                            }
+                                            },
+                                            handlesSwipeDown,
                                         )
                                     },
                                     onIslandActiveChanged = { active ->
