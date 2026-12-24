@@ -31,10 +31,10 @@ import org.lunaris.lockscreenwidgets.WidgetEntry
 class KeyguardWidgetProvider : ContentProvider() {
     private val main = Handler(Looper.getMainLooper())
     private val hostToken = Binder()
-    private lateinit var host: KeyguardAppWidgetHost
+    private lateinit var host: LunarisWidgetHost
     override fun onCreate(): Boolean {
         val context = requireNotNull(context)
-        host = KeyguardAppWidgetHost(context)
+        host = LunarisWidgetHost(context)
         val observer = object : ContentObserver(main) {
             override fun onChange(selfChange: Boolean) { host.sync() }
         }

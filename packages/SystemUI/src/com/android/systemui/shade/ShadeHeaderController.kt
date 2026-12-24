@@ -101,6 +101,7 @@ import javax.inject.Named
 import kotlinx.coroutines.flow.MutableStateFlow
 import android.content.res.ColorStateList
 import com.android.systemui.tuner.TunerService
+import com.android.systemui.tuner.TunerService.Tunable
 
 /**
  * Controller for QS header.
@@ -135,7 +136,8 @@ constructor(
     private val nextAlarmController: NextAlarmController,
     private val activityStarter: ActivityStarter,
     private val statusOverlayHoverListenerFactory: StatusOverlayHoverListenerFactory,
-) : ViewController<View>(header), Dumpable {
+    private val tunerService: TunerService,
+) : ViewController<View>(header), Dumpable, Tunable {
 
     private val statusBarContentInsetsProvider
         get() =

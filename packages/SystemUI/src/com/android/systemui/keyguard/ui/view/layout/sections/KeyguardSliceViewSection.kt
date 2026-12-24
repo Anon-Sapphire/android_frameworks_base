@@ -67,22 +67,7 @@ constructor(
         if (smartspaceController.isEnabled) return
         sliceView =
             layoutInflater.inflate(R.layout.keyguard_slice_view, null, false) as KeyguardSliceView
-        view.addView(
-            smartspaceExtrasController.buildView(context),
-            LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                )
-                .apply {
-                    marginEnd =
-                        context.resources.getDimensionPixelSize(clocksR.dimen.clock_padding_start) +
-                            context.resources.getDimensionPixelSize(
-                                clocksR.dimen.status_view_margin_horizontal
-                            )
-                },
-        )
-        sliceView = view
-        constraintLayout.addView(view)
+        constraintLayout.addView(sliceView)
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
