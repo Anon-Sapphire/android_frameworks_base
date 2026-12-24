@@ -67,6 +67,11 @@ public final class BackgroundBlurDrawable extends Drawable {
     private float mCornerRadiusBL;
     private float mCornerRadiusBR;
     private float mAlpha = 1;
+    // Tint override and drawable alpha for the tint, used by the Lunaris widget blur.
+    private boolean mUseDrawableAlphaForTint;
+    private int mOriginalColor = Color.TRANSPARENT;
+    private boolean mTintOverridden;
+    private int mOverrideTint;
 
     // Do not update from UiThread. This holds the latest position for this drawable. It is used
     // by the Aggregator from RenderThread to get the final position of the blur region sent to SF
@@ -108,7 +113,17 @@ public final class BackgroundBlurDrawable extends Drawable {
             return;
         }
 
-        canvas.drawPath(mRectPath, mPaint);
+        if (mUseDrawableAlphaForTint) {
+            final int tintAlpha = mPaint.getAlpha();
+            mPaint.setAlpha(Math.round(tintAlpha * mAlpha));
+            try {
+                canvas.drawPath(mRectPath, mPaint);
+            } finally {
+                mPaint.setAlpha(tintAlpha);
+            }
+        } else {
+            canvas.drawPath(mRectPath, mPaint);
+        }
         canvas.drawRenderNode(mRenderNode);
     }
 
@@ -116,7 +131,46 @@ public final class BackgroundBlurDrawable extends Drawable {
      * Color that will be alpha blended on top of the blur.
      */
     public void setColor(@ColorInt int color) {
+        mOriginalColor = color;
+        updateColor();
+    }
+
+    public int getColor() {
+        return mPaint.getColor();
+    }
+
+    /** The color given to {@link #setColor}, also while a tint override is shown. */
+    public int getOriginalColor() {
+        return mOriginalColor;
+    }
+
+    /** Shows {@code color} instead of the color given to {@link #setColor} while enabled. */
+    public void setTintOverride(boolean enabled, @ColorInt int color) {
+        mTintOverridden = enabled;
+        mOverrideTint = color;
+        updateColor();
+    }
+
+    private void updateColor() {
+        final int color = mTintOverridden ? mOverrideTint : mOriginalColor;
+        if (mPaint.getColor() == color) return;
         mPaint.setColor(color);
+        invalidateSelf();
+    }
+
+    public int getBlurRadius() {
+        return mBlurRadius;
+    }
+
+    public boolean isUsingDrawableAlphaForTint() {
+        return mUseDrawableAlphaForTint;
+    }
+
+    /** Fades the tint with the alpha of this drawable. */
+    public void setUseDrawableAlphaForTint(boolean useDrawableAlpha) {
+        if (mUseDrawableAlphaForTint == useDrawableAlpha) return;
+        mUseDrawableAlphaForTint = useDrawableAlpha;
+        invalidateSelf();
     }
 
     @Override
