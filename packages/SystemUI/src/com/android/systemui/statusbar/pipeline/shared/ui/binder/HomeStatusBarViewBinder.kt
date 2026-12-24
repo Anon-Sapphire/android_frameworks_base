@@ -105,6 +105,8 @@ constructor(
         private const val CLOCK_POSITION_RIGHT = 0
         private const val CLOCK_POSITION_CENTER = 1
         private const val CLOCK_POSITION_LEFT = 2
+        const val CHIP_STYLE_CUSTOM_GRADIENT = 13
+        const val GRADIENT_TEXT_STYLE_MASK = 1
     }
 
     private data class ClockState(
@@ -114,6 +116,11 @@ constructor(
         val position: Int,
         val visibilityModel: VisibilityModel,
         val dynamicIslandEnabled: Boolean = false,
+        val chipStyle: Int = 0,
+        val gradientStartColor: Int = Color.parseColor("#FF6B6B"),
+        val gradientEndColor: Int = Color.parseColor("#4ECDC4"),
+        val gradientAngle: Float = 0f,
+        val gradientMaskText: Boolean = false,
     )
 
     private data class Padding(
@@ -170,6 +177,10 @@ constructor(
                             position = context.contentResolver.readClockPosition(),
                             visibilityModel = VisibilityModel(View.GONE, true),
                             dynamicIslandEnabled = readDynamicIslandEnabled(context),
+                            gradientStartColor = context.contentResolver.readGradientStartColor(),
+                            gradientEndColor = context.contentResolver.readGradientEndColor(),
+                            gradientAngle = context.contentResolver.readGradientAngle(),
+                            gradientMaskText = context.contentResolver.readGradientMaskText(),
                         )
                     )
 

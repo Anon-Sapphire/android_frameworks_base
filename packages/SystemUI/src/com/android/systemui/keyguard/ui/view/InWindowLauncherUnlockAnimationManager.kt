@@ -33,7 +33,6 @@ import com.android.systemui.shared.system.smartspace.ISysuiUnlockAnimationContro
 import com.android.systemui.shared.system.smartspace.SmartspaceState
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import com.android.systemui.statusbar.phone.BiometricUnlockController.MODE_WAKE_AND_UNLOCK_FROM_DREAM
 
 private val TAG = InWindowLauncherUnlockAnimationManager::class.simpleName
 private const val UNLOCK_ANIMATION_DURATION = 633L
@@ -172,17 +171,7 @@ constructor(
             launcherAnimationController?.let { launcher ->
                 try {
                     HomeClockProvider.playUnlockAnimation(unlocked, duration, startDelay)
-                    if (isPixelLauncherUnderneath()) {
-                        launcher.playUnlockAnimation(unlocked, duration, startDelay)
-                    } else {
-                        launcher.playUnlockAnimationWithWallpaperDepth(
-                            unlocked,
-                            duration,
-                            startDelay,
-                            biometricUnlockController.isWakeAndUnlock &&
-                                biometricUnlockController.mode != MODE_WAKE_AND_UNLOCK_FROM_DREAM,
-                        )
-                    }
+                    launcher.playUnlockAnimation(unlocked, duration, startDelay)
                     interactor.setStartedUnlockAnimation(true)
                 } catch (e: DeadObjectException) {
                     HomeClockProvider.finishUnlock(true)
