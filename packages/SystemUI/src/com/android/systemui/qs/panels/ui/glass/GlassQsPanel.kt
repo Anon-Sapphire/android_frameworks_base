@@ -16,9 +16,13 @@
 
 package com.android.systemui.qs.panels.ui.glass
 
+import android.content.Context
+import android.service.quicksettings.Tile.STATE_ACTIVE
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,10 +30,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -63,14 +70,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.res.stringResource
@@ -89,6 +104,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
+import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.lifecycle.rememberViewModel
@@ -96,11 +112,17 @@ import com.android.systemui.qs.composefragment.viewmodel.QSFragmentComposeViewMo
 import com.android.systemui.qs.panels.ui.compose.AxGlassQsStatusRow
 import com.android.systemui.qs.panels.ui.compose.AxHeaderButton
 import com.android.systemui.qs.panels.ui.compose.AxTile
+import com.android.systemui.qs.panels.ui.compose.AxTileColorsDefaults
 import com.android.systemui.qs.panels.ui.compose.AxTileListeningEffects
+import com.android.systemui.qs.panels.ui.compose.LocalAxTileIconOverride
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
+import com.android.systemui.qs.panels.ui.compose.getAxTileIcon
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.qsTouchBounds
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.toIconProvider
+import com.android.systemui.qs.panels.ui.viewmodel.toUiState
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.ui.composable.QuickSettingsTheme
@@ -132,6 +154,8 @@ internal fun ContentScope.GlassQsPanel(
     data: GlassQsData,
     cardTiles: List<String>?,
     onCardTilesChange: (List<String>) -> Unit,
+    tileSizes: String,
+    onTileSizesChange: (String) -> Unit,
     size: Float,
     progress: () -> Float,
     tracking: () -> Boolean,
@@ -191,6 +215,28 @@ internal fun ContentScope.GlassQsPanel(
         }
     // Quick Settings has the new order now.
     LaunchedEffect(userTiles) { if (edit.dragged == null) edit.order = null }
+    val savedSizes = remember(tileSizes) { GlassQsTileSize.parse(tileSizes) }
+    // The setting has the new sizes now.
+    LaunchedEffect(savedSizes) {
+        if (edit.resized == null && edit.sizes == savedSizes) edit.sizes = null
+    }
+    val sizes = edit.sizes ?: savedSizes
+    val sizeOf: (TileSpec) -> GlassQsTileSize = { sizes[it.spec] ?: GlassQsTileSize.SMALL }
+    val tileSizeList = remember(tiles, sizes) { tiles.map { sizeOf(it.spec) } }
+    val resize: (TileSpec, GlassQsTileSize) -> Unit = { spec, next ->
+        val current = edit.sizes ?: savedSizes
+        edit.sizes =
+            if (next == GlassQsTileSize.SMALL) current - spec.spec else current + (spec.spec to next)
+    }
+    val saveSizes: () -> Unit = {
+        // Tiles that were taken out are forgotten.
+        val kept =
+            (edit.sizes ?: savedSizes).filterKeys { name ->
+                userTiles.any { it.spec.spec == name }
+            }
+        edit.sizes = if (kept == savedSizes) null else kept
+        onTileSizesChange(GlassQsTileSize.format(kept))
+    }
     val listenedTiles =
         remember(tiles, fixedTiles, connectivityTiles) {
             (tiles + fixedTiles.values + connectivityTiles).distinct()
@@ -240,7 +286,13 @@ internal fun ContentScope.GlassQsPanel(
                     remember(panelWidth, topPadding, mirrored, landscape, size) {
                         GlassQsGrid(panelWidth, topPadding, mirrored, landscape, size)
                     }
-                val shownTiles = tiles.size + if (edit.active) 1 else 0
+                val tilePlaces =
+                    remember(baseGrid, tileSizeList, edit.active) {
+                        baseGrid.tiles(tileSizeList, withAdd = edit.active)
+                    }
+                val placesFor: (List<TileSpec>) -> List<GlassQsCell> = { order ->
+                    baseGrid.tiles(order.map(sizeOf), withAdd = false).tiles
+                }
                 // The first page starts below the date. The music and connectivity pages sit in the
                 // middle below it, like on iOS.
                 val grid = baseGrid
@@ -280,7 +332,7 @@ internal fun ContentScope.GlassQsPanel(
                     val locked = viewModel.statusBarState != StatusBarState.SHADE
                     data.lists.runUnlocked(locked) { picker.open(place) }
                 }
-                val contentHeight = grid.bottom(grid.tileRows(shownTiles)) + PageEndSpace
+                val contentHeight = grid.bottom(tilePlaces.rows) + PageEndSpace
                 val pageHeight = maxHeight
                 val pageHeightPx = constraints.maxHeight
                 val pagesReady = rememberPagesReady(progress, pager)
@@ -291,7 +343,7 @@ internal fun ContentScope.GlassQsPanel(
                     val limit =
                         with(density) {
                             if (picker.isOpen) {
-                                val end = grid.bottom(grid.tileRows(shownTiles)) + 14.dp
+                                val end = grid.bottom(tilePlaces.rows) + 14.dp
                                 (end - (maxHeight - pickerHeight)).roundToPx()
                             } else {
                                 (contentHeight - maxHeight).roundToPx()
@@ -413,28 +465,34 @@ internal fun ContentScope.GlassQsPanel(
                             modifier = Modifier.glassCell(grid, motion, grid.media),
                         )
                         tiles.forEachIndexed { index, tile ->
+                            val place = tilePlaces.tiles[index]
                             key(tile.spec.spec) {
                                 scope.GlassQsUserTile(
                                     tile = tile,
                                     index = index,
+                                    place = place,
+                                    tileSize = tileSizeList[index],
                                     tiles = tiles,
+                                    places = tilePlaces.tiles,
+                                    placesFor = placesFor,
                                     grid = grid,
                                     motion = motion,
                                     edit = edit,
                                     canRemove = canRemove,
                                     listening = listening,
-                                    onOpen = { openSheet(it, grid.tile(index)) },
+                                    onOpen = { openSheet(it, place) },
                                     onRemove = { editModeViewModel.removeTile(tile.spec) },
                                     onReordered = {
                                         editModeViewModel.setTiles(
                                             mergeOrder(userTiles, it, fixedSpecs)
                                         )
                                     },
+                                    onResize = { resize(tile.spec, it) },
+                                    onResized = saveSizes,
                                 )
                             }
                         }
-                        if (edit.active) {
-                            val place = grid.tile(tiles.size)
+                        tilePlaces.add?.let { place ->
                             AddTileButton(
                                 onClick = { openPicker(null) },
                                 modifier = Modifier.glassCell(grid, motion, place),
@@ -659,6 +717,12 @@ private class GlassQsEditState {
     /** Top start corner of the dragged tile, in pixels. */
     var position by mutableStateOf(Offset.Zero)
 
+    /** The sizes that the finger made, until the setting has them. */
+    var sizes by mutableStateOf<Map<String, GlassQsTileSize>?>(null)
+
+    /** The tile whose corner is dragged. */
+    var resized by mutableStateOf<TileSpec?>(null)
+
     fun finish() {
         active = false
         card = null
@@ -677,12 +741,25 @@ private fun mergeOrder(
     }
 }
 
-/** A round tile with only an icon. The long name is read by TalkBack. */
+/**
+ * A round tile with only an icon. The long name is read by TalkBack. A tile that the user made
+ * larger also shows its name and state, the same way it is tapped and read.
+ *
+ * @param place where the tile is among the others, see [GlassQsGrid.tiles]
+ * @param places the places of all [tiles]
+ * @param placesFor the places the tiles would have in another order
+ * @param onResize gets the size the corner was dragged to
+ * @param onResized is called when the corner is let go
+ */
 @Composable
 private fun ContentScope.GlassQsUserTile(
     tile: TileViewModel,
     index: Int,
+    place: GlassQsCell,
+    tileSize: GlassQsTileSize,
     tiles: List<TileViewModel>,
+    places: List<GlassQsCell>,
+    placesFor: (List<TileSpec>) -> List<GlassQsCell>,
     grid: GlassQsGrid,
     motion: GlassQsMotion,
     edit: GlassQsEditState,
@@ -691,6 +768,8 @@ private fun ContentScope.GlassQsUserTile(
     onOpen: (GlassQsSheet) -> Unit,
     onRemove: () -> Unit,
     onReordered: (List<TileSpec>) -> Unit,
+    onResize: (GlassQsTileSize) -> Unit,
+    onResized: () -> Unit,
 ) {
     val scope = this
     val spec = tile.spec
@@ -700,19 +779,19 @@ private fun ContentScope.GlassQsUserTile(
             GlassQsTiles.BATTERY_SAVER -> GlassQsSheet.BATTERY
             else -> null
         }
+    val small = tileSize == GlassQsTileSize.SMALL
     Box(
-        Modifier.zIndex(if (edit.dragged == spec) 1f else 0f).glassMovingCell(
-            grid,
-            motion,
-            grid.tile(index),
-        ) {
-            if (edit.dragged == spec) edit.position else null
-        }
+        Modifier.zIndex(if (edit.dragged == spec || edit.resized == spec) 1f else 0f)
+            .glassMovingCell(grid, motion, place) {
+                if (edit.dragged == spec) edit.position else null
+            }
     ) {
         val state by tile.state.collectAsStateWithLifecycle(initialValue = tile.currentState)
         // The tile itself draws only a faint icon then.
         if (state.state == STATE_UNAVAILABLE) Spacer(Modifier.matchParentSize().glassSurface())
         GlassActiveFill(LocalGlassQsLook.current.tile(spec.spec)) {
+            // A larger tile is still the round tile below, for its touches, its colours and what
+            // TalkBack reads, but without the icon in the middle: the labels draw their own.
             scope.AxTile(
                 tile = tile,
                 iconOnly = true,
@@ -724,43 +803,130 @@ private fun ContentScope.GlassQsUserTile(
                 isVisible = listening,
                 detailsViewModel = null,
                 fillHeight = true,
-                compactIconSize = TileIconSize * grid.scale,
+                compactIconSize = if (small) TileIconSize * grid.scale else 0.dp,
+                tileShapeOverride = if (small) null else GlassShape,
                 onLongClickOverride = sheet?.let { { onOpen(it) } },
             )
+            if (!small) GlassQsTileLabels(tile, tileSize, grid.scale)
         }
         if (edit.active) {
             EditOverlay(
                 label = tile.currentState.label?.toString().orEmpty(),
                 spec = spec,
                 index = index,
+                tileSize = tileSize,
                 specs = tiles.map { it.spec },
+                places = places,
+                placesFor = placesFor,
                 grid = grid,
                 edit = edit,
                 canRemove = canRemove,
                 onRemove = onRemove,
                 onReordered = onReordered,
+                onResize = onResize,
+                onResized = onResized,
             )
         }
     }
 }
 
-/** Takes the touches of a tile: a tap removes it, a drag moves it. */
+/**
+ * The icon, name and state of a tile that is larger than its round icon: in a row on a wide tile,
+ * and the icon above the name on a large one. Only drawn, the tile below takes the touches.
+ */
+@Composable
+private fun BoxScope.GlassQsTileLabels(
+    tile: TileViewModel,
+    tileSize: GlassQsTileSize,
+    scale: Float,
+) {
+    val state by tile.state.collectAsStateWithLifecycle(initialValue = tile.currentState)
+    val resources = LocalResources.current
+    val uiState = remember(state, resources) { state.toUiState(resources) }
+    val icon = remember(state) { state.toIconProvider() }
+    val iconOverride = LocalAxTileIconOverride.current(tile.spec.spec)
+    val iconProvider: Context.() -> IconModel =
+        remember(icon, iconOverride) {
+            { iconOverride?.let { IconModel.Resource(it, null) } ?: getAxTileIcon(icon) }
+        }
+    // The same colours as the icon of the round tile. On the white tiles of the clear look the
+    // icon keeps its colour and the text is dark.
+    val colors = AxTileColorsDefaults.getColorForState(uiState, iconOnly = true)
+    val onWhite = uiState.state == STATE_ACTIVE && LocalGlassQsLook.current.clear
+    val labelColor = if (onWhite) LabelOnWhite else colors.label
+    val stateColor = if (onWhite) LabelOnWhite else colors.secondaryLabel
+    val labels: @Composable (Float, Float) -> Unit = { labelSize, stateSize ->
+        GlassText(
+            uiState.label,
+            labelSize * scale,
+            FontWeight.SemiBold,
+            alpha = labelColor.alpha,
+            color = labelColor,
+        )
+        if (uiState.secondaryLabel.isNotEmpty()) {
+            GlassText(
+                uiState.secondaryLabel,
+                stateSize * scale,
+                FontWeight.Normal,
+                alpha = stateColor.alpha * 0.7f,
+                color = stateColor,
+            )
+        }
+    }
+    val content = Modifier.matchParentSize().clearAndSetSemantics {}
+    if (tileSize == GlassQsTileSize.LARGE) {
+        Box(content.padding(18.dp * scale)) {
+            SmallTileContent(
+                iconProvider = iconProvider,
+                color = colors.icon,
+                size = { LargeTileIconSize * scale },
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+            Column(Modifier.align(Alignment.BottomStart)) { labels(16.5f, 13f) }
+        }
+    } else {
+        Row(
+            content.padding(horizontal = 18.dp * scale),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmallTileContent(
+                iconProvider = iconProvider,
+                color = colors.icon,
+                size = { WideTileIconSize * scale },
+            )
+            Spacer(Modifier.width(10.dp * scale))
+            Column(Modifier.weight(1f)) { labels(15f, 12.5f) }
+        }
+    }
+}
+
+/**
+ * Takes the touches of a tile: a tap removes it, a drag moves it, and a drag of the corner makes it
+ * larger or smaller.
+ */
 @Composable
 private fun BoxScope.EditOverlay(
     label: String,
     spec: TileSpec,
     index: Int,
+    tileSize: GlassQsTileSize,
     specs: List<TileSpec>,
+    places: List<GlassQsCell>,
+    placesFor: (List<TileSpec>) -> List<GlassQsCell>,
     grid: GlassQsGrid,
     edit: GlassQsEditState,
     canRemove: Boolean,
     onRemove: () -> Unit,
     onReordered: (List<TileSpec>) -> Unit,
+    onResize: (GlassQsTileSize) -> Unit,
+    onResized: () -> Unit,
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
     val currentIndex by rememberUpdatedState(index)
     val currentSpecs by rememberUpdatedState(specs)
+    val currentPlaces by rememberUpdatedState(places)
+    val currentPlacesFor by rememberUpdatedState(placesFor)
     val currentCanRemove by rememberUpdatedState(canRemove)
     val currentOnRemove by rememberUpdatedState(onRemove)
     val currentOnReordered by rememberUpdatedState(onReordered)
@@ -786,8 +952,10 @@ private fun BoxScope.EditOverlay(
             .pointerInput(spec, grid) {
                 detectDragGestures(
                     onDragStart = {
-                        edit.position = grid.tilePosition(currentIndex, density)
-                        edit.dragged = spec
+                        currentPlaces.getOrNull(currentIndex)?.let { place ->
+                            edit.position = grid.position(place, density)
+                            edit.dragged = spec
+                        }
                     },
                     onDragEnd = {
                         edit.dragged = null
@@ -799,21 +967,25 @@ private fun BoxScope.EditOverlay(
                     },
                 ) { change, amount ->
                     change.consume()
+                    if (edit.dragged != spec) return@detectDragGestures
                     edit.position += Offset(if (grid.mirrored) -amount.x else amount.x, amount.y)
-                    val target =
-                        with(density) {
-                            val half = grid.length(1) / 2
-                            grid.nearestTile(
-                                edit.position.x.toDp() + half,
-                                edit.position.y.toDp() + half,
-                                currentSpecs.size,
-                            )
-                        }
-                    if (target != currentIndex) {
+                    val index = currentIndex
+                    val own = currentPlaces.getOrNull(index) ?: return@detectDragGestures
+                    // The middle of the tile under the finger.
+                    val x = with(density) { edit.position.x.toDp() } + grid.length(own.columns) / 2
+                    val y = with(density) { edit.position.y.toDp() } + grid.length(own.rows) / 2
+                    val target = grid.nearestPlace(x, y, currentPlaces)
+                    if (target != index) {
                         val moved = currentSpecs.toMutableList()
                         moved.remove(spec)
                         moved.add(target.coerceAtMost(moved.size), spec)
-                        edit.order = moved
+                        // Tiles of other sizes take other places once they moved. The tile only
+                        // moves where it then lies closer to the finger, so that two tiles do not
+                        // keep swapping.
+                        val next = currentPlacesFor(moved).getOrNull(moved.indexOf(spec))
+                        if (next != null && grid.distance(next, x, y) < grid.distance(own, x, y)) {
+                            edit.order = moved
+                        }
                     }
                 }
             }
@@ -831,12 +1003,107 @@ private fun BoxScope.EditOverlay(
                 )
             }
         }
+        ResizeHandle(
+            spec = spec,
+            tileSize = tileSize,
+            grid = grid,
+            edit = edit,
+            onResize = onResize,
+            onResized = onResized,
+            modifier = Modifier.align(Alignment.BottomEnd),
+        )
     }
 }
 
-private fun GlassQsGrid.tilePosition(index: Int, density: Density): Offset {
-    val place = tile(index)
-    return with(density) { Offset(start(place.column).toPx(), top(place.row).toPx()) }
+private fun GlassQsGrid.position(place: GlassQsCell, density: Density): Offset =
+    with(density) { Offset(start(place.column).toPx(), top(place.row).toPx()) }
+
+/** Where the handle of a tile is on the screen, since it moves while the tile changes its size. */
+private class ResizeHandleState {
+    var coordinates: LayoutCoordinates? = null
+}
+
+/**
+ * The arc in the bottom end corner of a tile while the panel is edited. Dragging it changes the size
+ * of the tile: past half of the next place to the side it is two places wide, past half of the next
+ * one below it is two wide and two high.
+ */
+@Composable
+private fun ResizeHandle(
+    spec: TileSpec,
+    tileSize: GlassQsTileSize,
+    grid: GlassQsGrid,
+    edit: GlassQsEditState,
+    onResize: (GlassQsTileSize) -> Unit,
+    onResized: () -> Unit,
+    modifier: Modifier,
+) {
+    val view = LocalView.current
+    val currentSize by rememberUpdatedState(tileSize)
+    val currentOnResize by rememberUpdatedState(onResize)
+    val currentOnResized by rememberUpdatedState(onResized)
+    val handle = remember { ResizeHandleState() }
+    Canvas(
+        modifier
+            .size(ResizeHandleSize)
+            .onPlaced { handle.coordinates = it }
+            .pointerInput(spec, grid) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val placed = handle.coordinates?.takeIf { it.isAttached }
+                    if (placed == null) return@awaitEachGesture
+                    // Neither removes nor moves the tile.
+                    down.consume()
+                    // The finger is followed on the screen: the handle moves with the corner.
+                    val start = placed.localToRoot(down.position)
+                    val cell = grid.length(1).toPx()
+                    val across = grid.length(currentSize.columns).toPx()
+                    val downwards = grid.length(currentSize.rows).toPx()
+                    var shown = currentSize
+                    edit.resized = spec
+                    try {
+                        drag(down.id) { change ->
+                            change.consume()
+                            val coordinates =
+                                handle.coordinates?.takeIf { it.isAttached } ?: return@drag
+                            val moved = coordinates.localToRoot(change.position) - start
+                            val next =
+                                GlassQsTileSize.forCorner(
+                                    (across + if (grid.mirrored) -moved.x else moved.x) / cell,
+                                    (downwards + moved.y) / cell,
+                                )
+                            if (next != shown) {
+                                shown = next
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                currentOnResize(next)
+                            }
+                        }
+                    } finally {
+                        edit.resized = null
+                        currentOnResized()
+                    }
+                }
+            }
+    ) {
+        val width = ResizeArcWidth.toPx()
+        val inset = ResizeArcInset.toPx() + width / 2f
+        val radius = ResizeArcRadius.toPx()
+        val arm = ResizeArcLength.toPx()
+        val end = size.width - inset
+        val bottom = size.height - inset
+        val arc =
+            Path().apply {
+                moveTo(end, bottom - arm)
+                lineTo(end, bottom - radius)
+                arcTo(Rect(end - radius * 2f, bottom - radius * 2f, end, bottom), 0f, 90f, false)
+                lineTo(end - arm, bottom)
+            }
+        scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+            // A soft dark edge keeps it seen on the white tiles.
+            drawPath(arc, ResizeArcShadow, style = Stroke(width + 2.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(arc, Color.White, style = Stroke(width, cap = StrokeCap.Round))
+        }
+    }
 }
 
 @Composable
@@ -932,6 +1199,16 @@ private fun GlassQsTopRow(
 private const val CLOSING_PROGRESS = 0.98f
 private const val PAGES_DELAY_MS = 400L
 private val TileIconSize = 41.dp
+private val WideTileIconSize = 30.dp
+private val LargeTileIconSize = 40.dp
+/** Text on the white tiles of the clear look. */
+private val LabelOnWhite = Color(0xFF12161D)
+private val ResizeHandleSize = 34.dp
+private val ResizeArcWidth = 3.dp
+private val ResizeArcInset = 4.dp
+private val ResizeArcRadius = 12.dp
+private val ResizeArcLength = 20.dp
+private val ResizeArcShadow = Color(0x59000000)
 private val TopButtonSize = 32.dp
 /** Room below the last tiles of the first page. */
 private val PageEndSpace = 31.dp

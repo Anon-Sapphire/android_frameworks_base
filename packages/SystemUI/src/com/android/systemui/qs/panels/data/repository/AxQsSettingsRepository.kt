@@ -212,6 +212,24 @@ constructor(
 
     fun setGlassCardTiles(tiles: List<String>) = putString(GLASS_CARD_TILES, tiles)
 
+    /**
+     * The tiles of the iOS style panel that are larger than one place, as "spec:WxH" separated by
+     * commas. Empty when all have the usual size.
+     */
+    val glassTileSizes: StateFlow<String> =
+        selectedUserId
+            .flatMapLatest { userId ->
+                secureSettings
+                    .observerFlow(userId, GLASS_TILE_SIZES)
+                    .onStart { emit(Unit) }
+                    .map { secureSettings.getStringForUser(GLASS_TILE_SIZES, userId).orEmpty() }
+            }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+            .stateIn(applicationScope, SharingStarted.Eagerly, "")
+
+    fun setGlassTileSizes(sizes: String) = putString(GLASS_TILE_SIZES, sizes)
+
     val splitNotificationEnabled: StateFlow<Boolean> =
         selectedUserId
             .flatMapLatest { userId ->
@@ -1410,6 +1428,7 @@ constructor(
         const val GLASS_WATER = "ax_glass_qs_water"
         const val GLASS_PANEL_SIZE = "ax_glass_qs_size"
         const val GLASS_CARD_TILES = "ax_glass_qs_card_tiles"
+        const val GLASS_TILE_SIZES = "ax_glass_qs_tile_sizes"
         const val DEFAULT_GLASS_PANEL_SIZE = 90
         const val PANEL_SWIPE_ENABLED = "lunaris_qs_panel_swipe_enabled"
         const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"

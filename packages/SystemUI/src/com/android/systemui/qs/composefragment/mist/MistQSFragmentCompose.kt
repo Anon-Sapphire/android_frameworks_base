@@ -1520,6 +1520,8 @@ constructor(
                                 data = glassQsData,
                                 cardTiles = axQsViewModel.glassCardTiles,
                                 onCardTilesChange = axQsViewModel::setGlassCardTiles,
+                                tileSizes = axQsViewModel.glassTileSizes,
+                                onTileSizesChange = axQsViewModel::setGlassTileSizes,
                                 size = axQsViewModel.glassPanelSize / 100f,
                                 progress = glassPanelProgress,
                                 tracking = { axQsViewModel.isShadeTracking },

@@ -178,6 +178,15 @@ constructor(
 
     fun setGlassCardTiles(tiles: List<String>) = repository.setGlassCardTiles(tiles)
 
+    val glassTileSizes by
+        hydrator.hydratedStateOf(
+            traceName = "glassTileSizes",
+            initialValue = repository.glassTileSizes.value,
+            source = repository.glassTileSizes,
+        )
+
+    fun setGlassTileSizes(sizes: String) = repository.setGlassTileSizes(sizes)
+
     val sharedQqsRows by
         hydrator.hydratedStateOf(
             traceName = "sharedQqsRows",

@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -43,6 +44,64 @@ internal data class GlassQsCell(
     val row: Int,
     val columns: Int = 1,
     val rows: Int = 1,
+)
+
+/** How many places a tile of the user takes: its round icon, a wide pill, or a large card. */
+internal enum class GlassQsTileSize(val columns: Int, val rows: Int) {
+    SMALL(1, 1),
+    WIDE(2, 1),
+    LARGE(2, 2);
+
+    /** How it is written in the setting. */
+    val setting: String
+        get() = "${columns}x$rows"
+
+    companion object {
+        /** Past half of the next place the tile grows into it. */
+        private const val GROW_AT = 1.5f
+
+        /** The size for a corner that was dragged [across] and [down], in places from the start. */
+        fun forCorner(across: Float, down: Float): GlassQsTileSize =
+            when {
+                down > GROW_AT -> LARGE
+                across > GROW_AT -> WIDE
+                else -> SMALL
+            }
+
+        /** Reads "spec:WxH,spec:WxH". What it does not know is left out. */
+        fun parse(value: String?): Map<String, GlassQsTileSize> {
+            if (value.isNullOrBlank()) return emptyMap()
+            val sizes = LinkedHashMap<String, GlassQsTileSize>()
+            for (entry in value.split(',')) {
+                val split = entry.lastIndexOf(':')
+                if (split <= 0) continue
+                val spec = entry.substring(0, split).trim()
+                val size = entry.substring(split + 1).trim()
+                val known = GlassQsTileSize.entries.firstOrNull { it.setting == size } ?: continue
+                if (spec.isNotEmpty() && known != SMALL) sizes[spec] = known
+            }
+            return sizes
+        }
+
+        /** Writes only the tiles that are larger than one place. */
+        fun format(sizes: Map<String, GlassQsTileSize>): String =
+            sizes.entries
+                .filter { it.value != SMALL }
+                .joinToString(",") { "${it.key}:${it.value.setting}" }
+    }
+}
+
+/**
+ * The places of the user's tiles, in their order.
+ *
+ * @param add the place of the button that adds a tile, while the panel is edited
+ * @param rows how many rows the first page has with them
+ */
+@Immutable
+internal class GlassQsTilePlaces(
+    val tiles: List<GlassQsCell>,
+    val add: GlassQsCell?,
+    val rows: Int,
 )
 
 /**
@@ -124,19 +183,87 @@ internal class GlassQsGrid(
         }
     }
 
-    fun tileRows(tiles: Int): Int {
-        val extra = (tiles - TOP_TILES).coerceAtLeast(0)
-        return firstFreeRow + (extra + columns - 1) / columns
+    /**
+     * Places for tiles of [sizes], in their order. Each goes row by row into the first free place
+     * that fits, so a larger tile pushes the next ones on and smaller ones fill the gaps it leaves.
+     * The two places above Focus take tiles that fit there. A tile two places wide that would start
+     * in the last column goes to the next row. With [withAdd] there is a place for one more small
+     * tile after the last one, for the button that adds tiles.
+     */
+    fun tiles(sizes: List<GlassQsTileSize>, withAdd: Boolean): GlassQsTilePlaces {
+        val used = ArrayList<BooleanArray>()
+        fun cellsOf(index: Int): BooleanArray {
+            while (used.size <= index) used.add(BooleanArray(columns))
+            return used[index]
+        }
+        // The cards and sliders fill the rows above the first free one, but for the two places.
+        for (index in 0 until firstFreeRow) cellsOf(index).fill(true)
+        for (index in 0 until TOP_TILES) tile(index).let { cellsOf(it.row)[it.column] = false }
+
+        fun fits(row: Int, column: Int, columns: Int, rows: Int): Boolean {
+            if (column + columns > this.columns) return false
+            for (y in row until row + rows) {
+                val cells = cellsOf(y)
+                for (x in column until column + columns) if (cells[x]) return false
+            }
+            return true
+        }
+        /** The first free place, row by row, that starts after the cell [after] in reading order. */
+        fun firstFree(columns: Int, rows: Int, after: Int): GlassQsCell {
+            val last = used.size
+            for (y in 0..last) {
+                for (x in 0..this.columns - columns) {
+                    if (y * this.columns + x > after && fits(y, x, columns, rows)) {
+                        return GlassQsCell(x, y, columns, rows)
+                    }
+                }
+            }
+            return GlassQsCell(0, last + 1, columns, rows)
+        }
+        fun take(place: GlassQsCell) {
+            for (y in place.row until place.row + place.rows) {
+                val cells = cellsOf(y)
+                for (x in place.column until place.column + place.columns) cells[x] = true
+            }
+        }
+
+        val places =
+            sizes.map { size ->
+                firstFree(minOf(size.columns, columns), size.rows, after = -1).also { take(it) }
+            }
+        val add =
+            if (withAdd) {
+                val last = places.maxOfOrNull { it.row * columns + it.column } ?: -1
+                firstFree(1, 1, after = last).also { take(it) }
+            } else {
+                null
+            }
+        val rows = (places + listOfNotNull(add)).maxOfOrNull { it.row + it.rows } ?: 0
+        return GlassQsTilePlaces(places, add, maxOf(rows, firstFreeRow))
     }
 
-    /** The place among [count] tiles that is closest to [x] and [y], a distance from the start. */
-    fun nearestTile(x: Dp, y: Dp, count: Int): Int =
-        (0 until count).minByOrNull { index ->
-            val place = tile(index)
-            val dx = (start(place.column) + cell / 2 - x).value
-            val dy = (top(place.row) + cell / 2 - y).value
-            dx * dx + dy * dy
-        } ?: 0
+    /**
+     * The one of [places] that [x] and [y], a distance from the start, lie in, or else the one whose
+     * middle is closest to them.
+     */
+    fun nearestPlace(x: Dp, y: Dp, places: List<GlassQsCell>): Int {
+        val inside =
+            places.indexOfFirst { place ->
+                x >= start(place.column) &&
+                    x < start(place.column) + length(place.columns) &&
+                    y >= top(place.row) &&
+                    y < top(place.row) + length(place.rows)
+            }
+        if (inside >= 0) return inside
+        return places.indices.minByOrNull { distance(places[it], x, y) } ?: 0
+    }
+
+    /** How far the middle of [place] is from [x] and [y], squared, in dp. */
+    fun distance(place: GlassQsCell, x: Dp, y: Dp): Float {
+        val dx = (start(place.column) + length(place.columns) / 2 - x).value
+        val dy = (top(place.row) + length(place.rows) / 2 - y).value
+        return dx * dx + dy * dy
+    }
 
     fun start(column: Int): Dp = contentStart + (cell + gap) * column
 
@@ -254,7 +381,11 @@ internal fun Modifier.glassPlace(
             asPicture = asPicture,
         )
 
-/** Like [glassCell], but slides to a new place, and follows the finger while it is dragged. */
+/**
+ * Like [glassCell], but slides to a new place, and follows the finger while it is dragged. A tile
+ * that gets larger or smaller grows to its new size. Both are only placed and measured again while
+ * they change, nothing is composed again.
+ */
 @Composable
 internal fun Modifier.glassMovingCell(
     grid: GlassQsGrid,
@@ -264,22 +395,30 @@ internal fun Modifier.glassMovingCell(
 ): Modifier {
     val x = grid.start(place.column)
     val y = grid.top(place.row)
-    val size = grid.length(1)
+    val width = grid.length(place.columns)
+    val height = grid.length(place.rows)
     val currentX by animateDpAsState(x, label = "GlassTileX")
     val currentY by animateDpAsState(y, label = "GlassTileY")
+    val currentWidth by animateDpAsState(width, label = "GlassTileWidth")
+    val currentHeight by animateDpAsState(height, label = "GlassTileHeight")
     val sheets = LocalGlassQsSheets.current
     return sheetOrder(sheets, place)
         .offset {
             dragged()?.let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) }
                 ?: IntOffset(currentX.roundToPx(), currentY.roundToPx())
         }
-        .size(size)
+        .layout { measurable, _ ->
+            val placeWidth = currentWidth.roundToPx()
+            val placeHeight = currentHeight.roundToPx()
+            val placeable = measurable.measure(Constraints.fixed(placeWidth, placeHeight))
+            layout(placeWidth, placeHeight) { placeable.place(0, 0) }
+        }
         .graphicsLayer { sheets?.transform(place, this) }
         .glassQsElement(
             motion,
             grid,
-            fromMiddle = grid.fromMiddle(x + size / 2),
-            fromTop = y + size / 2,
+            fromMiddle = grid.fromMiddle(x + width / 2),
+            fromTop = y + height / 2,
             asPicture = { true },
         )
         .glassBackdrop(grid, place)
