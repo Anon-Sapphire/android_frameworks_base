@@ -186,7 +186,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** A picture that is blurred already fades itself. Fading the view would need a full-screen layer. */
     private void showRatio(float ratio) {
         if (mBackgroundView.getBackground() instanceof ScreenshotDrawable drawable && drawable.blurred) {
-            mBackgroundView.setAlpha(1f);
+            // Alpha 0 makes the view skip drawing the full screen bitmap when there is no blur.
+            mBackgroundView.setAlpha(ratio > 0f ? 1f : 0f);
             drawable.setRatio(ratio);
         } else {
             mBackgroundView.setAlpha(ratio);
