@@ -95,6 +95,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final int convexR = 9;
     private final int concaveR = 22;
     private boolean mAxBlurEnabled;
+    /** Lunaris per-row blur, non-null while this row is drawn by {@link #drawLunaris}. */
+    @Nullable private LunarisNotifEffects.RowBlur mLunarisBlur;
     private float mBlurFadeTop = 0f;
     private float mBlurFadeBottom = 1f;
 
@@ -129,6 +131,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         mCard.onAttached();
         mLens.onAttached();
         updateAxBlurOverlayColor();
+        LunarisNotifEffects.onAttached(this);
     }
 
     @Override
@@ -137,6 +140,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
         mRim.removeView(this);
         mCard.onDetached();
         mLens.onDetached();
+        LunarisNotifEffects.onDetached(this);
+        releaseLunarisBlur();
     }
 
     @Override
@@ -144,12 +149,16 @@ public class NotificationBackgroundView extends View implements Dumpable,
         super.onVisibilityAggregated(isVisible);
         mAxBlur.onVisibilityAggregated(isVisible);
         mLens.onVisibilityAggregated(isVisible);
+        if (!isVisible) {
+            releaseLunarisBlur();
+        }
     }
 
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateAxBlurOverlayColor();
+        LunarisNotifEffects.updateTint(getContext());
     }
 
     @Override
@@ -166,6 +175,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (drawLunaris(canvas)) {
+            return;
+        }
         float clipTop = Math.max(mClipTopAmount, mTopOverlap);
         int clipBottomAmount = Math.max(mClipBottomAmount, mBottomOverlap);
         if (clipTop + clipBottomAmount < getActualHeight() || mExpandAnimationRunning) {
@@ -203,6 +215,125 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
 
             canvas.restore();
+        }
+    }
+
+    /**
+     * Lunaris NotificationBackgroundView.onDraw (legacy path) + draw(canvas, drawable) for the
+     * rows that use the Lunaris blur. Returns true when this row was drawn here.
+     */
+    private boolean drawLunaris(Canvas canvas) {
+        final ExpandableNotificationRow row = getParent() instanceof ExpandableNotificationRow r
+                ? r : null;
+        if (row == null || !LunarisNotifEffects.shouldUseBlur(row, this)) {
+            releaseLunarisBlur();
+            return false;
+        }
+        LunarisNotifEffects.RowBlur blur = mLunarisBlur;
+        if (blur == null) {
+            blur = new LunarisNotifEffects.RowBlur(this);
+            mLunarisBlur = blur;
+            LunarisNotifEffects.onBlurStarted(this);
+        }
+        blur.observe(this);
+        if (!blur.takenOver) {
+            // Axion's own blur for this row is not drawn any more.
+            blur.takenOver = true;
+            mAxBlur.clear();
+        }
+
+        final int clipTop = Math.max(mClipTopAmount, mTopOverlap);
+        final int clipBottomAmount = Math.max(mClipBottomAmount, mBottomOverlap);
+        final int actualHeight = getActualHeight();
+        final boolean expand = mExpandAnimationRunning;
+        if (!(clipTop + clipBottomAmount < actualHeight || expand)) {
+            return true;
+        }
+        final int save = canvas.save();
+        try {
+            if (!expand) {
+                canvas.clipRect(0, clipTop, getWidth(), actualHeight - clipBottomAmount);
+            }
+            final Drawable drawable = mBackground;
+            if (drawable != null) {
+                int bottom = actualHeight;
+                if (mBottomIsRounded && mBottomAmountClips && !expand) {
+                    bottom -= clipBottomAmount;
+                }
+                final boolean alignedToRight = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                final int width = getWidth();
+                final int actualWidth = getActualWidth();
+                int left = alignedToRight ? width - actualWidth : 0;
+                int right = alignedToRight ? width : actualWidth;
+                if (expand) {
+                    left = (int) ((width - actualWidth) / 2.0f);
+                    right = left + actualWidth;
+                }
+                mBackgroundBounds.set(left, 0, right, bottom);
+                // Lunaris transient blur fraction, times the swipe fraction: the blur cross-fades
+                // into the 0.72x fallback fill while the row is swiped, and at 0 the blur drawable
+                // is not drawn at all (no blur region follows the moving row).
+                final float swipe = LunarisNotifEffects.swipeFraction(row, this);
+                blur.drawnSwipe = swipe;
+                final float global = row.isOnKeyguard()
+                        ? LunarisNotifEffects.globalFraction() : 1f;
+                final float transientFraction = mTransientBlurFraction * swipe * global;
+                final boolean drewBlur = drawLunarisBlurBackground(blur, canvas, drawable,
+                        mBackgroundBounds, transientFraction);
+                if (!drewBlur && !LunarisNotifEffects.isCrossWindowBlurActive()) {
+                    drawable.setBounds(left, 0, right, bottom);
+                    drawable.draw(canvas);
+                } else if (transientFraction < 1f) {
+                    final int savedAlpha = drawable.getAlpha();
+                    final int fallbackAlpha =
+                            Math.round(savedAlpha * (1f - transientFraction) * 0.72f);
+                    if (fallbackAlpha > 0) {
+                        drawable.setBounds(left, 0, right, bottom);
+                        drawable.setAlpha(fallbackAlpha);
+                        drawable.draw(canvas);
+                        drawable.setAlpha(savedAlpha);
+                    }
+                }
+            }
+        } finally {
+            canvas.restoreToCount(save);
+        }
+        return true;
+    }
+
+    /** Lunaris NotificationBackgroundView.drawAxBlurBackground. */
+    private boolean drawLunarisBlurBackground(LunarisNotifEffects.RowBlur blur, Canvas canvas,
+            Drawable background, Rect bounds, float transientFraction) {
+        if (!(background instanceof LayerDrawable) || bounds.isEmpty()) {
+            return false;
+        }
+        final int baseAlpha = background.getAlpha();
+        final int effectiveAlpha = transientFraction < 1f
+                ? Math.round(baseAlpha * transientFraction) : baseAlpha;
+        if (transientFraction < 1f && effectiveAlpha <= 1) {
+            blur.clear();
+            return false;
+        }
+        background.setBounds(bounds);
+        if (!LunarisNotifEffects.isCrossWindowBlurActive()) {
+            return false;
+        }
+        return blur.draw(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom,
+                mCornerRadii, LunarisNotifEffects.overlayColor(this), effectiveAlpha);
+    }
+
+    /** Gives the row back to the Axion blur. */
+    private void releaseLunarisBlur() {
+        final LunarisNotifEffects.RowBlur blur = mLunarisBlur;
+        if (blur == null) {
+            return;
+        }
+        mLunarisBlur = null;
+        LunarisNotifEffects.onBlurReleased(this);
+        blur.clear();
+        blur.unobserve();
+        if (blur.takenOver) {
+            invalidate();
         }
     }
 

@@ -3035,6 +3035,10 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     @Override
     public void setTranslation(float translationX) {
+        if (mOnKeyguard && getTranslation() != translationX) {
+            // A user swipe on the lockscreen: the Lunaris blur fades while the stack moves.
+            LunarisNotifEffects.markMoving();
+        }
         invalidate();
         if (mDismissUsingRowTranslationX) {
             setTranslationX(translationX);

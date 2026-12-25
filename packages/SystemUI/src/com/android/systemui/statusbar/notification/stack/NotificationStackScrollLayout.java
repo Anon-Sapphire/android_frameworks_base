@@ -127,6 +127,7 @@ import com.android.systemui.statusbar.notification.promoted.PromotedNotification
 import com.android.systemui.statusbar.notification.row.ActivatableNotificationView;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
+import com.android.systemui.statusbar.notification.row.LunarisNotifEffects;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
 import com.android.systemui.statusbar.notification.shared.NotificationBundleUi;
 import com.android.systemui.statusbar.notification.shared.NotificationHeadsUpCycling;
@@ -6166,7 +6167,13 @@ public class NotificationStackScrollLayout
         return !mForceNoOverlappingRendering && super.hasOverlappingRendering();
     }
 
+    /** Real panel expansion (0 = closed), also while a heads-up is pinned. */
+    public float getAxPanelExpansionFraction() {
+        return mAmbientState.getExpansionFraction();
+    }
+
     public void setAnimationRunning(boolean animationRunning) {
+        LunarisNotifEffects.setStackAnimating(animationRunning);
         if (animationRunning != mAnimationRunning) {
             if (animationRunning) {
                 // Stack animations run after the finger is gone, so input gives them no boost.
