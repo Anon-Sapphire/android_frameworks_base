@@ -60,7 +60,9 @@ import java.util.Map;
  *
  * Settings.Secure: lunaris_notif_blur (default 1), smooth_swipe_blur (default 1),
  * system_blur_radius (px, default 34), notification_row_transparency (default 1),
- * notification_row_transparency_lockscreen (default 1).
+ * notification_row_transparency_lockscreen (default 1). Also the switches of the shade rim
+ * (lunaris_notif_rim), the shade row colour (lunaris_shade_row_color) and the heads-up reply fix
+ * (headsup_reply_blur_fix), all default 1.
  *
  * Main thread only.
  */
@@ -69,6 +71,7 @@ public final class LunarisNotifEffects {
     static final String KEY_SMOOTH_SWIPE = "smooth_swipe_blur";
     static final String KEY_RIM = "lunaris_notif_rim";
     static final String KEY_SHADE_COLOR = "lunaris_shade_row_color";
+    static final String KEY_REPLY_FIX = "headsup_reply_blur_fix";
     /** Settings.System (Lunaris), default 0. */
     private static final String KEY_ALT_COLOR = "notification_bg_alternate_color";
     /** MistQsMode.SETTING (System, == 1) and QsCosTileBackground.SETTING (Secure, != 0). */
@@ -111,6 +114,7 @@ public final class LunarisNotifEffects {
     @Nullable private static LunarisQsRimSettings sRimSettings;
     private static int sRimGen;
     private static boolean sShadeColorOn = true;
+    private static boolean sReplyFixOn = true;
     private static boolean sAltColor;
     private static boolean sCosTile;
     private static int sColorCacheMode = -1;
@@ -162,6 +166,7 @@ public final class LunarisNotifEffects {
                     observer);
         }
         cr.registerContentObserver(Settings.Secure.getUriFor(KEY_SHADE_COLOR), false, observer);
+        cr.registerContentObserver(Settings.Secure.getUriFor(KEY_REPLY_FIX), false, observer);
         cr.registerContentObserver(Settings.Secure.getUriFor(KEY_COS_TILE), false, observer);
         cr.registerContentObserver(Settings.System.getUriFor(KEY_ALT_COLOR), false, observer);
         cr.registerContentObserver(Settings.System.getUriFor(KEY_MIST), false, observer);
@@ -176,6 +181,7 @@ public final class LunarisNotifEffects {
         sRowTransparency = Settings.Secure.getInt(cr, KEY_ROW_TRANSPARENCY, 1) != 0;
         sRowTransparencyLs = Settings.Secure.getInt(cr, KEY_ROW_TRANSPARENCY_LS, 1) != 0;
         sRimOn = Settings.Secure.getInt(cr, KEY_RIM, 1) != 0;
+        sReplyFixOn = Settings.Secure.getInt(cr, KEY_REPLY_FIX, 1) != 0;
         // AxQsSettingsRepository: every LunarisQsRimOption from its ax_qs_tile_rim_* key.
         final Map<LunarisQsRimOption, Integer> values = new HashMap<>();
         for (LunarisQsRimOption option : LunarisQsRimOption.values()) {
@@ -220,6 +226,11 @@ public final class LunarisNotifEffects {
 
     static boolean isBlurOn() {
         return sBlurOn;
+    }
+
+    /** Settings.Secure headsup_reply_blur_fix, default 1. */
+    static boolean isReplyFixOn() {
+        return sReplyFixOn;
     }
 
     // ---------------------------------------------------------------- shade row colour

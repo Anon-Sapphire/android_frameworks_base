@@ -394,6 +394,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private AboveShelfChangedListener mAboveShelfChangedListener;
     private HeadsUpManager mHeadsUpManager;
     private Consumer<Boolean> mHeadsUpAnimatingAwayListener;
+    private boolean mHeadsUpReplyBackgroundExtended;
     private boolean mChildIsExpanding;
 
     private boolean mJustClicked;
@@ -3287,6 +3288,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         updateChildrenVisibility();
         updateClipping();
         mBackgroundNormal.setExpandAnimationRunning(expandAnimationRunning);
+        updateHeadsUpReplyBackgroundBounds();
     }
 
     private void setChildIsExpanding(boolean isExpanding) {
@@ -3859,6 +3861,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         Trace.beginSection(appendTraceStyleTag("ExpNotRow#onLayout"));
         int intrinsicBefore = getIntrinsicHeight();
         super.onLayout(changed, left, top, right, bottom);
+        updateHeadsUpReplyBackgroundBounds();
         if (intrinsicBefore != getIntrinsicHeight()
                 && (intrinsicBefore != 0 || getActualHeight() > 0)) {
             notifyHeightChanged(/* needsAnimation= */ true);
@@ -4343,6 +4346,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     public void setActualHeight(int height, boolean notifyListeners) {
         boolean changed = height != getActualHeight();
         super.setActualHeight(height, notifyListeners);
+        updateHeadsUpReplyBackgroundBounds();
         if (changed && isRemoved()) {
             // TODO: remove this once we found the gfx bug for this.
             // This is a hack since a removed view sometimes would just stay blank. it occured
@@ -4369,6 +4373,44 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             mMenuRow.onParentHeightUpdate();
         }
         handleIntrinsicHeightReached();
+    }
+
+    @Override
+    protected void updateAxBlurEnabled() {
+        super.updateAxBlurEnabled();
+        updateHeadsUpReplyBackgroundBounds();
+    }
+
+    /**
+     * Lunaris 10657610ec39 "Fix heads-up blur during inline replies": while a heads-up shows its
+     * inline reply the row grows past the measured background, so the blurred background is
+     * stretched to the actual height and given back afterwards.
+     * Settings.Secure headsup_reply_blur_fix (default 1).
+     */
+    void updateHeadsUpReplyBackgroundBounds() {
+        if (mBackgroundNormal == null || !mBackgroundNormal.isLaidOut()) {
+            return;
+        }
+        if (!LunarisNotifEffects.isReplyFixOn() && !mHeadsUpReplyBackgroundExtended) {
+            return;
+        }
+
+        final int measuredHeight = mBackgroundNormal.getMeasuredHeight();
+        final int actualHeight = getActualHeight();
+        final boolean extend = LunarisNotifEffects.isReplyFixOn()
+                && actualHeight > measuredHeight && isHeadsUpState()
+                && !LunarisNotifEffects.shadeExpanded(this)
+                && !mExpandAnimationRunning && !areGutsExposed()
+                && mPrivateLayout != null && mPrivateLayout.getVisibility() == VISIBLE
+                && (mHeadsUpReplyBackgroundExtended || mPrivateLayout.hasVisibleRemoteInput())
+                && (LunarisNotifEffects.isBlurOn()
+                        ? LunarisNotifEffects.shouldUseBlur(this, mBackgroundNormal)
+                        : shouldUseAxBlurBackground());
+        if (extend || mHeadsUpReplyBackgroundExtended) {
+            mBackgroundNormal.setBottom(mBackgroundNormal.getTop()
+                    + (extend ? actualHeight : measuredHeight));
+            mHeadsUpReplyBackgroundExtended = extend;
+        }
     }
 
     @Override
