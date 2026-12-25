@@ -102,6 +102,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
     @Nullable private LunarisQsRimPainter mLunarisRim;
     private int mLunarisRimGeneration = -1;
     private final float[] mLunarisRimRadii = new float[8];
+    /** Base fill colour before a translucent Lunaris row colour replaced it. */
+    @Nullable private ColorStateList mLunarisOriginalFill;
+    private boolean mLunarisFillReplaced;
     private float mBlurFadeTop = 0f;
     private float mBlurFadeBottom = 1f;
 
@@ -725,10 +728,40 @@ public class NotificationBackgroundView extends View implements Dumpable,
         } else {
             baseLayer.mutate().setTintMode(PorterDuff.Mode.SRC_ATOP);
             baseLayer.setTint(tintColor);
+            applyLunarisFill(baseLayer, tintColor);
         }
         mTintColor = tintColor;
         setStatefulColors();
         invalidate();
+    }
+
+    /**
+     * Lunaris setTint with blur supported: a translucent row colour is the fill itself
+     * (mSolidFill.setColor). A SRC_ATOP tint over the opaque fill would stay opaque, so the
+     * fill colour is replaced, and given back when an opaque tint (colorized / tinted row) comes.
+     */
+    private void applyLunarisFill(Drawable baseLayer, int tintColor) {
+        if (!(getParent() instanceof ExpandableNotificationRow)
+                || !(baseLayer instanceof GradientDrawable fill)) {
+            return;
+        }
+        final int alpha = Color.alpha(tintColor);
+        if (LunarisNotifEffects.isShadeRowColorOn() && alpha > 0 && alpha < 255) {
+            if (!mLunarisFillReplaced) {
+                mLunarisOriginalFill = fill.getColor();
+                mLunarisFillReplaced = true;
+            }
+            fill.setTintList(null);
+            fill.setColor(tintColor);
+        } else if (mLunarisFillReplaced) {
+            mLunarisFillReplaced = false;
+            if (mLunarisOriginalFill != null) {
+                fill.setColor(mLunarisOriginalFill);
+            }
+            mLunarisOriginalFill = null;
+            fill.setTintMode(PorterDuff.Mode.SRC_ATOP);
+            fill.setTint(tintColor);
+        }
     }
 
     public void setActualHeight(int actualHeight) {

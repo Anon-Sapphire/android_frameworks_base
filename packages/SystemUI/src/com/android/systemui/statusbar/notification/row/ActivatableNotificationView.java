@@ -851,6 +851,11 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         if (withTint && mBgTint != NO_COLOR) {
             return mBgTint;
         } else {
+            if (this instanceof ExpandableNotificationRow && !mOnKeyguard
+                    && LunarisNotifEffects.useShadeRowColor(getContext())) {
+                // Lunaris mNormalColor: surfaceEffect1 (or surfaceEffect2) over the shade blur.
+                return LunarisNotifEffects.shadeRowColor(getContext());
+            }
             if (Flags.notificationRowTransparency()) {
                 return usesTransparentBackground() ? mNormalColor : mOpaqueColor;
             } else {
@@ -971,7 +976,10 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
             mAxBlurTransitionVisible = false;
         }
         updateAxBlurEnabled();
-        if (notificationRowTransparency()) {
+        if (notificationRowTransparency()
+                || (this instanceof ExpandableNotificationRow
+                        && LunarisNotifEffects.isShadeRowColorOn())) {
+            // Lunaris setOnKeyguard re-tints: the shade colour is not used on the lockscreen.
             updateBackgroundTint();
         }
     }

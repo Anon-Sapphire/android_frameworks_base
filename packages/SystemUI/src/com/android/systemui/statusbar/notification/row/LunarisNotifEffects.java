@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -29,6 +30,8 @@ import android.view.WindowManager;
 
 import androidx.annotation.Nullable;
 
+import com.android.internal.graphics.ColorUtils;
+import com.android.internal.graphics.cam.Cam;
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption;
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
@@ -65,6 +68,12 @@ public final class LunarisNotifEffects {
     static final String KEY_BLUR = "lunaris_notif_blur";
     static final String KEY_SMOOTH_SWIPE = "smooth_swipe_blur";
     static final String KEY_RIM = "lunaris_notif_rim";
+    static final String KEY_SHADE_COLOR = "lunaris_shade_row_color";
+    /** Settings.System (Lunaris), default 0. */
+    private static final String KEY_ALT_COLOR = "notification_bg_alternate_color";
+    /** MistQsMode.SETTING (System, == 1) and QsCosTileBackground.SETTING (Secure, != 0). */
+    private static final String KEY_MIST = "qs_mist_enabled";
+    private static final String KEY_COS_TILE = "ax_qs_cos_tile_bg";
     private static final String KEY_BLUR_RADIUS = "system_blur_radius";
     private static final String KEY_ROW_TRANSPARENCY = "notification_row_transparency";
     private static final String KEY_ROW_TRANSPARENCY_LS = "notification_row_transparency_lockscreen";
@@ -101,6 +110,13 @@ public final class LunarisNotifEffects {
     private static boolean sRimSettingsOn;
     @Nullable private static LunarisQsRimSettings sRimSettings;
     private static int sRimGen;
+    private static boolean sShadeColorOn = true;
+    private static boolean sAltColor;
+    private static boolean sCosTile;
+    private static int sColorCacheMode = -1;
+    private static int sColorCacheBase;
+    private static int sColorCacheResult;
+    private static final Runnable RETINT_ALL = LunarisNotifEffects::retintAll;
 
     /** Backgrounds drawn with the Lunaris blur now. */
     private static final ArraySet<View> BLURS = new ArraySet<>();
@@ -145,6 +161,10 @@ public final class LunarisNotifEffects {
             cr.registerContentObserver(Settings.Secure.getUriFor(option.getKey()), false,
                     observer);
         }
+        cr.registerContentObserver(Settings.Secure.getUriFor(KEY_SHADE_COLOR), false, observer);
+        cr.registerContentObserver(Settings.Secure.getUriFor(KEY_COS_TILE), false, observer);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_ALT_COLOR), false, observer);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_MIST), false, observer);
         readSettings(cr);
     }
 
@@ -166,6 +186,19 @@ public final class LunarisNotifEffects {
         // LunarisQsRimSettings.enabled && it[NOTIFICATIONS] != 0 (NotificationListViewBinder).
         sRimSettingsOn = rim.getEnabled() && rim.get(LunarisQsRimOption.NOTIFICATIONS) != 0;
         sRimGen++;
+        // Lunaris NotificationRowSettingsCache.refreshValues (colour part).
+        final boolean color = Settings.Secure.getInt(cr, KEY_SHADE_COLOR, 1) != 0;
+        final boolean alt = Settings.System.getInt(cr, KEY_ALT_COLOR, 0) != 0;
+        final boolean cosTile = Settings.System.getInt(cr, KEY_MIST, 0) == 1
+                && Settings.Secure.getInt(cr, KEY_COS_TILE, 0) != 0;
+        if (color != sShadeColorOn || alt != sAltColor || cosTile != sCosTile) {
+            sShadeColorOn = color;
+            sAltColor = alt;
+            sCosTile = cosTile;
+            sColorCacheMode = -1;
+            MAIN.removeCallbacks(RETINT_ALL);
+            MAIN.post(RETINT_ALL);
+        }
         MAIN.removeCallbacks(INVALIDATE_ALL);
         MAIN.post(INVALIDATE_ALL);
     }
@@ -187,6 +220,74 @@ public final class LunarisNotifEffects {
 
     static boolean isBlurOn() {
         return sBlurOn;
+    }
+
+    // ---------------------------------------------------------------- shade row colour
+
+    static boolean isShadeRowColorOn() {
+        return sShadeColorOn;
+    }
+
+    /**
+     * Lunaris usesTransparentBackground() for shade rows: the colour is on and cross-window blur
+     * is available (WindowRootViewBlurInteractor.isBlurCurrentlySupported).
+     */
+    static boolean useShadeRowColor(Context context) {
+        ensureLoaded(context);
+        if (!sShadeColorOn) return false;
+        return sWm == null || sWm.isCrossWindowBlurEnabled();
+    }
+
+    /**
+     * Lunaris mNormalColor of a transparent row, from the Lunaris framework colours:
+     * surface_effect_1 = neutral1_500 lStar 98 alpha 0.54 (light), lStar 4 alpha 0.56 (night);
+     * surface_effect_2 (System notification_bg_alternate_color, or the Mist COS tile background)
+     * = accent1_0 alpha 0.32 (light), accent1_100 alpha 0.15 (night).
+     */
+    static int shadeRowColor(Context c) {
+        final boolean night = (c.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        final boolean effect2 = sAltColor || sCosTile;
+        final int base;
+        if (effect2) {
+            base = c.getColor(night ? android.R.color.system_accent1_100
+                    : android.R.color.system_accent1_0);
+        } else {
+            base = c.getColor(android.R.color.system_neutral1_500);
+        }
+        final int mode = (night ? 1 : 0) | (effect2 ? 2 : 0);
+        if (mode == sColorCacheMode && base == sColorCacheBase) return sColorCacheResult;
+        final int result;
+        if (effect2) {
+            result = modulateAlpha(base, night ? 0.15f : 0.32f);
+        } else {
+            // ColorStateList.modulateColor lStar: CAMToColor(hue, chroma, lStar) of the base.
+            final Cam cam = ColorUtils.colorToCAM(base);
+            final int lstar = ColorUtils.CAMToColor(cam.getHue(), cam.getChroma(),
+                    night ? 4f : 98f);
+            result = modulateAlpha(lstar, night ? 0.56f : 0.54f);
+        }
+        sColorCacheMode = mode;
+        sColorCacheBase = base;
+        sColorCacheResult = result;
+        return result;
+    }
+
+    /** ColorStateList.modulateColor alpha part. */
+    private static int modulateAlpha(int color, float alphaMod) {
+        final int a = Math.max(0, Math.min(255,
+                (int) (Color.alpha(color) * alphaMod + 0.5f)));
+        return (color & 0xFFFFFF) | (a << 24);
+    }
+
+    /** ActivatableNotificationView.updateBackgroundTint() on every attached row. */
+    private static void retintAll() {
+        for (int i = ATTACHED.size() - 1; i >= 0; i--) {
+            final ViewParent p = ATTACHED.valueAt(i).getParent();
+            if (p instanceof ExpandableNotificationRow row) {
+                row.updateBackgroundTint();
+            }
+        }
     }
 
     /** Rim settings, or null when the Lunaris rim is not drawn on notifications. */
