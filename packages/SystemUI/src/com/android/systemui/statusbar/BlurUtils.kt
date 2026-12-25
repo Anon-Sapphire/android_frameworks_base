@@ -143,9 +143,11 @@ constructor(
         opaque: Boolean,
         scale: Float = 1.0f,
     ): Boolean {
+        val requestedRadius = radius
         // AXION: live blur of the shade window is 0 while the screenshot blur is showing
         @Suppress("NAME_SHADOWING")
         val radius = try { AxShadeScreenshotBlur.liveBlurRadius(viewRootImpl, radius) } catch (t: Throwable) { radius }
+        if (skipSmallBlurChange(viewRootImpl, requestedRadius, radius, opaque, scale)) return true
         if (viewRootImpl == null || !viewRootImpl.surfaceControl.isValid) {
             if (
                 earlyWakeupEnabled &&
@@ -188,6 +190,90 @@ constructor(
         builder.withOpaque(opaque)
         transactionApplier.scheduleApply(builder.build())
         return true
+    }
+
+    /**
+     * Shade blur radius is sent to SurfaceFlinger only when it moved by 6 % of the maximum or more
+     * (same window, opaque and scale unchanged, both radii between 0 and the maximum). A skipped
+     * value still goes out 48 ms later if nothing newer came, so the blur always ends where it
+     * should. Secure blur_threshold (default 1) turns it off. Returns true when this call is skipped.
+     */
+    private fun skipSmallBlurChange(
+        viewRootImpl: ViewRootImpl?,
+        requestedRadius: Int,
+        radius: Int,
+        opaque: Boolean,
+        scale: Float,
+    ): Boolean {
+        if (thresholdBypass || viewRootImpl == null) return false
+        if (!blurThresholdEnabled()) return false
+        val max = maxBlurRadius
+        val same =
+            viewRootImpl === thresholdLastRoot &&
+                opaque == thresholdLastOpaque &&
+                scale == thresholdLastScale
+        if (
+            same &&
+                max > 0f &&
+                radius > 0 &&
+                radius < max.toInt() &&
+                thresholdLastRadius > 0 &&
+                Math.abs(radius - thresholdLastRadius) < max * BLUR_THRESHOLD_FRACTION
+        ) {
+            pendingBlur = PendingBlur(viewRootImpl, requestedRadius, opaque, scale)
+            thresholdHandler.removeCallbacks(flushPendingBlur)
+            thresholdHandler.postDelayed(flushPendingBlur, BLUR_THRESHOLD_FLUSH_MS)
+            return true
+        }
+        pendingBlur = null
+        thresholdHandler.removeCallbacks(flushPendingBlur)
+        thresholdLastRoot = viewRootImpl
+        thresholdLastRadius = radius
+        thresholdLastOpaque = opaque
+        thresholdLastScale = scale
+        return false
+    }
+
+    private fun blurThresholdEnabled(): Boolean =
+        try {
+            val app = android.app.ActivityThread.currentApplication()
+            app == null ||
+                android.provider.Settings.Secure.getInt(
+                    app.contentResolver,
+                    BLUR_THRESHOLD_KEY,
+                    1,
+                ) != 0
+        } catch (t: Throwable) {
+            true
+        }
+
+    private class PendingBlur(
+        val root: ViewRootImpl,
+        val radius: Int,
+        val opaque: Boolean,
+        val scale: Float,
+    )
+
+    private var pendingBlur: PendingBlur? = null
+    private var thresholdBypass = false
+    private var thresholdLastRoot: ViewRootImpl? = null
+    private var thresholdLastRadius = -1
+    private var thresholdLastOpaque = false
+    private var thresholdLastScale = Float.NaN
+    private val thresholdHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val flushPendingBlur = Runnable {
+        val pending = pendingBlur ?: return@Runnable
+        pendingBlur = null
+        thresholdBypass = true
+        try {
+            applyBlur(pending.root, pending.radius, pending.opaque, pending.scale)
+        } finally {
+            thresholdBypass = false
+        }
+        thresholdLastRoot = pending.root
+        thresholdLastRadius = pending.radius
+        thresholdLastOpaque = pending.opaque
+        thresholdLastScale = pending.scale
     }
 
     private fun updateTransactionApplier(viewRootImpl: ViewRootImpl) {
@@ -332,5 +418,8 @@ constructor(
         private val SET_PERSISTENT_EARLY_WAKEUP_TRACE_NAME =
             BlurUtils::class.java.name + "::setPersistentEarlyWakeup"
         private val isLoggable = Log.isLoggable(TAG, Log.VERBOSE) || Build.IS_ENG
+        private const val BLUR_THRESHOLD_KEY = "blur_threshold"
+        private const val BLUR_THRESHOLD_FRACTION = 0.06f
+        private const val BLUR_THRESHOLD_FLUSH_MS = 48L
     }
 }
