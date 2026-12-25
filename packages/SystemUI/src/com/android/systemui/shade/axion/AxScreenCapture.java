@@ -12,6 +12,7 @@ import android.graphics.Rect;
 import android.os.RemoteException;
 import android.util.Log;
 import android.view.IWindowManager;
+import android.view.SurfaceControl;
 import android.window.ScreenCapture;
 import android.window.ScreenCaptureInternal;
 
@@ -37,8 +38,22 @@ public final class AxScreenCapture {
     private static boolean sLookedUp;
     private static Method sSetCaptureBlurRadius;
     private static Method sSetCaptureBlends;
+    /** Shade surface to leave out of the next capture (set on the main thread, used on the capture thread). */
+    private static volatile SurfaceControl sExcludeNext;
+    /** A capture without the shade did not work: leaving it out is not tried again. */
+    private static volatile boolean sExcludeFailed;
 
     private AxScreenCapture() {}
+
+    /**
+     * Leaves the given layer (the half open shade window of a fast pull) out of the next capture only.
+     * Returns false when that did not work before, then the caller should not take that picture.
+     */
+    public static boolean excludeFromNextCapture(SurfaceControl layer) {
+        if (sExcludeFailed || layer == null || !layer.isValid()) return false;
+        sExcludeNext = layer;
+        return true;
+    }
 
     private static synchronized void lookUp() {
         if (sLookedUp) return;
@@ -70,6 +85,8 @@ public final class AxScreenCapture {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static Bitmap capture(IWindowManager wm, Rect bounds, float frameScale,
             int blurRadius, int blendColor) {
+        final SurfaceControl exclude = sExcludeNext;
+        sExcludeNext = null;
         try {
             ScreenCaptureInternal.CaptureArgs.Builder builder = new ScreenCaptureInternal.CaptureArgs.Builder();
             builder.setSourceCrop(bounds);
@@ -77,6 +94,9 @@ public final class AxScreenCapture {
             builder.setSecureContentPolicy(ScreenCapture.ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE);
             builder.setProtectedContentPolicy(ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_CAPTURE);
             builder.setFrameScale(frameScale);
+            if (exclude != null && exclude.isValid()) {
+                builder.setExcludeLayers(new SurfaceControl[] {exclude});
+            }
 
             if (supportsBlurBySf()) {
                 sSetCaptureBlurRadius.invoke(builder, blurRadius);
@@ -90,9 +110,14 @@ public final class AxScreenCapture {
                     ScreenCaptureInternal.createSyncCaptureListener();
             wm.captureDisplay(0, args, listener);
             ScreenCaptureInternal.ScreenshotHardwareBuffer buffer = listener.getBuffer();
+            if (buffer == null && exclude != null) {
+                sExcludeFailed = true;
+                Log.w(TAG, "capture without the shade failed, fast pulls are not captured any more");
+            }
             return buffer == null ? null : buffer.asBitmap();
         } catch (RemoteException | ReflectiveOperationException | RuntimeException e) {
             Log.e(TAG, "capture screenshot failed.", e);
+            if (exclude != null) sExcludeFailed = true;
             return null;
         }
     }

@@ -46,7 +46,8 @@ import com.android.systemui.shade.ShadeExpansionListener;
  *   - first expansion event of a pull (small fraction, keyguard not locked) -> take one screenshot, show it
  *   - every expansion event                                                 -> background alpha = fraction
  *   - fraction back to 0 and not expanded                                   -> drop the bitmap
- *   - lock screen, or a first event that is already large                   -> do nothing for that pull
+ *   - first event that is already large (fast pull)                         -> screenshot without the shade
+ *   - lock screen, or the shade cannot be left out of the capture           -> do nothing for that pull
  *
  * Known limits: on AOSP the shade window cannot be excluded from the capture, so the first pixels of the panel may
  * be in the snapshot. The background view is inserted below the scrims (index 0).
@@ -56,6 +57,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** How often the opaque mark is set again while the shade draws. */
     private static final long OPAQUE_REPEAT_MILLIS = 250L;
     private static final String KEY = "ax_shade_screenshot_blur";
+    /** Fast pulls get a picture too, with the shade left out of it. Default on. */
+    private static final String SHOT_EVERY_PULL_KEY = "shot_every_pull";
     /** A real pull starts small. A first event at or above this is not a pull (lock screen, expand command). */
     private static final float MAX_START_FRACTION = 0.5f;
     /** NotificationPanelExpandController.expandThresh. */
@@ -365,7 +368,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 release();
             }
             if (!mCaptured && !mSkipThisPull) {
-                if (fraction >= MAX_START_FRACTION || isKeyguardLocked()) {
+                if (isKeyguardLocked() || (fraction >= MAX_START_FRACTION
+                        && !excludeShadeFromCapture())) {
                     mSkipThisPull = true;
                     Log.d(TAG, "not a shade pull, skipping (fraction=" + fraction + ")");
                 } else {
@@ -467,6 +471,22 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static int insertIndex(Context context, ViewGroup shadeView) {
         Log.d(TAG, "background view index=0 of " + shadeView.getChildCount());
         return 0;
+    }
+
+    /**
+     * A fast pull or an expand command starts with the shade already half open. Then the picture is
+     * taken without the shade window (left out of the capture), so it shows only what is behind.
+     * Secure shot_every_pull (default 1) turns this off. Returns false when the shade cannot be
+     * left out, the pull is skipped then as before.
+     */
+    private boolean excludeShadeFromCapture() {
+        if (Settings.Secure.getInt(mContext.getContentResolver(), SHOT_EVERY_PULL_KEY, 1) == 0) {
+            return false;
+        }
+        final ViewRootImpl root = mShadeView.getViewRootImpl();
+        final SurfaceControl surface = root == null ? null : root.getSurfaceControl();
+        if (surface == null || !surface.isValid()) return false;
+        return AxScreenCapture.excludeFromNextCapture(surface);
     }
 
     private boolean isKeyguardLocked() {
