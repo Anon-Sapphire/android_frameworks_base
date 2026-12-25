@@ -176,6 +176,24 @@ class PeekDeviceNotInUseSuppressor(
         }
 }
 
+/**
+ * No heads-up while the shade or quick settings are open: the new notification lands in the list
+ * the user is already looking at, and the panel does not get a pop-in animation on top of its own
+ * motion. Calls, alarms and anything with a full screen intent still pop.
+ */
+class PeekShadeOpenSuppressor(private val statusBarStateController: StatusBarStateController) :
+    VisualInterruptionFilter(types = setOf(PEEK), reason = "shade is open") {
+    override fun shouldSuppress(entry: NotificationEntry): Boolean {
+        if (statusBarStateController.state != SHADE || !statusBarStateController.isExpanded) {
+            return false
+        }
+        val notification = entry.sbn.notification
+        return notification.fullScreenIntent == null &&
+            notification.category != Notification.CATEGORY_CALL &&
+            notification.category != CATEGORY_ALARM
+    }
+}
+
 class PeekOldWhenSuppressor(private val systemClock: SystemClock) :
     VisualInterruptionFilter(
         types = setOf(PEEK),

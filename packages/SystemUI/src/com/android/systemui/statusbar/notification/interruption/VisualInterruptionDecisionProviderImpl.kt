@@ -174,6 +174,7 @@ constructor(
         addFilter(PeekNotImportantSuppressor())
         addCondition(PeekDeviceNotInUseSuppressor(powerManager, statusBarStateController))
         addFilter(PeekOldWhenSuppressor(systemClock))
+        addFilter(PeekShadeOpenSuppressor(statusBarStateController))
         addFilter(PulseEffectSuppressor())
         addFilter(PulseLockscreenVisibilityPrivateSuppressor())
         addFilter(PulseLowImportanceSuppressor())
