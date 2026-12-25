@@ -770,7 +770,6 @@ public class Clock extends TextView implements
             int magic1 = result.indexOf(MAGIC1);
             int magic2 = result.indexOf(MAGIC2);
             if (magic1 >= 0 && magic2 > magic1) {
-                SpannableStringBuilder formatted = new SpannableStringBuilder(result);
                 if (mAmPmStyle == AM_PM_STYLE_GONE) {
                     formatted.delete(magic1, magic2 + 1);
                 } else {
@@ -782,12 +781,17 @@ public class Clock extends TextView implements
                     formatted.delete(magic2, magic2 + 1);
                     formatted.delete(magic1, magic1 + 1);
                 }
-                return formatted;
             }
         }
 
-        return result;
+        return formatted;
+    }
 
+    private String applyPeriodToFormattedTimeIfNeeded(String time) {
+        if (!mPeriodHourMinuteSeparator) {
+            return time;
+        }
+        return time.replace(':', '.').replace('\uFF1A', '.');
     }
 
     private boolean mDemoMode;
