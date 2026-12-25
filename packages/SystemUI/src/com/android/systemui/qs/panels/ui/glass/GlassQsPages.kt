@@ -166,10 +166,15 @@ internal class GlassQsPager(private val scope: CoroutineScope) {
 @Composable
 internal fun Modifier.glassPageScroll(pager: GlassQsPager, pageHeight: Int, enabled: Boolean): Modifier {
     val density = LocalDensity.current
-    val height = pageHeight.coerceAtLeast(1).toFloat()
+    // A swipe moves the pages exactly as far as the finger: a page only travels PAGE_TRAVEL of its
+    // height on screen (at most PageTravelMax), so the finger is measured against that, not against
+    // the whole page. A short swipe is then enough, as on the iPhone.
+    val travel =
+        minOf(pageHeight.coerceAtLeast(1).toFloat(), with(density) { PageTravelMax.toPx() }) *
+            PAGE_TRAVEL
     val fling = with(density) { PageFlingVelocity.toPx() }
     val connection =
-        remember(pager, height, fling, enabled) {
+        remember(pager, travel, fling, enabled) {
             object : NestedScrollConnection {
                 private val moving: Boolean
                     get() = pager.position != 0f || pager.page != 0
@@ -178,7 +183,7 @@ internal fun Modifier.glassPageScroll(pager: GlassQsPager, pageHeight: Int, enab
                     if (!enabled || source != NestedScrollSource.UserInput || !moving) {
                         return Offset.Zero
                     }
-                    pager.drag(-available.y / height)
+                    pager.drag(-available.y / travel)
                     return Offset(0f, available.y)
                 }
 
@@ -191,7 +196,7 @@ internal fun Modifier.glassPageScroll(pager: GlassQsPager, pageHeight: Int, enab
                     if (!enabled || source != NestedScrollSource.UserInput || available.y >= 0f) {
                         return Offset.Zero
                     }
-                    pager.drag(-available.y / height)
+                    pager.drag(-available.y / travel)
                     return Offset(0f, available.y)
                 }
 
@@ -199,7 +204,7 @@ internal fun Modifier.glassPageScroll(pager: GlassQsPager, pageHeight: Int, enab
                     if (!enabled || !moving || pager.position == pager.page.toFloat()) {
                         return Velocity.Zero
                     }
-                    pager.settle(pager.target(available.y, fling), -available.y / height)
+                    pager.settle(pager.target(available.y, fling), -available.y / travel)
                     return available
                 }
 
@@ -207,12 +212,12 @@ internal fun Modifier.glassPageScroll(pager: GlassQsPager, pageHeight: Int, enab
                     // A quick flick up at the end of Favorites: what Favorites could not scroll
                     // moves on to the next page, so a light swipe is enough.
                     if (enabled && pager.page == 0 && pager.position == 0f && available.y < -fling) {
-                        pager.settle(1, -available.y / height)
+                        pager.settle(1, -available.y / travel)
                         return available
                     }
                     // A swipe that ended without a fling still has to come to rest on a page.
                     if (enabled && pager.position != pager.page.toFloat()) {
-                        pager.settle(pager.target(available.y, fling), -available.y / height)
+                        pager.settle(pager.target(available.y, fling), -available.y / travel)
                         return available
                     }
                     return Velocity.Zero
