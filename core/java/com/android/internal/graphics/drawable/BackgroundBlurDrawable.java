@@ -399,6 +399,15 @@ public final class BackgroundBlurDrawable extends Drawable {
         }
 
         /**
+         * AXION: the current blur regions are sent to SF again with the next frame
+         * (no blur behind the shade, android.view.AxShadeBlurGate).
+         */
+        @UiThread
+        public void forceUiUpdate() {
+            mHasUiUpdates = true;
+        }
+
+        /**
          * @return true if there are any visible blur regions
          */
         @UiThread

@@ -3926,6 +3926,8 @@ public final class SurfaceControl implements Parcelable {
                 SurfaceControlRegistry.getProcessInstance().checkCallStackDebugging(
                         "setBackgroundBlurRadius", this, sc, "radius=" + radius);
             }
+            // AXION: no blur behind the shade (launcher process only, one check elsewhere)
+            if (!AxShadeBlurGate.sOff) radius = AxShadeBlurGate.backgroundBlurRadius(sc, radius);
             nativeSetBackgroundBlurRadius(mNativeObject, sc.mNativeObject, radius);
             return this;
         }
@@ -3959,6 +3961,8 @@ public final class SurfaceControl implements Parcelable {
          */
         public Transaction setBlurRegions(SurfaceControl sc, float[][] regions) {
             checkPreconditions(sc);
+            // AXION: no blur behind the shade (launcher process only, one check elsewhere)
+            if (!AxShadeBlurGate.sOff) regions = AxShadeBlurGate.blurRegions(sc, regions);
             nativeSetBlurRegions(mNativeObject, sc.mNativeObject, regions, regions.length);
             return this;
         }

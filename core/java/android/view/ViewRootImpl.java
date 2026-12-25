@@ -12812,6 +12812,8 @@ public final class ViewRootImpl implements ViewParent,
      * @param frameNumber Frame where it should be applied (or current when using BLAST)
      */
     public void dispatchBlurRegions(float[][] regionCopy, long frameNumber) {
+        // AXION: no blur behind the shade, roots that send blur regions are refreshed when it closes
+        if (!AxShadeBlurGate.sOff) AxShadeBlurGate.noteBlurRoot(this);
         final SurfaceControl surfaceControl = getSurfaceControl();
         if (!surfaceControl.isValid()) {
             return;
@@ -12831,6 +12833,16 @@ public final class ViewRootImpl implements ViewParent,
      */
     public BackgroundBlurDrawable createBackgroundBlurDrawable() {
         return mBlurRegionAggregator.createBackgroundBlurDrawable(mContext);
+    }
+
+    /**
+     * AXION: makes this root send its blur regions to SurfaceFlinger again with its next frame
+     * (used by {@link AxShadeBlurGate} when the shade closes). UI thread.
+     */
+    void axResendBlurRegions() {
+        mBlurRegionAggregator.forceUiUpdate();
+        final View view = mView;
+        if (view != null) view.invalidate();
     }
 
     @Override
