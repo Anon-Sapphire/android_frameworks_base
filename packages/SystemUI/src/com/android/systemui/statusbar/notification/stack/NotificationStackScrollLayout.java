@@ -32,7 +32,6 @@ import static com.android.systemui.statusbar.notification.stack.NotificationPrio
 import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_RECS;
 import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_SILENT;
 import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_SOCIAL;
-import static com.android.systemui.statusbar.notification.stack.StackStateAnimator.ANIMATION_DURATION_SWIPE;
 import static com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent.SCROLL_DOWN;
 import static com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent.SCROLL_UP;
 import static com.android.systemui.util.DumpUtilsKt.println;
@@ -141,6 +140,7 @@ import com.android.systemui.statusbar.phone.HeadsUpAppearanceController;
 import com.android.systemui.statusbar.policy.ScrollAdapter;
 import com.android.systemui.statusbar.policy.SplitShadeStateController;
 import com.android.systemui.util.Assert;
+import com.android.systemui.util.InteractionBoost;
 import com.android.systemui.util.ColorUtilKt;
 import com.android.systemui.util.DumpUtilsKt;
 import com.android.systemui.util.ListenerSet;
@@ -182,6 +182,9 @@ public class NotificationStackScrollLayout
         implements Dumpable, NotificationScrollView {
     public static final float BACKGROUND_ALPHA_DIMMED = 0.7f;
     private static final String TAG = "StackScroller";
+    /** Clear all: each row slides out a bit faster than a normal swipe. */
+    private static final int CLEAR_ALL_ROW_DURATION = 180;
+    private static final int STACK_ANIMATION_BOOST_MS = 400;
     private static final boolean SPEW = Log.isLoggable(TAG, Log.VERBOSE);
 
     private boolean mShadeNeedsToClose = false;
@@ -5992,6 +5995,8 @@ public class NotificationStackScrollLayout
     public void setAnimationRunning(boolean animationRunning) {
         if (animationRunning != mAnimationRunning) {
             if (animationRunning) {
+                // Stack animations run after the finger is gone, so input gives them no boost.
+                InteractionBoost.request(STACK_ANIMATION_BOOST_MS);
                 getViewTreeObserver().addOnPreDrawListener(mRunningAnimationUpdater);
             } else {
                 getViewTreeObserver().removeOnPreDrawListener(mRunningAnimationUpdater);
@@ -6648,8 +6653,8 @@ public class NotificationStackScrollLayout
             if (i == 0) {
                 endRunnable = dismissInBackend;
             }
-            dismissViewAnimated(view, endRunnable, totalDelay, ANIMATION_DURATION_SWIPE);
-            currentDelay = Math.max(30, currentDelay - rowDelayDecrement);
+            dismissViewAnimated(view, endRunnable, totalDelay, CLEAR_ALL_ROW_DURATION);
+            currentDelay = Math.max(10, currentDelay - rowDelayDecrement);
             totalDelay += currentDelay;
         }
     }

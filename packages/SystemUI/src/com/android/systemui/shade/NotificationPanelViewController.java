@@ -211,6 +211,7 @@ import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.statusbar.policy.SplitShadeStateController;
 import com.android.systemui.unfold.SysUIUnfoldComponent;
 import com.android.systemui.util.ScrimUtils;
+import com.android.systemui.util.InteractionBoost;
 import com.android.systemui.util.Utils;
 import com.android.systemui.util.time.SystemClock;
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor;
@@ -1639,6 +1640,8 @@ public final class NotificationPanelViewController implements
             stopHeightAnimator();
         }
         setAnimator(animator);
+        // The fling runs after the finger is lifted; keep the CPU up until it lands.
+        InteractionBoost.request((int) Math.min(animator.getDuration() + 50, 600));
         animator.start();
         mIsFlingToHeightAnimator = true;
     }
