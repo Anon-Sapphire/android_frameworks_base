@@ -22,6 +22,7 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.KeyguardIndicationController
+import com.android.systemui.statusbar.notification.stack.LockscreenStackPresentation
 import com.android.systemui.util.ScrimUtils
 import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
@@ -76,6 +77,7 @@ constructor(
     private var expansionHandle: DisposableHandle? = null
     private var enforceAction: Runnable? = null
     private val hiddenViews = mutableSetOf<View>()
+    private val stackControls = LockscreenStackControls(context)
 
     override fun addViews(constraintLayout: ConstraintLayout) {
         val dismissView =
@@ -96,12 +98,14 @@ constructor(
                 clipToPadding = false
             }
         constraintLayout.addView(composeView)
+        stackControls.addViews(constraintLayout)
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
         val composeView: AxComposeView = constraintLayout.requireViewById(chipViewId)
 
         indicationController.setSuppressIndication(viewModel.shouldSuppressKeyguardIndication.value)
+        stackControls.bind()
 
         composeView.setContent { PlatformTheme { AxDynamicBarKeyguardChip(viewModel = viewModel) } }
 
@@ -122,7 +126,14 @@ constructor(
                         viewModel.keyguardExpansion.collapseSettled.collect {
                             if (!viewModel.keyguardExpansion.isExpanded.value) {
                                 applyCollapsedLp(composeView, viewModel.isLowUdfps.value)
-                                setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
+                                restoreHiddenViews(constraintLayout, animate = true)
+                            }
+                        }
+                    }
+                    scope.launch {
+                        viewModel.keyguardExpansion.canShow.collect { canShow ->
+                            if (!canShow && hiddenViews.isNotEmpty()) {
+                                restoreImmediately(constraintLayout, composeView)
                             }
                         }
                     }
@@ -137,18 +148,24 @@ constructor(
                             }
                         }
                     }
-                    combine(viewModel.isKeyguardExpanded, viewModel.isLowUdfps) { expanded, lowUdfps
-                            ->
-                            expanded to lowUdfps
-                        }
-                        .collect { (expanded, lowUdfps) ->
-                            onExpandedStateChanged(
-                                constraintLayout,
-                                composeView,
+                    try {
+                        combine(viewModel.isKeyguardExpanded, viewModel.isLowUdfps) {
                                 expanded,
-                                lowUdfps,
-                            )
-                        }
+                                lowUdfps ->
+                                expanded to lowUdfps
+                            }
+                            .collect { (expanded, lowUdfps) ->
+                                onExpandedStateChanged(
+                                    constraintLayout,
+                                    composeView,
+                                    expanded,
+                                    lowUdfps,
+                                )
+                            }
+                    } finally {
+                        rebindPreDrawAction(constraintLayout, false)
+                        restoreHiddenViews(constraintLayout, animate = false)
+                    }
                 }
             }
     }
@@ -164,10 +181,11 @@ constructor(
         constraintLayout.requireViewById<View>(dismissViewId).visibility =
             if (expanded) View.VISIBLE else View.GONE
         if (!expanded && !viewModel.keyguardExpansion.canShow.value) {
-            setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
+            restoreImmediately(constraintLayout, composeView)
         }
         if (expanded) {
-            setHiddenViewsVisibility(constraintLayout, View.INVISIBLE)
+            LockscreenStackPresentation.collapseAction?.run()
+            hideViews(constraintLayout)
             applyExpandedLp(composeView)
         }
     }
@@ -184,44 +202,56 @@ constructor(
     private fun hiddenTargets(constraintLayout: ConstraintLayout): List<View> =
         HIDDEN_VIEW_IDS.mapNotNull { constraintLayout.rootView.findViewById<View>(it) }
 
-    private fun setHiddenViewsVisibility(constraintLayout: ConstraintLayout, visibility: Int) {
-        if (visibility == View.VISIBLE) {
-            hiddenViews.forEach { v ->
-                v.animate().cancel()
-                if (v.visibility == View.GONE) {
-                    v.alpha = 1f
-                } else {
-                    if (v.visibility != View.VISIBLE) {
-                        v.alpha = 0f
-                        v.visibility = View.VISIBLE
+    private fun hideViews(constraintLayout: ConstraintLayout) {
+        hiddenTargets(constraintLayout).filter { it.visibility == View.VISIBLE }.forEach { v ->
+            hiddenViews.add(v)
+            v.animate().cancel()
+            v.animate()
+                .alpha(0f)
+                .setDuration(HIDDEN_VIEWS_FADE_DURATION_END_MS)
+                .withEndAction {
+                    if (viewModel.isKeyguardExpanded.value && v.visibility == View.VISIBLE) {
+                        v.visibility = View.INVISIBLE
                     }
-                    v.animate()
-                        .alpha(1f)
-                        .setDuration(HIDDEN_VIEWS_FADE_DURATION_START_MS)
-                        .withEndAction(null)
-                        .start()
                 }
-            }
-            hiddenViews.clear()
-        } else {
-            hiddenTargets(constraintLayout).filter { it.visibility == View.VISIBLE }.forEach { v ->
-                hiddenViews.add(v)
-                v.animate().cancel()
+                .start()
+        }
+    }
+
+    private fun restoreImmediately(constraintLayout: ConstraintLayout, composeView: View) {
+        if (hiddenViews.isNotEmpty()) {
+            applyCollapsedLp(composeView, viewModel.isLowUdfps.value)
+        }
+        restoreHiddenViews(constraintLayout, animate = false)
+    }
+
+    private fun restoreHiddenViews(constraintLayout: ConstraintLayout, animate: Boolean) {
+        hiddenViews.toList().forEach { v ->
+            v.animate().cancel()
+            if (!animate || v.visibility == View.GONE) {
+                v.alpha = 1f
+                if (v.visibility == View.INVISIBLE) v.visibility = View.VISIBLE
+                hiddenViews.remove(v)
+            } else {
+                if (v.visibility != View.VISIBLE) {
+                    v.alpha = 0f
+                    v.visibility = View.VISIBLE
+                }
                 v.animate()
-                    .alpha(0f)
-                    .setDuration(HIDDEN_VIEWS_FADE_DURATION_END_MS)
-                    .withEndAction {
-                        if (v.visibility == View.VISIBLE) v.visibility = visibility
-                    }
+                    .alpha(1f)
+                    .setDuration(HIDDEN_VIEWS_FADE_DURATION_START_MS)
+                    .withEndAction { hiddenViews.remove(v) }
                     .start()
             }
         }
     }
 
     private fun enforceHidden(constraintLayout: ConstraintLayout) {
+        if (!viewModel.isKeyguardExpanded.value) return
         hiddenTargets(constraintLayout).forEach { v ->
             if (v.visibility == View.VISIBLE) {
                 hiddenViews.add(v)
+                v.animate().cancel()
                 v.visibility = View.INVISIBLE
             }
         }
@@ -230,6 +260,7 @@ constructor(
     override fun applyConstraints(constraintSet: ConstraintSet) {
         val expanded = viewModel.isKeyguardExpanded.value
         val lowUdfps = viewModel.isLowUdfps.value
+        stackControls.applyConstraints(constraintSet, lowUdfps)
         val bottomProtectionPx = EXPANDED_BOTTOM_PROTECTION_DP.dpToPx(context)
         val chipAboveLockPx = CHIP_ABOVE_LOCK_MARGIN_DP.dpToPx(context)
         val extraBottomPx = extraBottomMarginPx(context)
@@ -372,6 +403,7 @@ constructor(
 
     override fun removeViews(constraintLayout: ConstraintLayout) {
         TransitionManager.endTransitions(constraintLayout)
+        stackControls.removeViews(constraintLayout)
         enforceAction?.let { ScrimUtils.get().removeKeyguardPreDrawAction(it) }
         enforceAction = null
         expansionHandle?.dispose()
@@ -379,7 +411,7 @@ constructor(
         bindHandle?.dispose()
         bindHandle = null
         indicationController.setSuppressIndication(false)
-        setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
+        restoreHiddenViews(constraintLayout, animate = false)
         constraintLayout.removeView(dismissViewId)
         constraintLayout.removeView(chipViewId)
     }

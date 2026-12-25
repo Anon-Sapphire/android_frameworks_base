@@ -231,6 +231,12 @@
     <item type="id" name="keyguard_root_view" />
     <item type="id" name="ax_dynamic_bar_keyguard_chip" />
     <item type="id" name="ax_dynamic_bar_expanded_top_barrier" />
+    <item type="id" name="lockscreen_stack_start_area" />
+    <item type="id" name="lockscreen_stack_end_area" />
+    <item type="id" name="lockscreen_stack_pill_area" />
+    <item type="id" name="lockscreen_stack_show_less" />
+    <!-- Lunaris music clock id, read by LockscreenStackControls (no such view in Axion) -->
+    <item type="id" name="music_clock" />
     <item type="id" name="keyguard_settings_button" />
     <item type="id" name="nssl_guideline" />
     <item type="id" name="nssl_placeholder" />

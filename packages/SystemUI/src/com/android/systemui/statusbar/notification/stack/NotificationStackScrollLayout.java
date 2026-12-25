@@ -65,6 +65,7 @@ import android.util.IndentingPrintWriter;
 import android.util.Log;
 import android.util.MathUtils;
 import android.view.DisplayCutout;
+import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -602,6 +603,13 @@ public class NotificationStackScrollLayout
             new ColorOsLockscreenRevealAnimator(this);
     private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.Listener
             mColorOsRevealListener = this::onColorOsRevealStateChanged;
+    private LockscreenStackScroller mLockscreenStackScroller;
+    private final Runnable mCollapseLockscreenStack =
+            () -> setLockscreenNotificationStackExpanded(false);
+    private final RectF mTempPillRect = new RectF();
+    private final ArrayList<ExpandableNotificationRow> mStackClippedRows = new ArrayList<>();
+    /** SeparateShadeNotificationStack.MAX_PEEK_CARDS of Lunaris. */
+    private static final int STACK_CLIP_MAX_PEEK_CARDS = 2;
     private boolean mColorOsOutsideTapPending;
     private float mColorOsOutsideDownX;
     private float mColorOsOutsideDownY;
@@ -1542,12 +1550,16 @@ public class NotificationStackScrollLayout
             startAnimationToState();
         }
         avoidNotificationOverlaps();
+        updateStackClipOut();
+        publishLockscreenStackPresentation();
         Trace.endSection();
     }
 
     private void onPreDrawDuringAnimation() {
         mShelf.updateAppearance();
         avoidNotificationOverlaps();
+        updateStackClipOut();
+        publishLockscreenStackPresentation();
     }
 
     /**
@@ -2040,6 +2052,10 @@ public class NotificationStackScrollLayout
             requestChildrenUpdate();
             notifyAppearChangedListeners();
         }
+    }
+
+    void boostInteraction(int durationMs) {
+        InteractionBoost.request(durationMs);
     }
 
     @Override
@@ -3317,6 +3333,9 @@ public class NotificationStackScrollLayout
         super.onViewRemoved(child);
         mMiuiShadeAnimator.remove(child);
         mColorOsRevealAnimator.remove(child);
+        if (child instanceof ExpandableNotificationRow row && mStackClippedRows.remove(row)) {
+            row.clearStackClipOut();
+        }
         if (mAppliedPanelSwipeAlpha < 1f) {
             child.setTransitionAlpha(1f);
         }
@@ -4465,14 +4484,22 @@ public class NotificationStackScrollLayout
     @Override
     protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
-        if (changedView == this && mMiuiShadeAnimator != null) {
-            mMiuiShadeAnimator.refreshVisibility();
+        if (changedView == this) {
+            if (mMiuiShadeAnimator != null) {
+                mMiuiShadeAnimator.refreshVisibility();
+            }
+            if (visibility != View.VISIBLE && mStackScrollAlgorithm != null) {
+                LockscreenStackPresentation.update(0f, 0f);
+            }
         }
     }
 
     private void onColorOsRevealStateChanged(boolean active, boolean revealed,
             boolean hideNotificationsOnly) {
         mColorOsRevealAnimator.updateState(active, revealed, hideNotificationsOnly);
+        if (active && !revealed && mStackScrollAlgorithm != null) {
+            setLockscreenNotificationStackExpanded(false);
+        }
         if (mStackScrollAlgorithm != null
                 && mStackScrollAlgorithm.getLockscreenNotificationStack()
                         .setHideNotificationsOnly(!active && hideNotificationsOnly)) {
@@ -4485,6 +4512,7 @@ public class NotificationStackScrollLayout
         super.onAttachedToWindow();
         com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.registerListener(
                 mColorOsRevealListener);
+        LockscreenStackPresentation.setCollapseAction(mCollapseLockscreenStack);
     }
 
     @Override
@@ -4494,6 +4522,10 @@ public class NotificationStackScrollLayout
         mColorOsRevealAnimator.cancel();
         if (mStackScrollAlgorithm != null) {
             mStackScrollAlgorithm.getLockscreenNotificationStack().setHideNotificationsOnly(false);
+        }
+        LockscreenStackPresentation.update(0f, 0f);
+        if (LockscreenStackPresentation.getCollapseAction() == mCollapseLockscreenStack) {
+            LockscreenStackPresentation.setCollapseAction(null);
         }
         mColorOsOutsideTapPending = false;
         mDynamicBarMediaTouchActive = false;
@@ -4533,6 +4565,10 @@ public class NotificationStackScrollLayout
             case ACTION_UP:
                 if (mColorOsOutsideTapPending) {
                     mColorOsOutsideTapPending = false;
+                    if (isLockscreenNotificationStackInteractive()
+                            && setLockscreenNotificationStackExpanded(false)) {
+                        return true;
+                    }
                     com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController controller =
                             com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
                                     .getOrNull();
@@ -6460,6 +6496,7 @@ public class NotificationStackScrollLayout
     public void setLockscreenNotificationStackEnabled(boolean enabled) {
         if (mStackScrollAlgorithm.getLockscreenNotificationStack().setEnabled(enabled)) {
             mCollapseStackOnTouchUp = false;
+            if (mLockscreenStackScroller != null) mLockscreenStackScroller.cancel();
             requestAnimateLockscreenNotificationStack();
             requestChildrenUpdate();
         }
@@ -6519,27 +6556,153 @@ public class NotificationStackScrollLayout
 
     void resetLockscreenNotificationStack() {
         mCollapseStackOnTouchUp = false;
+        if (mLockscreenStackScroller != null) mLockscreenStackScroller.cancel();
         mStackScrollAlgorithm.getLockscreenNotificationStack().reset();
+        LockscreenStackPresentation.update(0f, 0f);
         requestChildrenUpdate();
     }
 
     public boolean expandLockscreenNotificationStack() {
-        return isLockscreenNotificationStackInteractive()
-                && setLockscreenNotificationStackExpanded(true);
+        if (!isLockscreenNotificationStackInteractive()) {
+            return false;
+        }
+        final LockscreenNotificationStack stack =
+                mStackScrollAlgorithm.getLockscreenNotificationStack();
+        if (!stack.isApplied()) {
+            return false;
+        }
+        if (!stack.isExpanded()) {
+            return setLockscreenNotificationStackExpanded(true);
+        }
+        if (stack.getScroll() >= stack.getMaxScroll() - 1f) {
+            return false;
+        }
+        getLockscreenStackScroller().animateTo(Math.min(stack.getMaxScroll(),
+                stack.getScroll() + Math.max(1f, stack.getRestScroll())));
+        return true;
     }
 
     private boolean setLockscreenNotificationStackExpanded(boolean expanded) {
-        if (!mStackScrollAlgorithm.getLockscreenNotificationStack().setExpanded(expanded)) {
+        final LockscreenNotificationStack stack =
+                mStackScrollAlgorithm.getLockscreenNotificationStack();
+        if (stack.isExpanded() == expanded || (expanded && !stack.isApplied())) {
             return false;
         }
-        if (!expanded) {
-            mGroupExpansionManager.collapseGroups();
-        }
-        requestAnimateLockscreenNotificationStack();
-        requestChildrenUpdate();
+        getLockscreenStackScroller().animateTo(expanded ? stack.getRestScroll() : 0f);
         notifyViewAccessibilityStateChangedIfNeeded(
                 AccessibilityEvent.CONTENT_CHANGE_TYPE_EXPANDED);
         return true;
+    }
+
+    private LockscreenStackScroller getLockscreenStackScroller() {
+        if (mLockscreenStackScroller == null) {
+            mLockscreenStackScroller = new LockscreenStackScroller(this,
+                    mStackScrollAlgorithm.getLockscreenNotificationStack());
+        }
+        return mLockscreenStackScroller;
+    }
+
+    void onLockscreenStackCollapsing() {
+        mGroupExpansionManager.collapseGroups();
+    }
+
+    boolean isLockscreenStackAnimationAllowed() {
+        return isLockscreenNotificationLayoutActive() && ValueAnimator.areAnimatorsEnabled();
+    }
+
+    private boolean canHandleLockscreenSwipes() {
+        return !SceneContainerFlag.isEnabled()
+                && isLockscreenNotificationLayoutActive()
+                && mIsExpanded
+                && getQsExpansionFraction() <= 0f
+                && getAlpha() > 0f
+                && isShown();
+    }
+
+    boolean isLockscreenStackDragAllowed() {
+        return canHandleLockscreenSwipes()
+                && (mStackScrollAlgorithm.getLockscreenNotificationStack().isEnabled()
+                        || mColorOsRevealAnimator.isRevealedAndActive())
+                && !mColorOsRevealAnimator.shouldBlockTouch();
+    }
+
+    boolean isOnLockscreenPill(float rawX, float rawY) {
+        if (!canHandleLockscreenSwipes() || !mColorOsRevealAnimator.shouldBlockTouch()) {
+            return false;
+        }
+        final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController controller =
+                com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.getOrNull();
+        return controller != null && controller.isStackGatingActive()
+                && controller.getPillAnchorRect(mTempPillRect)
+                && mTempPillRect.contains(rawX, rawY);
+    }
+
+    boolean revealLockscreenStack() {
+        final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController controller =
+                com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.getOrNull();
+        if (controller == null) {
+            return false;
+        }
+        controller.reveal();
+        if (!controller.isRevealed().getValue()) {
+            return false;
+        }
+        performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+        return true;
+    }
+
+    void collapseLockscreenStackToPill() {
+        final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController controller =
+                com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.getOrNull();
+        if (controller == null || !mColorOsRevealAnimator.isRevealedAndActive()) {
+            return;
+        }
+        performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+        controller.collapse();
+    }
+
+    boolean canStartLockscreenStackDrag(float rawX, float rawY) {
+        if (!isLockscreenStackDragAllowed()) {
+            return false;
+        }
+        boolean onStack = false;
+        for (int i = 0; i < getChildCount(); i++) {
+            ExpandableView child = getChildAtIndex(i);
+            final boolean draggable;
+            if (child instanceof ExpandableNotificationRow row) {
+                if (row.areGutsExposed()) {
+                    return false;
+                }
+                draggable = !row.isPinned();
+            } else {
+                draggable = child instanceof MediaContainerView;
+            }
+            onStack |= draggable
+                    && !mColorOsRevealAnimator.isChildHiddenForInteraction(
+                            child, true, false, 0f)
+                    && isRawPointInsideExpandableChild(child, rawX, rawY);
+        }
+        return onStack;
+    }
+
+    public boolean isLockscreenStackDragging() {
+        return mLockscreenStackScroller != null && mLockscreenStackScroller.isConsuming();
+    }
+
+    public boolean handleLockscreenStackDrag(MotionEvent event) {
+        if (SceneContainerFlag.isEnabled()) {
+            return false;
+        }
+        return getLockscreenStackScroller().onTouchEvent(event);
+    }
+
+    private void publishLockscreenStackPresentation() {
+        final LockscreenNotificationStack stack =
+                mStackScrollAlgorithm.getLockscreenNotificationStack();
+        final ExpandableNotificationRow frontRow = stack.getFrontRow();
+        final float clockFade = frontRow == null ? 0f : stack.getClockFade(getScaledTop(frontRow))
+                * mColorOsRevealAnimator.getVisibleFraction();
+        LockscreenStackPresentation.update(clockFade, stack.getControlsFade());
     }
 
     private boolean isLockscreenNotificationStackInteractive() {
@@ -7540,6 +7703,8 @@ public class NotificationStackScrollLayout
         } else if (mAppliedPanelSwipeAlpha < 1f) {
             applyPanelSwipeAlpha(1f);
         }
+        updateStackClipOut();
+        publishLockscreenStackPresentation();
         AxAmbientStateEx axAmbientStateEx = Dependency.get(AxAmbientStateEx.class);
         axAmbientStateEx.setSkipDrawNotificationRowCount(0);
         if (mBlurEffect != null) {
@@ -7647,6 +7812,122 @@ public class NotificationStackScrollLayout
         int saveCount = canvas.save();
         canvas.translate(translation, 0f);
         return saveCount;
+    }
+
+    private void clearStackClipOut() {
+        final int count = mStackClippedRows.size();
+        for (int i = 0; i < count; i++) {
+            mStackClippedRows.get(i).clearStackClipOut();
+        }
+        mStackClippedRows.clear();
+    }
+
+    private void updateStackClipOut() {
+        // Axion has no Lunaris separate notification shade, so only the lock screen stack
+        // gives occluders here.
+        final NotificationStackOccluders stack =
+                mStackScrollAlgorithm.getLockscreenNotificationStack();
+        final float baseRadius = getResources().getDimension(R.dimen.notification_corner_radius);
+        final int count = stack.getOccluderCount();
+        if (count == 0 || mLaunchingNotification || mColorOsRevealAnimator.isRunning()) {
+            if (!mStackClippedRows.isEmpty()) {
+                clearStackClipOut();
+            }
+            return;
+        }
+        for (int i = mStackClippedRows.size() - 1; i >= 0; i--) {
+            ExpandableNotificationRow prevRow = mStackClippedRows.get(i);
+            if (stack.getOccluder(prevRow) == null) {
+                prevRow.clearStackClipOut();
+                mStackClippedRows.remove(i);
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            ExpandableNotificationRow row = stack.getOccludedRowAt(i);
+            ExpandableNotificationRow occluder = stack.getOccluderAt(i);
+            if (row == null || row.getVisibility() != VISIBLE || row.getAlpha() <= 0f
+                    || row.isExpandAnimationRunning() || row.hasExpandingChild()) {
+                if (row != null) {
+                    row.clearStackClipOut();
+                    mStackClippedRows.remove(row);
+                }
+                continue;
+            }
+            final float rowScaleX = row.getScaleX();
+            final float invScaleX = rowScaleX > 0.001f ? 1f / rowScaleX : 1f;
+            final float rowScaleY = row.getScaleY();
+            final float invScaleY = rowScaleY > 0.001f ? 1f / rowScaleY : 1f;
+            final float rowPivotX = row.getWidth() * 0.5f;
+            final float rowCenterX = row.getLeft() + row.getTranslationX() + rowPivotX;
+            final float rowY = getScaledTop(row);
+
+            int rectCount = 0;
+            float minTopLocal = 0f;
+            float l0 = 0f, t0 = 0f, r0 = 0f, b0 = 0f, rx0 = 0f, ry0 = 0f;
+            float l1 = 0f, t1 = 0f, r1 = 0f, b1 = 0f, rx1 = 0f, ry1 = 0f;
+
+            ExpandableNotificationRow cur = occluder;
+            int steps = 0;
+            while (cur != null && rectCount < 2
+                    && steps++ <= STACK_CLIP_MAX_PEEK_CARDS) {
+                if (cur.getVisibility() == VISIBLE && cur.getAlpha() > 0f) {
+                    final float curTop = getScaledTop(cur);
+                    final float curHeight = cur.getActualHeight() * cur.getScaleY();
+                    final float curBottom = curTop + curHeight;
+                    if (rowY < curBottom) {
+                        final float curScaleX = cur.getScaleX();
+                        final float curWidth = cur.getWidth() * curScaleX;
+                        final float curCenterX = cur.getLeft() + cur.getTranslationX()
+                                + cur.getWidth() * 0.5f;
+                        final float curLeft = curCenterX - curWidth * 0.5f;
+                        final float curRight = curCenterX + curWidth * 0.5f;
+                        final float rx = Math.min(baseRadius * curScaleX, curWidth * 0.5f);
+                        final float ry =
+                                Math.min(baseRadius * cur.getScaleY(), curHeight * 0.5f);
+                        final float localL = rowPivotX + (curLeft - rowCenterX) * invScaleX;
+                        final float localR = rowPivotX + (curRight - rowCenterX) * invScaleX;
+                        final float localT = (curTop - rowY) * invScaleY;
+                        final float localB = (curBottom - rowY) * invScaleY;
+                        final float localRx = rx * invScaleX;
+                        final float localRy = ry * invScaleY;
+                        if (rectCount == 0) {
+                            minTopLocal = localT;
+                            l0 = localL;
+                            t0 = localT;
+                            r0 = localR;
+                            b0 = localB;
+                            rx0 = localRx;
+                            ry0 = localRy;
+                        } else {
+                            l1 = localL;
+                            t1 = localT;
+                            r1 = localR;
+                            b1 = localB;
+                            rx1 = localRx;
+                            ry1 = localRy;
+                        }
+                        rectCount++;
+                    }
+                }
+                cur = stack.getOccluder(cur);
+            }
+
+            if (rectCount > 0) {
+                row.setStackClipOut(minTopLocal, rectCount,
+                        l0, t0, r0, b0, rx0, ry0,
+                        l1, t1, r1, b1, rx1, ry1);
+                if (!mStackClippedRows.contains(row)) {
+                    mStackClippedRows.add(row);
+                }
+            } else {
+                row.clearStackClipOut();
+                mStackClippedRows.remove(row);
+            }
+        }
+    }
+
+    private static float getScaledTop(View view) {
+        return view.getY() + view.getHeight() * 0.5f * (1f - view.getScaleY());
     }
 
     private boolean drawChildInternal(Canvas canvas, View child, long drawingTime) {

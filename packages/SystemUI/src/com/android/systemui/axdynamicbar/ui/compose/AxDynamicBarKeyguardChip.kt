@@ -4,6 +4,8 @@ package com.android.systemui.axdynamicbar.ui.compose
 
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path as AndroidPath
 import android.graphics.drawable.GradientDrawable
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -25,6 +27,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.keyframes
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -80,6 +83,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -104,6 +109,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -124,6 +131,7 @@ import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.*
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 import android.content.Context
@@ -147,6 +155,13 @@ private val ActionSize = SpacePanel
 private val ActionIconSize = SizeBadge
 private val BatteryIconSize = ChipHeight - SpaceXxl
 private val CountBadgeHeight = ChipHeight / 2
+
+private const val PILL_SPLIT_GAP_DP = 5f
+private const val PILL_MERGE_START = 0.55f
+private const val PILL_BLOB_ALPHA = 0x99
+private const val PILL_REVEAL_FADE_START = 0.02f
+private const val PILL_REVEAL_FADE_END = 0.22f
+private const val PILL_REVEAL_TIMEOUT_MS = 360L
 
 private class MusicPillBlurHost(context: Context) : View(context) {
     private val blur = IslandBlurRenderer(this)
@@ -181,8 +196,74 @@ private class MusicPillBlurHost(context: Context) : View(context) {
     override fun verifyDrawable(who: Drawable): Boolean =
         blur.verifyDrawable(who) || super.verifyDrawable(who)
 
+    private val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bodyPath = AndroidPath()
+    private val blobPath = AndroidPath()
+    private var splitProgress = 0f
+
+    fun setSplitProgress(progress: Float) {
+        if (splitProgress == progress) return
+        splitProgress = progress
+        invalidate()
+    }
+
+    private fun drawSplit(canvas: Canvas) {
+        val split = abs(splitProgress)
+        val density = resources.displayMetrics.density
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val gap = density * PILL_SPLIT_GAP_DP * (1f - split) * (split * 8f).coerceAtMost(1f)
+        val blobWidth = w * 0.5f * split
+        val bodyWidth = w - blobWidth - gap
+        val forward = splitProgress > 0f
+        val bodyLeft = if (forward) 0f else w - bodyWidth
+        val blobLeft = if (forward) w - blobWidth else 0f
+        val radius = minOf(h, bodyWidth) / 2f
+        val fill = overlayColor and 0x00FFFFFF or (PILL_BLOB_ALPHA shl 24)
+        bodyPath.rewind()
+        bodyPath.addRoundRect(
+            bodyLeft, 0f, bodyLeft + bodyWidth, h, radius, radius, AndroidPath.Direction.CW,
+        )
+        blobPaint.color = fill
+        if (
+            !blur.draw(
+                canvas,
+                bodyLeft.roundToInt(),
+                0,
+                (bodyLeft + bodyWidth).roundToInt(),
+                height,
+                radius,
+                overlayColor,
+            )
+        ) {
+            canvas.drawPath(bodyPath, blobPaint)
+        }
+        val blobRadius = minOf(h, blobWidth) / 2f
+        val blobInset = (h * 0.12f * (1f - split)).coerceAtLeast(0f)
+        blobPath.rewind()
+        blobPath.addRoundRect(
+            blobLeft, blobInset, blobLeft + blobWidth, h - blobInset,
+            blobRadius, blobRadius, AndroidPath.Direction.CW,
+        )
+        val merge = ((split - PILL_MERGE_START) / (1f - PILL_MERGE_START)).coerceIn(0f, 1f)
+        if (merge > 0f) {
+            val seam = if (forward) bodyWidth else blobWidth
+            val neck = h * 0.32f * merge
+            blobPath.addRect(
+                seam - h * 0.3f, h / 2f - neck, seam + h * 0.3f, h / 2f + neck,
+                AndroidPath.Direction.CW,
+            )
+            blobPath.op(bodyPath, AndroidPath.Op.DIFFERENCE)
+        }
+        canvas.drawPath(blobPath, blobPaint)
+    }
+
     override fun draw(canvas: Canvas) {
         if (width > 0 && height > 0) {
+            if (splitProgress != 0f) {
+                drawSplit(canvas)
+                return
+            }
             if (stillBlur.draw(
                     canvas, width, height, blurRadiusPx, bgDrawable.cornerRadius, overlayColor)) {
                 blur.clear()
@@ -197,6 +278,10 @@ private class MusicPillBlurHost(context: Context) : View(context) {
         }
     }
 }
+
+private fun pillRevealAlpha(fraction: Float): Float =
+    1f - ((fraction - PILL_REVEAL_FADE_START) /
+        (PILL_REVEAL_FADE_END - PILL_REVEAL_FADE_START)).coerceIn(0f, 1f)
 
 @Composable
 private fun rememberChargingParts(batteryString: String): List<String> {
@@ -227,6 +312,18 @@ fun AxDynamicBarKeyguardChip(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val batteryString by viewModel.batteryString.collectAsStateWithLifecycle()
     val isKeyguardDynamicBarEnabled = isKeyguardEnabled
+    val pager = rememberKeyguardPillPager()
+    val revealFraction =
+        AxDynamicBarColorOsController.revealFractionFlow.collectAsStateWithLifecycle()
+    var revealSettled by remember { mutableStateOf(true) }
+    val pageCount = remember(state?.allEvents, isKeyguardMusicPillEnabled, chargingChip != null) {
+        (state?.allEvents?.count { isKeyguardMusicPillEnabled || it !is IslandEvent.Media } ?: 0) +
+            if (chargingChip != null) 1 else 0
+    }
+    val pagerEnabled = isKeyguardColorOsActive && pageCount > 1
+    LaunchedEffect(pagerEnabled) {
+        if (!pagerEnabled) pager.release(0f, 1f) {}
+    }
 
     val motionScheme = MaterialTheme.motionScheme
     val expandableController = rememberExpandableController(color = Color.Transparent, shape = ChipShape)
@@ -266,8 +363,12 @@ fun AxDynamicBarKeyguardChip(
         LaunchedEffect(isKeyguardColorOsRevealed, isKeyguardColorOsActive, isKeyguardChipVisible) {
             val justCollapsed = wasColorOsRevealed && !isKeyguardColorOsRevealed
             wasColorOsRevealed = isKeyguardColorOsRevealed
+            if (isKeyguardColorOsRevealed) revealSettled = false
             if (justCollapsed && isKeyguardColorOsActive && isKeyguardChipVisible) {
-                delay(155L)
+                withTimeoutOrNull(PILL_REVEAL_TIMEOUT_MS) {
+                    snapshotFlow { revealFraction.value }.first { it < PILL_REVEAL_FADE_END / 2f }
+                }
+                revealSettled = true
                 coroutineScope {
                     launch {
                         impactScaleX.animateTo(
@@ -305,9 +406,10 @@ fun AxDynamicBarKeyguardChip(
                 impactScaleY.snapTo(1f)
                 impactOffsetYDp.snapTo(0f)
             }
+            if (!isKeyguardColorOsRevealed) revealSettled = true
         }
 
-        val chipEnterDelay = if (isKeyguardColorOsActive) 130 else 300
+        val chipEnterDelay = if (isKeyguardColorOsActive) 0 else 300
         AnimatedVisibility(
             visible = isKeyguardChipVisible && !isKeyguardExpanded && !isKeyguardColorOsRevealed,
             enter = fadeIn(
@@ -351,24 +453,45 @@ fun AxDynamicBarKeyguardChip(
                     scaleX = impactScaleX.value
                     scaleY = impactScaleY.value
                     translationY = impactOffsetYDp.value.dp.toPx()
+                    alpha = if (isKeyguardColorOsActive && !revealSettled) {
+                        pillRevealAlpha(revealFraction.value)
+                    } else {
+                        1f
+                    }
                 }
-                .pointerInput(viewModel, state?.event?.id) {
+                .keyguardPillArcs(pager) { pagerEnabled }
+                .pointerInput(viewModel, pagerEnabled, if (pagerEnabled) null else state?.event?.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
                         val start = down.position
                         var dragging = false
                         var totalDx = 0f
+                        val tracker = VelocityTracker()
+                        tracker.addPointerInputChange(down)
                         var canceled = false
+                        var released = false
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             val dx = change.position.x - start.x
                             val dy = change.position.y - start.y
                             if (!change.pressed) {
-                                if (dragging && !canceled && !change.isConsumed) {
+                                if (dragging && !canceled && !pagerEnabled) {
+                                    if (!change.isConsumed) {
+                                        change.consume()
+                                        if (totalDx > 0f) viewModel.cycleKeyguardPrev()
+                                        else viewModel.cycleKeyguardNext()
+                                    }
+                                } else if (dragging && !canceled) {
+                                    val consumed = change.isConsumed
                                     change.consume()
-                                    if (totalDx > 0f) viewModel.cycleKeyguardPrev()
-                                    else viewModel.cycleKeyguardNext()
+                                    val velocity =
+                                        if (consumed) 0f else tracker.calculateVelocity().x
+                                    pager.release(velocity, size.width.toFloat()) { forward ->
+                                        if (forward) viewModel.cycleKeyguardNext()
+                                        else viewModel.cycleKeyguardPrev()
+                                    }
+                                    released = true
                                 }
                                 break
                             }
@@ -379,8 +502,15 @@ fun AxDynamicBarKeyguardChip(
                             }
                             if (dragging) {
                                 totalDx = dx
+                                if (pagerEnabled) {
+                                    tracker.addPointerInputChange(change)
+                                    pager.drag(dx, size.width.toFloat())
+                                }
                                 change.consume()
                             }
+                        }
+                        if (pagerEnabled && dragging && !released) {
+                            pager.release(0f, size.width.toFloat()) {}
                         }
                     }
                 },
@@ -408,6 +538,7 @@ fun AxDynamicBarKeyguardChip(
                             keyguardBatteryChipMode,
                             batteryString,
                             viewModel.keyguardExpansion::expandCharging,
+                            pager,
                             modifier,
                         )
                     }
@@ -434,6 +565,7 @@ fun AxDynamicBarKeyguardChip(
                             keyguardBatteryChipMode,
                             batteryString,
                             viewModel.keyguardExpansion::expandCharging,
+                            pager,
                             modifier,
                         )
                         return@AnimatedContent
@@ -486,6 +618,7 @@ fun AxDynamicBarKeyguardChip(
                             eventCount = keyguardEventCount,
                             totalNotificationCount = totalNotificationCount,
                             viewModel = viewModel,
+                            pager = pager,
                             batteryString = batteryString,
                             aospChipExpandable = expandable,
                         )
@@ -497,6 +630,7 @@ fun AxDynamicBarKeyguardChip(
                     keyguardBatteryChipMode,
                     batteryString,
                     viewModel.keyguardExpansion::expandCharging,
+                    pager,
                     modifier,
                 )
             }
@@ -513,6 +647,7 @@ private fun KeyguardChipBody(
     eventCount: Int,
     totalNotificationCount: Int,
     viewModel: AxDynamicBarChipViewModel,
+    pager: KeyguardPillPager,
     batteryString: String = "",
     aospChipExpandable: SystemUiExpandable,
 ) {
@@ -539,6 +674,7 @@ private fun KeyguardChipBody(
         ) {
             AndroidView(
                 factory = { ctx -> MusicPillBlurHost(ctx) },
+                update = { it.setSplitProgress(pager.progress) },
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(ChipShape),
@@ -546,6 +682,7 @@ private fun KeyguardChipBody(
         }
         Row(
             modifier = Modifier
+                .keyguardPillContent(pager)
                 .height(dynamicHeight)
                 .widthIn(min = dynamicMinWidth, max = 180.dp)
                 .clip(ChipShape)
@@ -1043,6 +1180,7 @@ private fun KeyguardBatteryChip(
     keyguardBatteryChipMode: Int,
     batteryString: String,
     onChargingClick: () -> Unit,
+    pager: KeyguardPillPager,
     modifier: Modifier,
 ) {
     if (keyguardBatteryChipMode <= 0) return
@@ -1068,11 +1206,13 @@ private fun KeyguardBatteryChip(
         ) {
             AndroidView(
                 factory = { ctx -> MusicPillBlurHost(ctx) },
+                update = { it.setSplitProgress(pager.progress) },
                 modifier = Modifier.fillMaxSize(),
             )
         }
         Row(
             modifier = modifier
+                .keyguardPillContent(pager)
                 .height(dynamicHeight)
                 .widthIn(min = 48.dp, max = 180.dp)
                 .clip(ChipShape)

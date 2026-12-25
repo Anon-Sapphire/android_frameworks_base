@@ -102,6 +102,7 @@ public class StackScrollAlgorithm {
     public void initView(Context context) {
         updateResources(context);
         mLockscreenNotificationStack.updateResources(context.getResources());
+        mLockscreenNotificationStack.setTopInset(SystemBarUtils.getStatusBarHeight(context));
     }
 
     LockscreenNotificationStack getLockscreenNotificationStack() {
