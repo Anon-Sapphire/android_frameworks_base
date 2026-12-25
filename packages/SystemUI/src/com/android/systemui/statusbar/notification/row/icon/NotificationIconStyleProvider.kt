@@ -22,6 +22,7 @@ import android.app.Notification
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.UserManager
+import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.android.systemui.Dumpable
@@ -72,6 +73,12 @@ constructor(
     private val cache = NotifCollectionCache<Boolean>(systemClock = systemClock)
 
     override fun shouldShowAppIcon(notification: StatusBarNotification, context: Context): Boolean {
+        val resolver = context.contentResolver
+        if (Settings.Secure.getInt(resolver, KEY_LUNARIS_APP_ICONS, 1) != 0) {
+            // Lunaris: app icons on every notification unless Settings.System
+            // notification_use_app_icons is 0.
+            return Settings.System.getInt(resolver, KEY_USE_APP_ICONS, 1) != 0
+        }
         return !prefersSmallIcon(notification.notification) &&
             packageHasAppIcon(notification, context)
     }
@@ -124,6 +131,10 @@ constructor(
 
     companion object {
         const val TAG = "NotificationIconStyleProviderImpl"
+        /** Settings.Secure switch for the Lunaris app icon rule, default 1. */
+        private const val KEY_LUNARIS_APP_ICONS = "lunaris_notif_app_icons"
+        /** Lunaris Settings.System key, default 1. */
+        private const val KEY_USE_APP_ICONS = "notification_use_app_icons"
     }
 }
 
