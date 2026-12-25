@@ -253,6 +253,11 @@ public class StackStateAnimator {
      * @return true if no animation should be performed
      */
     private boolean applyWithoutAnimation(ExpandableView child, ExpandableViewState viewState) {
+        if (staysHidden(child, viewState)) {
+            // Nothing of this row is drawn before or after, so animating it is wasted frames.
+            viewState.applyToView(child);
+            return true;
+        }
         if (mShadeExpanded) {
             return false;
         }
@@ -270,6 +275,19 @@ public class StackStateAnimator {
         }
         viewState.applyToView(child);
         return true;
+    }
+
+    /** True when the row is not visible now and will not be visible after this layout. */
+    private boolean staysHidden(ExpandableView child, ExpandableViewState viewState) {
+        if (mHeadsUpDisappearChildren.contains(child) || mHeadsUpAppearChildren.contains(child)
+                || mNewAddChildren.contains(child)
+                || NotificationStackScrollLayout.isPinnedHeadsUp(child)
+                || ViewState.isAnimatingY(child)) {
+            return false;
+        }
+        final boolean hiddenNow = child.getVisibility() != View.VISIBLE || child.getAlpha() == 0f;
+        final boolean hiddenAfter = viewState.hidden || viewState.getAlpha() == 0f;
+        return hiddenNow && hiddenAfter;
     }
 
     private long calculateChildAnimationDelay(ExpandableViewState viewState,
