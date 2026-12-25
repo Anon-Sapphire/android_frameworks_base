@@ -650,7 +650,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                         new DialogCuj(InteractionJankMonitor.CUJ_SHADE_DIALOG_OPEN,
                                 INTERACTION_JANK_TAG)) : null;
         mUserTracker.addCallback(mOnUserSwitched, mBackgroundExecutor);
-        if (controller != null && !AxWindowBlurController.supportsBlur()) {
+        // The iOS power menu never opens through DialogTransitionAnimator (Lunaris
+        // handleShow: !composeStyle && expandable != null).
+        if (controller != null && !AxWindowBlurController.supportsBlur()
+                && !AxIosPowerMenu.enabled(mContext)) {
             mDialogTransitionAnimator.show(mDialog, controller);
         } else {
             mDialog.show();
@@ -673,6 +676,41 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
     private boolean shouldShowRestartSubmenu() {
         return PowerMenuUtils.isAdvancedRestartPossible(mContext);
+    }
+
+    /** AxIosPowerMenu: true if the restart action opens the advanced restart list. */
+    boolean axShouldShowRestartSubmenu() {
+        return shouldShowRestartSubmenu();
+    }
+
+    /** AxIosPowerMenu: keyguard state used by Lunaris canRunComposeAction. */
+    boolean axKeyguardShowing() {
+        return mKeyguardStateController.isShowing();
+    }
+
+    /** AxIosPowerMenu: no dialog exit animation once an action runs. */
+    void axDisableExitAnimations() {
+        mDialogTransitionAnimator.disableAllCurrentDialogsExitAnimations();
+    }
+
+    /** AxIosPowerMenu: true for the plain "restart system" entry of the restart list. */
+    static boolean axIsRestartSystem(Action action) {
+        return action instanceof RestartSystemAction;
+    }
+
+    /** AxIosPowerMenu: true for the ringer tri-state row. */
+    static boolean axIsSilentTri(Action action) {
+        return action instanceof SilentModeTriStateAction;
+    }
+
+    /** AxIosPowerMenu: true if the action has a long press. */
+    static boolean axIsLongPress(Action action) {
+        return action instanceof LongPressAction;
+    }
+
+    /** AxIosPowerMenu: runs the long press, returns true if the menu should close. */
+    static boolean axLongPress(Action action) {
+        return action instanceof LongPressAction && ((LongPressAction) action).onLongPress();
     }
 
     private boolean opensSubmenu(Action action) {
@@ -950,6 +988,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         dialog.setOnDismissListener(this);
         dialog.setOnShowListener(this);
+        dialog.mAxPowerMenuOwner = this;
 
         return dialog;
     }
@@ -3047,6 +3086,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private LockPatternUtils mLockPatternUtils;
         private float mWindowDimAmount;
 
+        /** Owner of this dialog, for the iOS power menu (set by createDialog). */
+        GlobalActionsDialogLite mAxPowerMenuOwner;
+        /** iOS power menu built over the legacy layout, null when it is off. */
+        private AxIosPowerMenu mAxIosMenu;
+
         protected ViewGroup mContainer;
         private View mScrimView;
 
@@ -3193,6 +3237,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_OVERLAY, mBackAnimationCallback);
             if (DEBUG) Log.d(TAG, "OnBackInvokedCallback handler registered");
+            mAxIosMenu = AxIosPowerMenu.create(this, mAxPowerMenuOwner);
         }
 
         @VisibleForTesting
@@ -3206,6 +3251,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         public void onDetachedFromWindow() {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mBackAnimationCallback);
             if (DEBUG) Log.d(TAG, "OnBackInvokedCallback handler unregistered");
+            if (mAxIosMenu != null) {
+                mAxIosMenu.detach();
+                mAxIosMenu = null;
+            }
         }
 
         @Override
@@ -3391,6 +3440,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 GradientColors colors = mColorExtractor.getNeutralColors();
                 updateColors(colors, false /* animate */);
             }
+            if (mAxIosMenu != null) mAxIosMenu.applyWindow();
         }
 
         /**
@@ -3421,6 +3471,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         @Override
         public void onBackPressed() {
+            if (mAxIosMenu != null) {
+                mAxIosMenu.dismissOrGoBack();
+                return;
+            }
             if (!dismissRestartOptions()) {
                 super.onBackPressed();
                 logOnBackInvocation();
@@ -3492,6 +3546,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         /** Run either the enter or exit animation, then run {@code then}. */
         private void startAnimation(boolean isEnter, @Nullable Runnable then) {
+            if (mAxIosMenu != null) {
+                if (isEnter) mAxIosMenu.animateEnter();
+                else mAxIosMenu.animateExit(then);
+                return;
+            }
             ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
 
             // Note: these specs should be the same as in popup_enter_material and
