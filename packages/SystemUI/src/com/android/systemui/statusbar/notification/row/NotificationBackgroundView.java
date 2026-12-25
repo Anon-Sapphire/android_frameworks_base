@@ -43,6 +43,8 @@ import com.android.axion.blur.BlurEngine;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsRimPainter;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
 import com.android.systemui.util.DrawableDumpKt;
@@ -97,6 +99,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private boolean mAxBlurEnabled;
     /** Lunaris per-row blur, non-null while this row is drawn by {@link #drawLunaris}. */
     @Nullable private LunarisNotifEffects.RowBlur mLunarisBlur;
+    @Nullable private LunarisQsRimPainter mLunarisRim;
+    private int mLunarisRimGeneration = -1;
+    private final float[] mLunarisRimRadii = new float[8];
     private float mBlurFadeTop = 0f;
     private float mBlurFadeBottom = 1f;
 
@@ -294,6 +299,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                         drawable.setAlpha(savedAlpha);
                     }
                 }
+                drawLunarisRim(canvas, mBackgroundBounds);
             }
         } finally {
             canvas.restoreToCount(save);
@@ -547,6 +553,37 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private void drawRim(Canvas canvas, Rect bounds) {
         mRim.draw(canvas, bounds, mCornerRadii[0], mCornerRadii[4],
                 getResources().getDisplayMetrics().density, mBackground.getAlpha());
+        drawLunarisRim(canvas, bounds);
+    }
+
+    /**
+     * Lunaris drawTileRim: the Modular QS tile rim (Secure ax_qs_tile_rim_*) on shade rows when
+     * "Notifications" is on in the rim settings. Not on the lockscreen, dozing, tinted or
+     * colorized rows.
+     */
+    private void drawLunarisRim(Canvas canvas, Rect bounds) {
+        final LunarisQsRimSettings settings = LunarisNotifEffects.rimSettings();
+        if (settings == null || bounds == null || bounds.isEmpty()
+                || !(getParent() instanceof ExpandableNotificationRow row)
+                || !LunarisNotifEffects.rowShowsRim(row)) {
+            return;
+        }
+        final int generation = LunarisNotifEffects.rimGeneration();
+        if (mLunarisRim == null || mLunarisRimGeneration != generation) {
+            mLunarisRim = new LunarisQsRimPainter(settings, 0);
+            mLunarisRimGeneration = generation;
+        }
+        final float[] radii;
+        if (mDontModifyCorners && !mExpandAnimationRunning) {
+            // The row is clipped to its outline: the rim follows the outline radius.
+            Arrays.fill(mLunarisRimRadii, row.calculateMaxRadius());
+            radii = mLunarisRimRadii;
+        } else {
+            radii = mCornerRadii;
+        }
+        mLunarisRim.draw(canvas, bounds.left, bounds.top, bounds.width(), bounds.height(),
+                radii, getResources().getDisplayMetrics().density,
+                mBackground.getAlpha() / 255f);
     }
 
     private boolean shouldDrawFallbackBackground(boolean drewAxBlur) {

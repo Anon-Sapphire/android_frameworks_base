@@ -27,11 +27,17 @@ import android.view.ViewRootImpl;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 
+import androidx.annotation.Nullable;
+
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption;
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
 import com.android.systemui.statusbar.notification.collection.EntryAdapter;
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout;
 
 import java.lang.ref.WeakReference;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Lunaris notification blur for the rows Lunaris shouldUseAxBlurBackground() picks (lockscreen
@@ -58,6 +64,7 @@ import java.lang.ref.WeakReference;
 public final class LunarisNotifEffects {
     static final String KEY_BLUR = "lunaris_notif_blur";
     static final String KEY_SMOOTH_SWIPE = "smooth_swipe_blur";
+    static final String KEY_RIM = "lunaris_notif_rim";
     private static final String KEY_BLUR_RADIUS = "system_blur_radius";
     private static final String KEY_ROW_TRANSPARENCY = "notification_row_transparency";
     private static final String KEY_ROW_TRANSPARENCY_LS = "notification_row_transparency_lockscreen";
@@ -90,6 +97,10 @@ public final class LunarisNotifEffects {
     private static boolean sTintReady;
     private static WindowManager sWm;
     private static boolean sHighEndGfx;
+    private static boolean sRimOn = true;
+    private static boolean sRimSettingsOn;
+    @Nullable private static LunarisQsRimSettings sRimSettings;
+    private static int sRimGen;
 
     /** Backgrounds drawn with the Lunaris blur now. */
     private static final ArraySet<View> BLURS = new ArraySet<>();
@@ -127,8 +138,12 @@ public final class LunarisNotifEffects {
             }
         };
         for (String key : new String[] {KEY_BLUR, KEY_SMOOTH_SWIPE, KEY_BLUR_RADIUS,
-                KEY_ROW_TRANSPARENCY, KEY_ROW_TRANSPARENCY_LS}) {
+                KEY_ROW_TRANSPARENCY, KEY_ROW_TRANSPARENCY_LS, KEY_RIM}) {
             cr.registerContentObserver(Settings.Secure.getUriFor(key), false, observer);
+        }
+        for (LunarisQsRimOption option : LunarisQsRimOption.values()) {
+            cr.registerContentObserver(Settings.Secure.getUriFor(option.getKey()), false,
+                    observer);
         }
         readSettings(cr);
     }
@@ -140,6 +155,17 @@ public final class LunarisNotifEffects {
                 DEFAULT_BLUR_RADIUS_PX));
         sRowTransparency = Settings.Secure.getInt(cr, KEY_ROW_TRANSPARENCY, 1) != 0;
         sRowTransparencyLs = Settings.Secure.getInt(cr, KEY_ROW_TRANSPARENCY_LS, 1) != 0;
+        sRimOn = Settings.Secure.getInt(cr, KEY_RIM, 1) != 0;
+        // AxQsSettingsRepository: every LunarisQsRimOption from its ax_qs_tile_rim_* key.
+        final Map<LunarisQsRimOption, Integer> values = new HashMap<>();
+        for (LunarisQsRimOption option : LunarisQsRimOption.values()) {
+            values.put(option, Settings.Secure.getInt(cr, option.getKey(), option.getDefault()));
+        }
+        final LunarisQsRimSettings rim = new LunarisQsRimSettings(values);
+        sRimSettings = rim;
+        // LunarisQsRimSettings.enabled && it[NOTIFICATIONS] != 0 (NotificationListViewBinder).
+        sRimSettingsOn = rim.getEnabled() && rim.get(LunarisQsRimOption.NOTIFICATIONS) != 0;
+        sRimGen++;
         MAIN.removeCallbacks(INVALIDATE_ALL);
         MAIN.post(INVALIDATE_ALL);
     }
@@ -161,6 +187,26 @@ public final class LunarisNotifEffects {
 
     static boolean isBlurOn() {
         return sBlurOn;
+    }
+
+    /** Rim settings, or null when the Lunaris rim is not drawn on notifications. */
+    @Nullable
+    static LunarisQsRimSettings rimSettings() {
+        return sRimOn && sRimSettingsOn ? sRimSettings : null;
+    }
+
+    /** Bumped on every settings read, painters are rebuilt when it changes. */
+    static int rimGeneration() {
+        return sRimGen;
+    }
+
+    /**
+     * Lunaris drawTileRim gate: the row uses the tile appearance (in the shade, not on the
+     * lockscreen, not dozing, no tint, not colorized).
+     */
+    static boolean rowShowsRim(ExpandableNotificationRow row) {
+        return !row.isOnKeyguard() && !row.mIsDozing && !row.hasAxBlurBlockingTint()
+                && !isColorized(row);
     }
 
     static int blurRadius() {
