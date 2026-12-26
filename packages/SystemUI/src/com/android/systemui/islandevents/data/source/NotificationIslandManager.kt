@@ -63,6 +63,16 @@ constructor(
             addAll(ALARM_PACKAGES)
             addAll(RECORDER_PACKAGES)
         }
+
+        fun isMediaNotification(sbn: StatusBarNotification): Boolean {
+            val notification = sbn.notification ?: return false
+            if (notification.category == Notification.CATEGORY_TRANSPORT) return true
+            val extras = notification.extras ?: return false
+            if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return true
+            val template = extras.getString(Notification.EXTRA_TEMPLATE)
+            return template == Notification.MediaStyle::class.java.name ||
+                template == Notification.DecoratedMediaCustomViewStyle::class.java.name
+        }
     }
 
     private val _timerEvent = MutableStateFlow<IslandEvent.Timer?>(null)
@@ -258,12 +268,19 @@ constructor(
                 }
                 clearCall(sbn.key)
 
+                if (isMediaNotification(sbn)) {
+                    activeNotifications.remove(sbn.key)
+                    seenNotificationKeys.remove(sbn.key)
+                    seenMessagingTimestamps.remove(sbn.key)
+                    clearPromotedOngoing(sbn.key)
+                    val currentNotifs = _notificationEvents.value
+                    if (currentNotifs.any { it.sbn.key == sbn.key }) {
+                        _notificationEvents.value = currentNotifs.filter { it.sbn.key != sbn.key }
+                    }
+                    return
+                }
                 val allActions = sbn.notification?.actions ?: emptyArray()
-                val isMedia = sbn.notification?.category == Notification.CATEGORY_TRANSPORT ||
-                    sbn.notification?.extras?.containsKey(
-                        Notification.EXTRA_MEDIA_SESSION
-                    ) == true
-                if (sbn.isOngoing && !isMedia && "audio_recording" !in disabledTypes) {
+                if (sbn.isOngoing && "audio_recording" !in disabledTypes) {
                     val actionIntentMap = allActions.associateWith { actionIntentString(it) }
                     val iconResMap = allActions.associateWith { actionIconResName(it, pkg)?.lowercase() }
                     val recActions = allActions.filter { a ->
@@ -405,7 +422,6 @@ constructor(
                 if (sbn.isOngoing) return
                 if ("notification" in disabledTypes) return
                 val category = sbn.notification?.category
-                if (category == Notification.CATEGORY_TRANSPORT) return
                 if (category == Notification.CATEGORY_SERVICE && !hasProgress) return
                 if (sbn.packageName == activeMediaPackageProvider?.invoke()) return
 
@@ -1021,7 +1037,10 @@ constructor(
     }
 
     fun clearPromotedOngoing(key: String) {
-        _promotedOngoingEvents.value = _promotedOngoingEvents.value.filter { it.sbn.key != key }
+        val current = _promotedOngoingEvents.value
+        if (current.any { it.sbn.key == key }) {
+            _promotedOngoingEvents.value = current.filter { it.sbn.key != key }
+        }
     }
 
     fun clearSportsEvent(key: String) {
