@@ -134,11 +134,3 @@ fun LockscreenMedia(
         }
     }
 }
-
-// Lunaris keeps this in Media.kt.
-@Composable
-private fun <T> rememberLastNonNull(value: T?): T? {
-    val ref = remember { Ref<T?>() }
-    ref.value = value ?: ref.value
-    return ref.value
-}
