@@ -17,7 +17,10 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
     }
 
     public static final float OVERSCAN = 1.08f;
-    private static final float THRESHOLD = 0.0005f;
+    private static final float THRESHOLD = 0.002f;
+    // Sensor noise below this is ignored while the pose is at rest, so a phone lying still
+    // does not redraw the wallpaper on every sensor event.
+    private static final float DEADBAND = 0.006f;
     private static final float VELOCITY_THRESHOLD = 0.005f;
     private static final float SPRING_FREQUENCY = 18f;
     private final ParallaxTiltSensor sensor;
@@ -155,8 +158,12 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
 
     @Override public void onTiltChanged(float horizontal, float vertical) {
         if (!active || !Float.isFinite(horizontal) || !Float.isFinite(vertical)) return;
-        latestX = Math.max(-1f, Math.min(1f, horizontal));
-        latestY = Math.max(-1f, Math.min(1f, vertical));
+        float nextX = Math.max(-1f, Math.min(1f, horizontal));
+        float nextY = Math.max(-1f, Math.min(1f, vertical));
+        if (!scheduled && isSettled() && Math.abs(nextX - latestX) < DEADBAND
+                && Math.abs(nextY - latestY) < DEADBAND) return;
+        latestX = nextX;
+        latestY = nextY;
         targetX = latestX * sensitivity;
         targetY = latestY * sensitivity;
         if (!isSettled()) schedule();
