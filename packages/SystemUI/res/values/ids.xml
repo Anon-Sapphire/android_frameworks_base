@@ -336,6 +336,8 @@
 
     <item type="id" name="lockscreen_stack_content_alpha_animator_tag" />
     <item type="id" name="lockscreen_stack_content_alpha_start_tag" />
+    <item type="id" name="music_clock" />
+    <item type="id" name="music_clock_notification_barrier" />
     <item type="id" name="lockscreen_stack_content_alpha_end_tag" />
     <item type="id" name="lockscreen_stack_roundness_animator_tag" />
     <item type="id" name="lockscreen_stack_roundness_start_tag" />
