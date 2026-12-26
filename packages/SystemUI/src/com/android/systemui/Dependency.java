@@ -43,6 +43,7 @@ import com.android.systemui.plugins.VolumeDialogController;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.CommandQueue;
+import com.android.systemui.statusbar.NotificationListener;
 import com.android.systemui.statusbar.notification.collection.render.GroupExpansionManager;
 import com.android.systemui.statusbar.notification.collection.render.GroupMembershipManager;
 import com.android.systemui.statusbar.notification.stack.AmbientState;
@@ -133,6 +134,7 @@ public class Dependency {
     @Inject Lazy<AssistManager> mAssistManager;
     @Inject Lazy<TunerService> mTunerService;
     @Inject Lazy<DarkIconDispatcher> mDarkIconDispatcher;
+    @Inject Lazy<NotificationListener> mNotificationListener;
     @Inject Lazy<FragmentService> mFragmentService;
     @Nullable
     @Inject Lazy<VolumeDialogController> mVolumeDialogController;
@@ -186,6 +188,7 @@ public class Dependency {
         mProviders.put(AssistManager.class, mAssistManager::get);
         mProviders.put(TunerService.class, mTunerService::get);
         mProviders.put(DarkIconDispatcher.class, mDarkIconDispatcher::get);
+        mProviders.put(NotificationListener.class, mNotificationListener::get);
         mProviders.put(FragmentService.class, mFragmentService::get);
         mProviders.put(VolumeDialogController.class, mVolumeDialogController::get);
         mProviders.put(MetricsLogger.class, mMetricsLogger::get);

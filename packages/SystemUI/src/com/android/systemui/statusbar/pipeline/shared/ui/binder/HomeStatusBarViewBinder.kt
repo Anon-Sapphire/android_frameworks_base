@@ -53,6 +53,7 @@ import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationSt
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.RunningChipAnim
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.ConnectedDisplaysStatusBarNotificationIconViewStore
 import com.android.systemui.statusbar.notification.promoted.PromotedNotificationUi
+import com.android.systemui.statusbar.phone.LyricControllerModern
 import com.android.systemui.statusbar.phone.fragment.CollapsedStatusBarFragment
 import com.android.systemui.statusbar.phone.ongoingcall.StatusBarChipsModernization
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
@@ -146,6 +147,9 @@ constructor(
         val notificationIconsArea = view.requireViewById<View>(R.id.notificationIcons)
         val batteryView = view.findViewById<View>(R.id.battery_composable_view)
         val leftLogo: LogoImage = view.requireViewById(R.id.statusbar_logo)
+        val lyricContainer = view.findViewById<View>(R.id.lyric_container)
+        val leftSideView = view.findViewById<View>(R.id.status_bar_start_side_except_heads_up)
+        val centeredAreaView = view.findViewById<View>(R.id.centered_area)
 
         val leftPaddingInit = leftClock.capturePadding()
         val centerPaddingInit = centerClock.capturePadding()
@@ -161,6 +165,7 @@ constructor(
             rightClock.hideInitially(state = View.GONE)
             leftLogo.hideInitially()
             notificationIconsArea.hideInitially()
+            lyricContainer?.hideInitially()
         }
 
         view.repeatWhenAttached {
@@ -612,6 +617,51 @@ constructor(
                                 lastGradientEndColor = state.gradientEndColor
                                 lastGradientAngle = state.gradientAngle
                                 lastGradientMaskText = state.gradientMaskText
+                            }
+                        }
+                    }
+
+                    // Initialize lyric controller if available
+                    val lyricController: LyricControllerModern? =
+                        lyricContainer?.let {
+                            LyricControllerModern(
+                                context = view.context,
+                                lyricContainer = it,
+                                leftSideView = leftSideView,
+                                centeredAreaView = centeredAreaView,
+                            ).also { controller -> controller.attach() }
+                        }
+
+                    // Ensure cleanup when lifecycle ends
+                    coroutineContext[Job]?.invokeOnCompletion {
+                        runCatching<Unit> { lyricController?.detach() }
+                    }
+
+                    if (lyricController != null) {
+                        launch {
+                            combine(
+                                viewModel.isNotificationIconContainerVisible,
+                                viewModel.hideStartSideContentForHeadsUp,
+                                combine(
+                                    viewModel.primaryOngoingActivityChip,
+                                    viewModel.ongoingActivityChipsLegacy,
+                                ) { primaryChip, chipsLegacy ->
+                                    when {
+                                        primaryChip is OngoingActivityChipModel.Active -> true
+                                        chipsLegacy.primary is OngoingActivityChipModel.Active -> true
+                                        chipsLegacy.secondary is OngoingActivityChipModel.Active -> true
+                                        else -> false
+                                    }
+                                },
+                            ) { isNotificationIconsVisible, hideForHun, hasOngoingActivity ->
+                                Triple(isNotificationIconsVisible, hideForHun, hasOngoingActivity)
+                            }.collect { (isNotificationIconsVisible, hideForHun, hasOngoingActivity) ->
+                                lyricController.updateVisibility(
+                                    isNotificationIconsVisible =
+                                        isNotificationIconsVisible.visibility == View.VISIBLE,
+                                    hideForHun = hideForHun,
+                                    hasOngoingActivity = hasOngoingActivity,
+                                )
                             }
                         }
                     }
