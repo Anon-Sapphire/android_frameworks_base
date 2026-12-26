@@ -20,8 +20,11 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.annotation.DrawableRes
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.UserHandle
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -157,6 +160,9 @@ object KeyguardRootViewBinder {
                     if (deviceEntryHapticsInteractor != null && vibratorHelper != null) {
                         launch {
                             deviceEntryHapticsInteractor.playSuccessHapticOnDeviceEntry.collect {
+                                if (!isFpHapticEnabled(view.context, Settings.System.FP_SUCCESS_VIBRATE)) {
+                                    return@collect
+                                }
                                 if (msdlFeedback()) {
                                     msdlPlayer?.playToken(
                                         MSDLToken.UNLOCK,
@@ -173,6 +179,9 @@ object KeyguardRootViewBinder {
 
                         launch {
                             deviceEntryHapticsInteractor.playErrorHaptic.collect {
+                                if (!isFpHapticEnabled(view.context, Settings.System.FP_ERROR_VIBRATE)) {
+                                    return@collect
+                                }
                                 if (msdlFeedback()) {
                                     msdlPlayer?.playToken(
                                         MSDLToken.FAILURE,
@@ -456,6 +465,11 @@ object KeyguardRootViewBinder {
             }
 
         return disposables
+    }
+
+    private fun isFpHapticEnabled(context: Context, key: String): Boolean {
+        return Settings.System.getIntForUser(
+            context.contentResolver, key, 1, UserHandle.USER_CURRENT) == 1
     }
 
     /**
