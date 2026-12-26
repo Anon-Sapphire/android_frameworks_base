@@ -516,6 +516,10 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
             state.setScaleY(MathUtils.lerp(1f, scale, amount));
             state.lockscreenStackScaleApplied = true;
             state.lockscreenStackRoundness = amount;
+            // A card behind the front one shows only its edge: its content fades out while it
+            // moves behind, so it never shows in the peek or over the card in front of it.
+            state.lockscreenStackContentAlpha =
+                    MathUtils.lerp(1f, 1f - MathUtils.saturate(depth), amount);
             state.setZTranslation(MathUtils.lerp(state.getZTranslation(),
                     baseZ + (VISIBLE_CARDS - Math.min(depth, VISIBLE_CARDS)) * mElevation,
                     amount));
