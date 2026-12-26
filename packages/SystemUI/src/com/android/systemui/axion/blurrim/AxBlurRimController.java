@@ -31,12 +31,16 @@ import javax.inject.Inject;
  * blur background. Settings are the Lunaris Settings.Global ax_blur_rim_* keys; off by default.
  *
  * Notification rows are left out: they already draw their own Lunaris rim
- * (NotificationRimPainter). Replaces the RimHook of the LSPosed Axion Lunaris Lite module. The
- * liquid glass refraction itself needs the frameworks_native lens shader (Lunaris 48fbc9f57dca);
- * here the liquid glass style only draws its rim.
+ * (NotificationRimPainter). Replaces the RimHook of the LSPosed Axion Lunaris Lite module.
+ *
+ * With the liquid glass style the blur also gets the Lunaris lens: SurfaceFlinger refracts the
+ * backdrop at the edge of the blur region (frameworks_native lens shader, Lunaris 48fbc9f57dca and
+ * db3f5ed506e0) and BlurEngine bends its in-window blur the same way, like Lunaris
+ * AxDialogBlurController / AxViewBackdropBlur do. Notification rows get no lens either.
  */
 @SysUISingleton
-public class AxBlurRimController implements CoreStartable, BlurEngine.Decorator {
+public class AxBlurRimController implements CoreStartable, BlurEngine.Decorator,
+        BlurEngine.LiquidGlass {
     private static final String[] KEYS = {
             AxBlurCustomization.RIM_ENABLED,
             AxBlurCustomization.RIM_COLOR,
@@ -89,6 +93,7 @@ public class AxBlurRimController implements CoreStartable, BlurEngine.Decorator 
         }
         reload();
         BlurEngine.setDecorator(this);
+        BlurEngine.setLiquidGlass(this);
     }
 
     @Override
@@ -113,6 +118,21 @@ public class AxBlurRimController implements CoreStartable, BlurEngine.Decorator 
         final float[] radii = cornerRadii != null && cornerRadii.length >= 8 ? cornerRadii : null;
         painter.draw(canvas, rim, view.getResources().getDisplayMetrics().density,
                 left, top, right, bottom, cornerRadius, radii, alpha);
+    }
+
+    /** Lens of a blur surface: the values Lunaris gives BackgroundBlurDrawable.setLiquidGlass. */
+    @Override
+    public boolean resolve(@NonNull BlurEngine engine, @NonNull Object key, @NonNull float[] out) {
+        final AxBlurCustomization.Rim rim = mRim;
+        if (!rim.isLiquidGlass() || out.length < 4) return false;
+        final View view = engine.getView();
+        if (isNotification(view)) return false;
+        final float density = view.getResources().getDisplayMetrics().density;
+        out[0] = rim.resolveLiquidRefractionPx(density);
+        out[1] = rim.resolveLiquidBevelWidthPx(density);
+        out[2] = rim.resolveLiquidChroma();
+        out[3] = rim.resolveLiquidEdgePower();
+        return out[0] > 0f && out[1] > 0f;
     }
 
     private static boolean isNotification(View v) {
