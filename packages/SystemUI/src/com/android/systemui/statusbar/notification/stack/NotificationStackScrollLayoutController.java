@@ -241,6 +241,9 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         } else if (com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
                 .KEY_KEYGUARD_COLOROS_STYLE.equals(key)) {
             mKeyguardColorOsStyleEnabled = TunerService.parseIntegerSwitch(value, false);
+        } else if (LockscreenNotificationStack.STYLE_SETTING.equals(key)) {
+            mView.setLockscreenNotificationStackStyle(TunerService.parseInteger(value,
+                    LockscreenNotificationStack.DEFAULT_STYLE));
         } else if (Settings.Secure.LOCK_SCREEN_NOTIFICATIONS_BOTTOM_ANCHORED.equals(key)) {
             mView.setLockscreenNotificationsBottomAnchored(
                     TunerService.parseIntegerSwitch(value, false));
@@ -274,6 +277,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                             Settings.Secure.LOCK_SCREEN_STACKED_NOTIFICATIONS,
                             Settings.Secure.LOCK_SCREEN_NOTIFICATIONS_BOTTOM_ANCHORED,
                             LOCKSCREEN_NOTIFICATION_ANCHOR_POSITION,
+                            LockscreenNotificationStack.STYLE_SETTING,
                             com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
                                     .KEY_KEYGUARD_ENABLED,
                             com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings

@@ -830,6 +830,7 @@ public abstract class ExpandableView extends FrameLayout implements Dumpable, Ro
         mViewState.lockscreenStackIndex = -1;
         mViewState.lockscreenStackContentAlpha = 1f;
         mViewState.lockscreenStackRoundness = 0f;
+        mViewState.lockscreenStackRotation = 0f;
         mViewState.inShelf = false;
         mViewState.headsUpIsVisible = false;
 

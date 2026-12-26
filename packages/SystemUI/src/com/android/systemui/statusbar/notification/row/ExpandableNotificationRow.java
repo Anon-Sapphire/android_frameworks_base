@@ -318,6 +318,25 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                     R.id.lockscreen_stack_roundness_start_tag,
                     R.id.lockscreen_stack_roundness_end_tag);
 
+    /** The tilt of a card behind the lock screen stack front card (Fan style), in degrees. */
+    public static final AnimatableProperty LOCKSCREEN_STACK_ROTATION =
+            AnimatableProperty.from("lockscreenStackRotation",
+                    ExpandableNotificationRow::setLockscreenStackRotation,
+                    ExpandableNotificationRow::getLockscreenStackRotation,
+                    R.id.lockscreen_stack_rotation_animator_tag,
+                    R.id.lockscreen_stack_rotation_start_tag,
+                    R.id.lockscreen_stack_rotation_end_tag);
+
+    public float getLockscreenStackRotation() {
+        return getRotation();
+    }
+
+    private void setLockscreenStackRotation(float degrees) {
+        if (getRotation() != degrees) {
+            setRotation(degrees);
+        }
+    }
+
     public float getLockscreenStackRoundness() {
         return mLockscreenStackRoundness;
     }
@@ -420,6 +439,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private float mStackClipB1;
     private float mStackClipRx1;
     private float mStackClipRy1;
+    private float[] mStackClipKey;
+    private int mStackClipKeyLength;
 
     private static boolean shouldSimulateSlowMeasure() {
         return Compile.IS_DEBUG && RefactorFlag.forView(
@@ -3071,6 +3092,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (getParent() instanceof NotificationChildrenContainer childrenContainer) {
             childrenContainer.invalidate();
         }
+        // The lock screen stack draws its "+N" pill over the front card and follows its swipe.
+        if (mLockscreenStackIndex == 0
+                && getParent() instanceof NotificationStackScrollLayout stackLayout) {
+            stackLayout.invalidate();
+        }
     }
 
     @Override
@@ -3265,6 +3291,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                 getViewState().lockscreenStackScaleApplied = false;
             }
             setLockscreenStackContentAlpha(1f);
+            setLockscreenStackRotation(0f);
+            getViewState().lockscreenStackRotation = 0f;
             setLockscreenStackIndex(-1);
             clearStackClipOut();
             mNotificationLaunchHeight = AmbientState.getNotificationLaunchHeight(getContext());
@@ -4917,6 +4945,37 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         mStackClipB1 = b1;
         mStackClipRx1 = rx1;
         mStackClipRy1 = ry1;
+        mHasStackClipOut = true;
+        invalidate();
+    }
+
+    /**
+     * Like {@link #setStackClipOut} for tilted cards: clips out {@code path}, which is already in
+     * this row's coordinates. {@code key} holds the numbers the path was built from, so the row
+     * redraws only when the path really changed.
+     */
+    public void setStackClipOutPath(Path path, float[] key, int keyLength) {
+        if (mHasStackClipOut && mStackClipRectCount == -1 && mStackClipKeyLength == keyLength) {
+            boolean same = true;
+            for (int i = 0; i < keyLength && same; i++) {
+                same = mStackClipKey[i] == key[i];
+            }
+            if (same) {
+                return;
+            }
+        }
+        if (mStackClipOutPath == null) {
+            mStackClipOutPath = new Path();
+        }
+        mStackClipOutPath.set(path);
+        if (mStackClipKey == null || mStackClipKey.length < keyLength) {
+            mStackClipKey = new float[Math.max(32, keyLength)];
+        }
+        System.arraycopy(key, 0, mStackClipKey, 0, keyLength);
+        mStackClipKeyLength = keyLength;
+        mStackClipTop = 0f;
+        // -1 marks the path form, so the next setStackClipOut always rebuilds its rectangles.
+        mStackClipRectCount = -1;
         mHasStackClipOut = true;
         invalidate();
     }

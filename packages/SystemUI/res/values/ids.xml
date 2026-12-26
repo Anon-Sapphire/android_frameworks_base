@@ -342,6 +342,9 @@
     <item type="id" name="lockscreen_stack_roundness_animator_tag" />
     <item type="id" name="lockscreen_stack_roundness_start_tag" />
     <item type="id" name="lockscreen_stack_roundness_end_tag" />
+    <item type="id" name="lockscreen_stack_rotation_animator_tag" />
+    <item type="id" name="lockscreen_stack_rotation_start_tag" />
+    <item type="id" name="lockscreen_stack_rotation_end_tag" />
 
     <item type="id" name="keyguard_app_widgets" />
     <item type="id" name="keyguard_independent_info_widgets" />

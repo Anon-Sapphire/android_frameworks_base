@@ -99,6 +99,8 @@ public class ExpandableViewState extends ViewState {
     public int lockscreenStackIndex = -1;
     public float lockscreenStackContentAlpha = 1f;
     public float lockscreenStackRoundness;
+    /** Tilt of a card behind the lock screen stack front card, in degrees (Fan style). */
+    public float lockscreenStackRotation;
     public boolean lockscreenStackScaleApplied;
 
     /**
@@ -157,6 +159,7 @@ public class ExpandableViewState extends ViewState {
             lockscreenStackIndex = svs.lockscreenStackIndex;
             lockscreenStackContentAlpha = svs.lockscreenStackContentAlpha;
             lockscreenStackRoundness = svs.lockscreenStackRoundness;
+            lockscreenStackRotation = svs.lockscreenStackRotation;
             lockscreenStackScaleApplied = svs.lockscreenStackScaleApplied;
         }
     }
@@ -170,6 +173,8 @@ public class ExpandableViewState extends ViewState {
                     lockscreenStackContentAlpha, properties, animate);
             PropertyAnimator.setProperty(row, ExpandableNotificationRow.LOCKSCREEN_STACK_ROUNDNESS,
                     lockscreenStackRoundness, properties, animate);
+            PropertyAnimator.setProperty(row, ExpandableNotificationRow.LOCKSCREEN_STACK_ROTATION,
+                    lockscreenStackRotation, properties, animate);
         }
     }
 
@@ -468,6 +473,8 @@ public class ExpandableViewState extends ViewState {
                     ExpandableNotificationRow.LOCKSCREEN_STACK_CONTENT_ALPHA);
             PropertyAnimator.cancelAnimation(view,
                     ExpandableNotificationRow.LOCKSCREEN_STACK_ROUNDNESS);
+            PropertyAnimator.cancelAnimation(view,
+                    ExpandableNotificationRow.LOCKSCREEN_STACK_ROTATION);
         }
     }
 
@@ -481,6 +488,8 @@ public class ExpandableViewState extends ViewState {
                     ExpandableNotificationRow.LOCKSCREEN_STACK_CONTENT_ALPHA.getAnimatorTag());
             skipAnimationToEnd(view,
                     ExpandableNotificationRow.LOCKSCREEN_STACK_ROUNDNESS.getAnimatorTag());
+            skipAnimationToEnd(view,
+                    ExpandableNotificationRow.LOCKSCREEN_STACK_ROTATION.getAnimatorTag());
         }
     }
 }

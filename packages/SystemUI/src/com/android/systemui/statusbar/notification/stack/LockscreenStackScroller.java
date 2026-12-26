@@ -27,6 +27,9 @@ import com.android.internal.dynamicanimation.animation.SpringForce;
 final class LockscreenStackScroller {
     private static final float SNAP_STIFFNESS = 260f;
     private static final float SNAP_DAMPING = 0.84f;
+    // iOS style (Axion): a little stiffer and less bouncy.
+    private static final float IOS_SNAP_STIFFNESS = 300f;
+    private static final float IOS_SNAP_DAMPING = 0.87f;
     private static final float GLIDE_STIFFNESS = 90f;
     private static final float GLIDE_DAMPING = 1f;
     private static final float GLIDE_SECONDS = 0.28f;
@@ -231,7 +234,7 @@ final class LockscreenStackScroller {
         final float rest = mStack.getRestScroll();
         final float max = mStack.getMaxScroll();
         if (max <= 0f || scroll <= 0f) {
-            animateTo(0f, 0f, SNAP_STIFFNESS, SNAP_DAMPING);
+            animateTo(0f, 0f, snapStiffness(), snapDamping());
             return;
         }
         final float projected = scroll + velocity * GLIDE_SECONDS;
@@ -241,11 +244,19 @@ final class LockscreenStackScroller {
         }
         final boolean expand = Math.abs(velocity) > mFlingVelocity
                 ? velocity > 0f : scroll > rest * SNAP_THRESHOLD;
-        animateTo(expand ? rest : 0f, velocity, SNAP_STIFFNESS, SNAP_DAMPING);
+        animateTo(expand ? rest : 0f, velocity, snapStiffness(), snapDamping());
+    }
+
+    private float snapStiffness() {
+        return mStack.isIosStyle() ? IOS_SNAP_STIFFNESS : SNAP_STIFFNESS;
+    }
+
+    private float snapDamping() {
+        return mStack.isIosStyle() ? IOS_SNAP_DAMPING : SNAP_DAMPING;
     }
 
     void animateTo(float target) {
-        animateTo(target, 0f, SNAP_STIFFNESS, SNAP_DAMPING);
+        animateTo(target, 0f, snapStiffness(), snapDamping());
     }
 
     private void animateTo(float target, float velocity, float stiffness, float damping) {

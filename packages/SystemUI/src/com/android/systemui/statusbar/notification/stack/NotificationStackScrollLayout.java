@@ -612,6 +612,28 @@ public class NotificationStackScrollLayout
     private final ArrayList<ExpandableNotificationRow> mStackClippedRows = new ArrayList<>();
     /** SeparateShadeNotificationStack.MAX_PEEK_CARDS of Lunaris. */
     private static final int STACK_CLIP_MAX_PEEK_CARDS = 2;
+    // Clip-out of tilted (Fan) cards: built in the row's own coordinates, reused every frame.
+    private final android.graphics.Matrix mStackClipMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix mStackClipRowMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix mStackClipInverse = new android.graphics.Matrix();
+    private final Path mStackClipPath = new Path();
+    private final Path mStackClipCardPath = new Path();
+    private final RectF mStackClipBounds = new RectF();
+    private final float[] mStackClipValues = new float[9];
+    private final float[] mStackClipKey = new float[24];
+    // The "+N" pill of the lock screen stack.
+    private Paint mStackPillPaint;
+    private Paint mStackPillTextPaint;
+    private final RectF mStackPillRect = new RectF();
+    private final RectF mStackPillDrawnRect = new RectF();
+    private float mStackPillDrawnAlpha;
+    private float mStackPillHeight;
+    private float mStackPillPadding;
+    private float mStackPillInset;
+    private float mStackPillTextOffset;
+    private float mStackPillLabelWidth;
+    private int mStackPillCount;
+    private String mStackPillLabel;
     private boolean mColorOsOutsideTapPending;
     private float mColorOsOutsideDownX;
     private float mColorOsOutsideDownY;
@@ -1554,6 +1576,7 @@ public class NotificationStackScrollLayout
         avoidNotificationOverlaps();
         updateStackClipOut();
         publishLockscreenStackPresentation();
+        updateLockscreenStackPill();
         Trace.endSection();
     }
 
@@ -1562,6 +1585,7 @@ public class NotificationStackScrollLayout
         avoidNotificationOverlaps();
         updateStackClipOut();
         publishLockscreenStackPresentation();
+        updateLockscreenStackPill();
     }
 
     /**
@@ -6510,6 +6534,15 @@ public class NotificationStackScrollLayout
         }
     }
 
+    /** Settings.Secure ax_ls_stack_style; unknown values give the default (iOS). */
+    public void setLockscreenNotificationStackStyle(int style) {
+        if (mStackScrollAlgorithm.getLockscreenNotificationStack().setStyle(style)) {
+            requestAnimateLockscreenNotificationStack();
+            requestChildrenUpdate();
+            invalidate();
+        }
+    }
+
     public void setLockscreenNotificationsBottomAnchored(boolean bottomAnchored) {
         if (mStackScrollAlgorithm.getLockscreenNotificationStack()
                 .setBottomAnchored(bottomAnchored)) {
@@ -6733,7 +6766,8 @@ public class NotificationStackScrollLayout
                     || child.getViewState().lockscreenStackRoundness != 0f
                     || (child instanceof ExpandableNotificationRow row
                             && (row.getLockscreenStackContentAlpha() != 1f
-                                    || row.getLockscreenStackRoundness() != 0f))) {
+                                    || row.getLockscreenStackRoundness() != 0f
+                                    || row.getLockscreenStackRotation() != 0f))) {
                 return true;
             }
         }
@@ -7761,6 +7795,87 @@ public class NotificationStackScrollLayout
             }
             super.dispatchDraw(canvas);
         }
+        drawLockscreenStackPill(canvas);
+    }
+
+    /**
+     * Works out the "+N" pill of the lock screen stack (Deck, Fan and Pile) into
+     * mStackPillRect and returns its alpha, 0 when it is not drawn. Allocates nothing.
+     */
+    private float computeLockscreenStackPill() {
+        final LockscreenNotificationStack stack =
+                mStackScrollAlgorithm.getLockscreenNotificationStack();
+        final int hidden = stack.getHiddenCount();
+        final ExpandableNotificationRow front = stack.getFrontRow();
+        if (hidden <= 0 || front == null || !stack.isApplied() || mLaunchingNotification
+                || front.getVisibility() != VISIBLE || front.isExpandAnimationRunning()
+                || !isLockscreenNotificationLayoutActive()) {
+            return 0f;
+        }
+        final float translation = front.getTranslation();
+        final float swipeFade = 1f - MathUtils.saturate(
+                Math.abs(translation) / Math.max(1f, front.getWidth() * 0.5f));
+        final float alpha = stack.getPillAlpha() * front.getAlpha() * swipeFade
+                * mColorOsRevealAnimator.getVisibleFraction();
+        if (alpha < 0.004f) {
+            return 0f;
+        }
+        if (mStackPillPaint == null) {
+            final android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            mStackPillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mStackPillPaint.setColor(Color.WHITE);
+            mStackPillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mStackPillTextPaint.setColor(0xFF111111);
+            mStackPillTextPaint.setTextAlign(Paint.Align.CENTER);
+            mStackPillTextPaint.setTypeface(android.graphics.Typeface.create(
+                    android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD));
+            mStackPillTextPaint.setTextSize(android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, 12f, metrics));
+            mStackPillHeight = 22f * metrics.density;
+            mStackPillPadding = 9f * metrics.density;
+            mStackPillInset = 12f * metrics.density;
+            mStackPillTextOffset =
+                    -(mStackPillTextPaint.ascent() + mStackPillTextPaint.descent()) * 0.5f;
+        }
+        if (hidden != mStackPillCount) {
+            // The only allocation, and only when the number changes.
+            mStackPillCount = hidden;
+            mStackPillLabel = "+" + Math.min(hidden, 99);
+            mStackPillLabelWidth = mStackPillTextPaint.measureText(mStackPillLabel);
+        }
+        final float width = Math.max(mStackPillHeight,
+                mStackPillLabelWidth + 2f * mStackPillPadding);
+        final float scaleX = front.getScaleX();
+        final float right = front.getLeft() + front.getTranslationX() + translation
+                + front.getWidth() * 0.5f * (1f + scaleX) - mStackPillInset * scaleX;
+        final float centerY = getScaledTop(front) - stack.getPillLift();
+        mStackPillRect.set(right - width, centerY - mStackPillHeight * 0.5f, right,
+                centerY + mStackPillHeight * 0.5f);
+        return alpha;
+    }
+
+    /** Redraws the pill when the stack moved it; called once per stack update. */
+    private void updateLockscreenStackPill() {
+        final float alpha = computeLockscreenStackPill();
+        if (alpha != mStackPillDrawnAlpha
+                || (alpha > 0f && !mStackPillRect.equals(mStackPillDrawnRect))) {
+            invalidate();
+        }
+    }
+
+    private void drawLockscreenStackPill(Canvas canvas) {
+        final float alpha = computeLockscreenStackPill();
+        mStackPillDrawnAlpha = alpha;
+        mStackPillDrawnRect.set(mStackPillRect);
+        if (alpha <= 0f) {
+            return;
+        }
+        final float radius = mStackPillRect.height() * 0.5f;
+        mStackPillPaint.setAlpha(Math.round(255 * alpha));
+        mStackPillTextPaint.setAlpha(Math.round(255 * alpha));
+        canvas.drawRoundRect(mStackPillRect, radius, radius, mStackPillPaint);
+        canvas.drawText(mStackPillLabel, mStackPillRect.centerX(),
+                mStackPillRect.centerY() + mStackPillTextOffset, mStackPillTextPaint);
     }
 
     private void applyClipToCanvas(Canvas canvas) {
@@ -7835,6 +7950,8 @@ public class NotificationStackScrollLayout
         // gives occluders here.
         final NotificationStackOccluders stack =
                 mStackScrollAlgorithm.getLockscreenNotificationStack();
+        final boolean rimAbove =
+                mStackScrollAlgorithm.getLockscreenNotificationStack().isRimAbove();
         final float baseRadius = getResources().getDimension(R.dimen.notification_corner_radius);
         final int count = stack.getOccluderCount();
         if (count == 0 || mLaunchingNotification || mColorOsRevealAnimator.isRunning()) {
@@ -7859,6 +7976,10 @@ public class NotificationStackScrollLayout
                     row.clearStackClipOut();
                     mStackClippedRows.remove(row);
                 }
+                continue;
+            }
+            if (isStackChainTilted(stack, row, occluder)) {
+                updateTiltedStackClipOut(stack, row, occluder, baseRadius);
                 continue;
             }
             final float rowScaleX = row.getScaleX();
@@ -7921,7 +8042,8 @@ public class NotificationStackScrollLayout
             }
 
             if (rectCount > 0) {
-                row.setStackClipOut(minTopLocal, rectCount,
+                // Pile: the rim of a card behind rises above the card in front on purpose.
+                row.setStackClipOut(rimAbove ? 0f : minTopLocal, rectCount,
                         l0, t0, r0, b0, rx0, ry0,
                         l1, t1, r1, b1, rx1, ry1);
                 if (!mStackClippedRows.contains(row)) {
@@ -7936,6 +8058,82 @@ public class NotificationStackScrollLayout
 
     private static float getScaledTop(View view) {
         return view.getY() + view.getHeight() * 0.5f * (1f - view.getScaleY());
+    }
+
+    /** Whether the row or a card in front of it that may cover it is tilted (Fan style). */
+    private static boolean isStackChainTilted(NotificationStackOccluders stack,
+            ExpandableNotificationRow row, ExpandableNotificationRow occluder) {
+        if (row.getRotation() != 0f) {
+            return true;
+        }
+        ExpandableNotificationRow cur = occluder;
+        int steps = 0;
+        while (cur != null && steps++ <= STACK_CLIP_MAX_PEEK_CARDS) {
+            if (cur.getRotation() != 0f) {
+                return true;
+            }
+            cur = stack.getOccluder(cur);
+        }
+        return false;
+    }
+
+    /**
+     * Clip-out for tilted cards. The axis-aligned rectangles of {@link #updateStackClipOut} do
+     * not fit a rotated card, so each covering card's rounded outline is mapped into the row's
+     * own coordinates with the full view matrices (translation, scale and rotation of both).
+     */
+    private void updateTiltedStackClipOut(NotificationStackOccluders stack,
+            ExpandableNotificationRow row, ExpandableNotificationRow occluder, float baseRadius) {
+        mStackClipRowMatrix.set(row.getMatrix());
+        mStackClipRowMatrix.postTranslate(row.getLeft(), row.getTop());
+        if (!mStackClipRowMatrix.invert(mStackClipInverse)) {
+            row.clearStackClipOut();
+            mStackClippedRows.remove(row);
+            return;
+        }
+        mStackClipPath.rewind();
+        final float rowHeight = row.getActualHeight();
+        int rects = 0;
+        int keyLength = 0;
+        ExpandableNotificationRow cur = occluder;
+        int steps = 0;
+        while (cur != null && rects < 2 && steps++ <= STACK_CLIP_MAX_PEEK_CARDS) {
+            if (cur.getVisibility() == VISIBLE && cur.getAlpha() > 0f) {
+                final float width = cur.getWidth();
+                final float height = cur.getActualHeight();
+                final float radius = Math.min(baseRadius, Math.min(width, height) * 0.5f);
+                mStackClipMatrix.set(cur.getMatrix());
+                mStackClipMatrix.postTranslate(cur.getLeft(), cur.getTop());
+                mStackClipMatrix.postConcat(mStackClipInverse);
+                mStackClipBounds.set(0f, 0f, width, height);
+                mStackClipMatrix.mapRect(mStackClipBounds);
+                if (height > 0f && mStackClipBounds.bottom > 0f
+                        && mStackClipBounds.top < rowHeight) {
+                    mStackClipCardPath.rewind();
+                    mStackClipCardPath.addRoundRect(0f, 0f, width, height, radius, radius,
+                            Path.Direction.CW);
+                    mStackClipCardPath.transform(mStackClipMatrix);
+                    mStackClipPath.addPath(mStackClipCardPath);
+                    mStackClipMatrix.getValues(mStackClipValues);
+                    System.arraycopy(mStackClipValues, 0, mStackClipKey, keyLength, 9);
+                    mStackClipKey[keyLength + 9] = width;
+                    mStackClipKey[keyLength + 10] = height;
+                    mStackClipKey[keyLength + 11] = radius;
+                    keyLength += 12;
+                    rects++;
+                }
+            }
+            cur = stack.getOccluder(cur);
+        }
+        if (rects > 0) {
+            row.setStackClipOutPath(mStackClipPath, mStackClipKey, keyLength);
+            if (!mStackClippedRows.contains(row)) {
+                mStackClippedRows.add(row);
+            }
+        } else {
+            row.clearStackClipOut();
+            mStackClippedRows.remove(row);
+        }
     }
 
     private boolean drawChildInternal(Canvas canvas, View child, long drawingTime) {
@@ -8300,6 +8498,8 @@ public class NotificationStackScrollLayout
                         .animate(ExpandableNotificationRow.LOCKSCREEN_STACK_CONTENT_ALPHA
                                 .getProperty())
                         .animate(ExpandableNotificationRow.LOCKSCREEN_STACK_ROUNDNESS
+                                .getProperty())
+                        .animate(ExpandableNotificationRow.LOCKSCREEN_STACK_ROTATION
                                 .getProperty()),
         };
 

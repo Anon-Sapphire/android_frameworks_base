@@ -182,7 +182,8 @@ public class StackStateAnimator {
         if (!mNewEvents.isEmpty() && mHostLayout.shouldAnimateLockscreenNotificationStack()) {
             mAnimationFilter.animateAlpha().animateHeight().animateZ().animateScale()
                     .animate(ExpandableNotificationRow.LOCKSCREEN_STACK_CONTENT_ALPHA.getProperty())
-                    .animate(ExpandableNotificationRow.LOCKSCREEN_STACK_ROUNDNESS.getProperty());
+                    .animate(ExpandableNotificationRow.LOCKSCREEN_STACK_ROUNDNESS.getProperty())
+                    .animate(ExpandableNotificationRow.LOCKSCREEN_STACK_ROTATION.getProperty());
         }
         mCurrentAdditionalDelay = additionalDelay;
         mCurrentLength = NotificationStackScrollLayout.AnimationEvent.combineLength(mNewEvents);

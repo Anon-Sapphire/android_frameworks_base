@@ -38,6 +38,46 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
     private static final float BEHIND_DEPTH = 0.5f;
     private static final float CONTROLS_FADE_FRACTION = 0.6f;
 
+    /**
+     * Settings.Secure int: how the collapsed stack draws the cards behind the front card.
+     * Unset or unknown values give {@link #DEFAULT_STYLE}.
+     */
+    static final String STYLE_SETTING = "ax_ls_stack_style";
+    static final int STYLE_DECK = 0;
+    static final int STYLE_FAN = 1;
+    static final int STYLE_PILE = 2;
+    /** The Lunaris deck, drawn exactly as before the Axion styles. */
+    static final int STYLE_LUNARIS = 3;
+    static final int STYLE_IOS = 4;
+    static final int DEFAULT_STYLE = STYLE_IOS;
+    /** Stagger of the Axion styles: card k starts moving after k * this much of the progress. */
+    private static final float IOS_STAGGER = 0.06f;
+    private static final int MAX_STAGGER_CARDS = 6;
+    private static final float PILL_FADE_SPEED = 3f;
+
+    private int mStyle = DEFAULT_STYLE;
+    private float mDensity = 1f;
+    /** Px per card of depth: down for Deck, Fan and iOS, up for Pile. */
+    private float mPeekStep;
+    private float mScaleXStep;
+    private float mScaleYStep;
+    /** Degrees per card of depth, alternating left and right (Fan only). */
+    private float mRotationStep;
+    private float mStagger;
+    private float mContentFadeStart;
+    private float mContentFadeLength;
+    private boolean mShowCountPill;
+    /** Per-row geometry of the Axion styles, written by {@link #styleGeometry}. */
+    private float mGeoBottom;
+    private float mGeoScaleX;
+    private float mGeoScaleY;
+    private float mGeoRotation;
+    private float mGeoAlpha;
+    private float mProgress;
+    private int mHiddenCount;
+    private float mPillAlpha;
+    private float mPillLift;
+
     private final ArrayList<ExpandableNotificationRow> mRows = new ArrayList<>();
     private ExpandableNotificationRow mFrontRow;
     private final ArrayMap<ExpandableNotificationRow, ExpandableNotificationRow> mOccluders =
@@ -87,6 +127,82 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         mClockFadeDistance = Math.max(1f,
                 resources.getDimension(R.dimen.lockscreen_notification_stack_clock_fade));
         mTopMargin = resources.getDimension(R.dimen.lockscreen_notification_stack_top_margin);
+        mDensity = resources.getDisplayMetrics().density;
+        updateStyleParams();
+    }
+
+    /** @return true if the style changed. */
+    boolean setStyle(int style) {
+        if (style < STYLE_DECK || style > STYLE_IOS) {
+            style = DEFAULT_STYLE;
+        }
+        if (mStyle == style) {
+            return false;
+        }
+        mStyle = style;
+        updateStyleParams();
+        return true;
+    }
+
+    int getStyle() {
+        return mStyle;
+    }
+
+    /** Whether the cards behind the front card rise above it (Pile). */
+    boolean isRimAbove() {
+        return mStyle == STYLE_PILE;
+    }
+
+    /** Whether the stack snaps with the iOS spring. */
+    boolean isIosStyle() {
+        return mStyle == STYLE_IOS;
+    }
+
+    private void updateStyleParams() {
+        mRotationStep = 0f;
+        mStagger = 0f;
+        mContentFadeStart = 0.25f;
+        mContentFadeLength = 0.6f;
+        mShowCountPill = true;
+        switch (mStyle) {
+            case STYLE_FAN:
+                mPeekStep = 6f * mDensity;
+                mScaleXStep = mScaleYStep = 0.04f;
+                mRotationStep = 2.2f;
+                break;
+            case STYLE_PILE:
+                mPeekStep = 7f * mDensity;
+                mScaleXStep = mScaleYStep = 0.035f;
+                break;
+            case STYLE_IOS:
+                mPeekStep = 9f * mDensity;
+                mScaleXStep = 0.06f;
+                mScaleYStep = 0.12f;
+                mStagger = IOS_STAGGER;
+                mContentFadeStart = 0.35f;
+                mContentFadeLength = 0.5f;
+                mShowCountPill = false;
+                break;
+            case STYLE_DECK:
+            default:
+                mPeekStep = 9f * mDensity;
+                mScaleXStep = mScaleYStep = 0.05f;
+                break;
+        }
+    }
+
+    /** Hidden cards the "+N" pill counts, 0 when no pill is drawn. */
+    int getHiddenCount() {
+        return mHiddenCount;
+    }
+
+    float getPillAlpha() {
+        return mPillAlpha;
+    }
+
+    /** How far above the front card's top edge the pile rim reaches. */
+    float getPillLift() {
+        return mPillLift;
     }
 
     void setTopInset(float topInset) {
@@ -220,6 +336,9 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         mRestScroll = 0f;
         mFrontRow = null;
         mControlsFade = 0f;
+        mHiddenCount = 0;
+        mPillAlpha = 0f;
+        mPillLift = 0f;
         mRows.clear();
         mOccluders.clear();
     }
@@ -262,6 +381,9 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         mBottom = 0f;
         mFrontRow = null;
         mControlsFade = 0f;
+        mHiddenCount = 0;
+        mPillAlpha = 0f;
+        mPillLift = 0f;
         mRows.clear();
         mOccluders.clear();
         if (!isOnLockscreen(ambientState)
@@ -452,7 +574,13 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         final float naturalMediaY = mediaState != null ? mediaState.getYTranslation() : listTop;
         final float mediaBlock = mediaState != null
                 ? Math.max(listTop - naturalMediaY, mediaState.height + mListGap) : 0f;
-        final float fullPeek = peekAt(count - 1);
+        final boolean own = mStyle != STYLE_LUNARIS;
+        final int peekCards = Math.min(count - 1, MAX_PEEK_CARDS);
+        // Axion styles: room the collapsed deck takes below (Deck, Fan, iOS) or above (Pile) the
+        // front card.
+        final float rimAbove = own && isRimAbove() ? peekCards * mPeekStep : 0f;
+        final float fullPeek = own ? belowExtent(peekCards, mRows.get(0).getWidth())
+                : peekAt(count - 1);
         final float deckTop;
         final float room;
         if (anchored) {
@@ -460,14 +588,14 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
                     mAnchorBottom - firstHeight - fullPeek);
             room = 0f;
         } else {
-            deckTop = listTop;
-            room = Math.max(0f, mListBottom - fullPeek - listTop - firstHeight);
+            deckTop = listTop + rimAbove;
+            room = Math.max(0f, mListBottom - fullPeek - rimAbove - listTop - firstHeight);
         }
 
         mMaxScroll = mOffsets[count - 1];
         final float firstStep = count > 1 ? mOffsets[1] : 0f;
         final float space = anchored
-                ? deckTop - mediaBlock - mTopInset - mTopMargin : room;
+                ? deckTop - rimAbove - mediaBlock - mTopInset - mTopMargin : room;
         mRestScroll = Math.min(mMaxScroll, Math.max(firstStep, space));
         if (mPinnedToRest) {
             mScroll = mRestScroll;
@@ -484,7 +612,11 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         final float baseZ = ambientState.getBaseZHeight();
         int previousHeight = 0;
         float firstTop = deckTop;
-        for (int i = 0; i < count; i++) {
+        if (own) {
+            firstTop = applyStyledRows(count, deckTop, firstHeight, room, listScroll,
+                    topLimit, baseZ, collapsed, amount);
+        }
+        for (int i = 0; i < count && !own; i++) {
             ExpandableNotificationRow row = mRows.get(i);
             ExpandableViewState state = row.getViewState();
             final float depth = Math.max(0f, i - position);
@@ -537,7 +669,7 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         }
 
         if (mediaState != null) {
-            final float mediaTop = firstTop - mediaBlock;
+            final float mediaTop = firstTop - mediaBlock - rimAbove * (1f - mProgress);
             mediaState.setYTranslation(MathUtils.lerp(naturalMediaY, mediaTop, amount));
             mediaState.setAlpha(mediaState.getAlpha()
                     * MathUtils.lerp(1f, edgeAlpha(mediaTop, topLimit), amount));
@@ -560,12 +692,176 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
                 - Math.min(firstHeight, mRows.get(0).getCollapsedHeight());
         mFrontRow = mRows.get(0);
         mMediaBlock = mediaBlock;
-        mClockEdge = Math.min(naturalMediaY, restingTop - mediaBlock);
+        mClockEdge = Math.min(naturalMediaY, restingTop - rimAbove - mediaBlock);
         mAmount = amount;
         if (count > 1) {
             mControlsFade = amount * MathUtils.saturate(
                     mScroll / Math.max(1f, firstStep * CONTROLS_FADE_FRACTION));
         }
+        if (own && mShowCountPill && count > 1) {
+            mHiddenCount = count - 1;
+            mPillAlpha = amount * MathUtils.saturate(1f - mProgress * PILL_FADE_SPEED);
+            mPillLift = rimAbove * (1f - mProgress) * amount;
+        }
+    }
+
+    /**
+     * Lays out the rows for the Axion styles (Deck, Fan, Pile, iOS). One progress value,
+     * {@code mScroll / mRestScroll}, morphs every card from its place in the collapsed deck to
+     * its place at the rest scroll; past the rest scroll the cards follow the Lunaris list
+     * exactly. Card k starts {@code k * mStagger} of the progress later, so the cards spring out
+     * one after another. A card's content fades in only once it has separated. Only y, scale,
+     * rotation and alpha change, never the layout.
+     *
+     * @return the top of the first row
+     */
+    private float applyStyledRows(int count, float deckTop, int firstHeight, float room,
+            float listScroll, float topLimit, float baseZ, boolean collapsed,
+            float amount) {
+        final float rest = mRestScroll;
+        final float progress = rest > 0.5f ? MathUtils.saturate(mScroll / rest) : 0f;
+        mProgress = progress;
+        // The list the cards spread into: the Lunaris layout at the rest scroll, or further.
+        final float expandedScroll = Math.max(listScroll, rest);
+        final float expandedPosition = positionAt(expandedScroll, count);
+        final float bounce = -Math.min(0f, mScroll);
+        final float collapsedFloor = deckTop + firstHeight + bounce;
+        final float expandedFloor = deckTop + firstHeight + bounce
+                + Math.min(expandedScroll, Math.min(room, mMaxScroll));
+        final float collapsedSlot = mRows.get(0).getViewState().height;
+        final float expandedSlot = slotHeight(expandedPosition, count);
+        int previousHeight = 0;
+        float firstTop = deckTop;
+        for (int i = 0; i < count; i++) {
+            ExpandableNotificationRow row = mRows.get(i);
+            ExpandableViewState state = row.getViewState();
+            final int ownHeight = state.height;
+            final float delay = Math.min(i, MAX_STAGGER_CARDS) * mStagger;
+            final float cardProgress = i == 0 ? progress
+                    : MathUtils.saturate((progress - delay) / (1f - delay));
+            final float expandedDepth = Math.max(0f, i - expandedPosition);
+            final float depth = MathUtils.lerp(i, expandedDepth, cardProgress);
+            final int height = depth > 0f && previousHeight > 0
+                    ? Math.round(MathUtils.lerp(ownHeight,
+                            Math.min(ownHeight, previousHeight), MathUtils.saturate(depth)))
+                    : ownHeight;
+            previousHeight = height;
+
+            styleGeometry(i, i, collapsedFloor, collapsedSlot, height, row.getWidth());
+            final float bottomC = mGeoBottom;
+            final float scaleXC = mGeoScaleX;
+            final float scaleYC = mGeoScaleY;
+            final float rotationC = mGeoRotation;
+            final float alphaC = mGeoAlpha;
+            final float bottomE;
+            if (expandedDepth > 0f) {
+                styleGeometry(i, expandedDepth, expandedFloor, expandedSlot, height,
+                        row.getWidth());
+                bottomE = mGeoBottom;
+            } else {
+                bottomE = expandedFloor + mOffsets[i] - expandedScroll;
+                mGeoScaleX = mGeoScaleY = mGeoAlpha = 1f;
+                mGeoRotation = 0f;
+            }
+            final float rowBottom = MathUtils.lerp(bottomC, bottomE, cardProgress);
+            final float scaleX = MathUtils.lerp(scaleXC, mGeoScaleX, cardProgress);
+            final float scaleY = MathUtils.lerp(scaleYC, mGeoScaleY, cardProgress);
+            final float rotation = MathUtils.lerp(rotationC, mGeoRotation, cardProgress);
+            final float cardAlpha = MathUtils.lerp(alphaC, mGeoAlpha, cardProgress);
+            final float rowTop = rowBottom - height * scaleY;
+            if (i == 0) {
+                firstTop = rowTop;
+            }
+            // Scale pivots on the view centre; this keeps the visible bottom on rowBottom.
+            final float targetY = rowTop - row.getHeight() * 0.5f * (1f - scaleY);
+            final float deckAlpha = MathUtils.saturate(VISIBLE_CARDS - depth)
+                    * cardAlpha * edgeAlpha(rowTop, topLimit);
+            // Content of a card behind shows only once it has separated from the deck:
+            // clamp((pk - start) / length), and never while it stays in the deck.
+            final float separated = cardProgress * (1f - MathUtils.saturate(expandedDepth));
+            final float contentAlpha = i == 0 ? 1f : MathUtils.saturate(
+                    (separated - mContentFadeStart) / mContentFadeLength);
+
+            if (state.inShelf) {
+                state.setAlpha(state.getAlpha() * amount);
+            }
+            state.inShelf = false;
+            state.hidden = amount == 1f && deckAlpha <= 0f;
+            state.setAlpha(state.getAlpha() * MathUtils.lerp(1f, deckAlpha, amount));
+            state.setYTranslation(MathUtils.lerp(state.getYTranslation(), targetY, amount));
+            state.height = Math.round(MathUtils.lerp(ownHeight, height, amount));
+            state.setScaleX(MathUtils.lerp(1f, scaleX, amount));
+            state.setScaleY(MathUtils.lerp(1f, scaleY, amount));
+            state.lockscreenStackScaleApplied = true;
+            state.lockscreenStackRoundness = amount;
+            state.lockscreenStackRotation = rotation * amount;
+            state.lockscreenStackContentAlpha = MathUtils.lerp(1f, contentAlpha, amount);
+            state.setZTranslation(MathUtils.lerp(state.getZTranslation(),
+                    baseZ + (VISIBLE_CARDS - Math.min(depth, VISIBLE_CARDS)) * mElevation,
+                    amount));
+            if (amount == 1f && count > 1) {
+                state.lockscreenStackIndex = collapsed || depth > BEHIND_DEPTH ? i : -1;
+                if (depth > BEHIND_DEPTH) {
+                    state.location = state.hidden
+                            ? ExpandableViewState.LOCATION_BOTTOM_STACK_HIDDEN
+                            : ExpandableViewState.LOCATION_BOTTOM_STACK_PEEKING;
+                }
+            }
+            if (i > 0 && !state.hidden) {
+                mOccluders.put(row, mRows.get(i - 1));
+            }
+        }
+        return firstTop;
+    }
+
+    /**
+     * Geometry of card {@code index} lying {@code depth} cards behind the card in the deck slot,
+     * whose bottom is {@code floor} and whose height is {@code slotHeight}. Writes mGeo*.
+     */
+    private void styleGeometry(int index, float depth, float floor, float slotHeight,
+            int height, int width) {
+        final float d = MathUtils.constrain(depth, 0f, MAX_PEEK_CARDS);
+        mGeoScaleX = 1f - d * mScaleXStep;
+        mGeoScaleY = 1f - d * mScaleYStep;
+        mGeoRotation = mRotationStep == 0f ? 0f
+                : ((index & 1) == 0 ? -1f : 1f) * d * mRotationStep;
+        if (isRimAbove()) {
+            // Pile: the top edge rises above the card in the slot by one step per card, the rest
+            // stays hidden behind it.
+            final float top = floor - MathUtils.lerp(height, slotHeight, MathUtils.saturate(d))
+                    - d * mPeekStep;
+            mGeoBottom = top + height * mGeoScaleY;
+        } else {
+            mGeoBottom = floor + d * mPeekStep;
+        }
+        if (mStyle == STYLE_IOS) {
+            // iOS: 1, 0.9 and 0.7 for the front card and the two behind it, then gone.
+            mGeoAlpha = d <= 1f ? 1f - 0.1f * d : 0.9f - 0.2f * (d - 1f);
+        } else {
+            mGeoAlpha = 1f;
+        }
+    }
+
+    /** Height of the card in the deck slot while the stack is at {@code position}. */
+    private float slotHeight(float position, int count) {
+        final int front = Math.min(count - 1, (int) position);
+        final int next = Math.min(count - 1, front + 1);
+        return MathUtils.lerp(mRows.get(front).getViewState().height,
+                mRows.get(next).getViewState().height, position - front);
+    }
+
+    /** How far the collapsed deck of an Axion style reaches below the front card. */
+    private float belowExtent(int peekCards, int width) {
+        if (isRimAbove() || peekCards <= 0) {
+            return 0f;
+        }
+        float extent = peekCards * mPeekStep;
+        if (mRotationStep != 0f) {
+            // A tilted card drops one corner by half its width times the sine of the tilt.
+            extent += width * 0.5f * (1f - peekCards * mScaleXStep)
+                    * (float) Math.sin(Math.toRadians(peekCards * mRotationStep));
+        }
+        return extent;
     }
 
     private float peekAt(float depth) {
