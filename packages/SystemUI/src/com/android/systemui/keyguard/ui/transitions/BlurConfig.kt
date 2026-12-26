@@ -18,10 +18,12 @@ package com.android.systemui.keyguard.ui.transitions
 
 import android.content.Context
 import android.content.res.Resources
+import android.database.ContentObserver
 import android.os.UserHandle
 import com.android.axion.blur.AxBlurConfig
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -58,22 +60,62 @@ class BlurConfig(
     private val baseMaxRadius: Float
         get() = resources?.let { AxBlurConfig.getMaxBlurRadiusPx(it) } ?: defaultMaxBlurRadiusPx
 
-    val maxBlurRadiusPx: Float
-        get() {
-            val base = baseMaxRadius
-            val percent = readBlurPercent() ?: return base
-            if (!percent.isFinite()) return base
-            val factor = percent.coerceIn(MIN_BLUR_RADIUS_PCT, MAX_BLUR_RADIUS_PCT) / MAX_BLUR_RADIUS_PCT
-            return base * factor
-        }
+    // maxBlurRadiusPx is read on every shade frame. Keep the last read of the blur setting and
+    // read it again only after the setting, or the current user, changed.
+    private class BlurPercentRead(val user: Int, val generation: Int, val percent: Float)
 
-    private fun readBlurPercent(): Float? =
-        secureSettings?.getFloatForUser(KEY_BLUR_RADIUS_PCT, DEFAULT_BLUR_RADIUS_PCT, UserHandle.USER_CURRENT)
+    private val blurPercentGeneration = AtomicInteger()
+    @Volatile private var lastBlurPercentRead: BlurPercentRead? = null
+
+    init {
+        secureSettings?.let { settings ->
+            val observer =
+                object : ContentObserver(null) {
+                    override fun onChange(selfChange: Boolean) {
+                        blurPercentGeneration.incrementAndGet()
+                    }
+                }
+            settings
+                .registerContentObserverForUserAsync(
+                    KEY_BLUR_RADIUS_PCT,
+                    observer,
+                    UserHandle.USER_ALL,
+                )
+                // A change made before the observer was registered is read again.
+                .invokeOnCompletion { blurPercentGeneration.incrementAndGet() }
+        }
+    }
+
+    val maxBlurRadiusPx: Float
+        get() = radiusForPercent(readBlurPercent(fresh = false))
+
+    private fun radiusForPercent(percent: Float?): Float {
+        val base = baseMaxRadius
+        if (percent == null || !percent.isFinite()) return base
+        val factor = percent.coerceIn(MIN_BLUR_RADIUS_PCT, MAX_BLUR_RADIUS_PCT) / MAX_BLUR_RADIUS_PCT
+        return base * factor
+    }
+
+    private fun readBlurPercent(fresh: Boolean): Float? {
+        val settings = secureSettings ?: return null
+        val user = settings.getRealUserHandle(UserHandle.USER_CURRENT)
+        val generation = blurPercentGeneration.get()
+        if (!fresh) {
+            val last = lastBlurPercentRead
+            if (last != null && last.user == user && last.generation == generation) {
+                return last.percent
+            }
+        }
+        val percent = settings.getFloatForUser(KEY_BLUR_RADIUS_PCT, DEFAULT_BLUR_RADIUS_PCT, user)
+        lastBlurPercentRead = BlurPercentRead(user, generation, percent)
+        return percent
+    }
 
     val maxBlurRadiusFlow: Flow<Float> = secureSettings?.let { settings ->
         settings.observerFlow(KEY_BLUR_RADIUS_PCT)
             .onStart { emit(Unit) }
-            .map { maxBlurRadiusPx }
+            // Read the setting itself here: this observer can run before the cache one.
+            .map { radiusForPercent(readBlurPercent(fresh = true)) }
             .distinctUntilChanged()
     } ?: emptyFlow()
 
