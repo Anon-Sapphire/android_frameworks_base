@@ -145,6 +145,7 @@ import com.android.systemui.keyguard.KeyguardViewMediator;
 import com.android.systemui.keyguard.ScreenLifecycle;
 import com.android.systemui.keyguard.WakefulnessLifecycle;
 import com.android.systemui.media.NotificationMediaManager;
+import com.android.systemui.media.MediaViewController;
 import com.android.systemui.navigationbar.NavigationBarController;
 import com.android.systemui.navigationbar.views.NavigationBarView;
 import com.android.systemui.notetask.NoteTaskController;
@@ -621,6 +622,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
 
     private final BurnInProtectionController mBurnInProtectionController;
 
+    private final MediaViewController mMediaViewController;
     private final PulseViewController mPulseViewController;
     private final NowPlayingViewController mNowPlayingViewController;
 
@@ -745,11 +747,13 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             WindowManagerProvider windowManagerProvider,
             WallpaperDepthUtils wallpaperDepthUtils,
             BurnInProtectionController burnInProtectionController,
+            MediaViewController mediaViewController,
             PulseViewController pulseViewController,
             NowPlayingViewController nowPlayingViewController
     ) {
         mContext = context;
         mWallpaperDepthUtils = wallpaperDepthUtils;
+        mMediaViewController = mediaViewController;
         mPulseViewController = pulseViewController;
         mNowPlayingViewController = nowPlayingViewController;
         mNotificationsController = notificationsController;
@@ -1164,13 +1168,19 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         ViewGroup overlay = getScrimOverlayContainer();
         ViewGroup root = (ViewGroup) getNotificationShadeWindowView();
 
+        detachFromParent(mMediaViewController.getMediaArtScrim());
         detachFromParent(mPulseViewController.getPulseView());
         detachFromParent(mNowPlayingViewController.getNowPlayingView());
 
-        // Pulse sits right below the lock screen scrim (and above the media art scrim, if any)
+        // Place Media Art in the true background (behind the lock screen scrim and clock)
         View scrimBehind = root.findViewById(R.id.scrim_behind);
         int scrimBehindIndex = Math.max(root.indexOfChild(scrimBehind), 0);
-        root.addView(mPulseViewController.getPulseView(), scrimBehindIndex,
+        root.addView(mMediaViewController.getMediaArtScrim(), scrimBehindIndex,
+                new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Pulse sits right below the lock screen scrim and above the media art scrim
+        root.addView(mPulseViewController.getPulseView(), scrimBehindIndex + 1,
                 new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));

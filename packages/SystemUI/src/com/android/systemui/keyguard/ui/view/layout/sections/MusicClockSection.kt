@@ -27,6 +27,7 @@ import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.media.MEDIA_ART_STYLE_CONCEPT
 import com.android.systemui.media.MediaArtInteractor
+import com.android.systemui.media.MediaViewController
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.res.R
 import com.android.systemui.util.Utils
@@ -46,14 +47,15 @@ import kotlinx.coroutines.launch
 
 /**
  * Lunaris Music Clock (07753942a4fc). Lunaris drives it from its own lockscreen media art
- * controller (MediaViewController.musicClockVisible: framed album / fade blur filter). Axion draws
- * the lockscreen media art with MediaArtInteractor, where the "Concept" style is the album card
- * over the blurred art, so that style counts as the layered filter here (same as the LSPosed
- * Axion Clock Lite module). The settings keys are the Lunaris ones.
+ * controller (MediaViewController.musicClockVisible: framed album / fade blur filter), which is
+ * ported too and used here. Axion also draws lockscreen media art with MediaArtInteractor, where
+ * the "Concept" style is the album card over the blurred art, so that style shows the clock as
+ * well (same as the LSPosed Axion Clock Lite module). The settings keys are the Lunaris ones.
  */
 @SysUISingleton
 class MusicClockSection @Inject constructor(
     private val mediaArt: MediaArtInteractor,
+    private val media: MediaViewController,
     private val power: PowerInteractor,
     private val systemSettings: SystemSettings,
     private val clocks: KeyguardClockViewModel,
@@ -83,11 +85,17 @@ class MusicClockSection @Inject constructor(
             .map { readSettings() }
             .distinctUntilChanged()
 
-    /** MediaViewController.updateMusicClock, with the Axion media art state. */
+    /** MediaViewController.musicClockVisible, or the Axion media art in the Concept style. */
     private val musicClockVisible: Flow<Boolean> =
-        combine(settings, mediaArt.uiState, power.isInteractive) { s, art, interactive ->
-            s.enabled && interactive && art.isEnabled && art.isVisible && !art.isDozing &&
-                art.artStyle == MEDIA_ART_STYLE_CONCEPT && art.artworkDrawable != null
+        combine(
+            settings,
+            mediaArt.uiState,
+            power.isInteractive,
+            media.musicClockVisible,
+        ) { s, art, interactive, lunarisVisible ->
+            lunarisVisible || s.enabled && interactive && art.isEnabled && art.isVisible &&
+                !art.isDozing && art.artStyle == MEDIA_ART_STYLE_CONCEPT &&
+                art.artworkDrawable != null
         }.distinctUntilChanged()
 
     private fun readSettings(): MusicClockSettings {
@@ -134,7 +142,8 @@ class MusicClockSection @Inject constructor(
     }
 
     private fun refreshPosition() {
-        clock ?: return
+        val view = clock ?: return
+        media.setMusicClockBottom(if (view.visibility == View.VISIBLE) view.reservedBottom else 0)
         blueprint.get().refreshBlueprint()
     }
 
@@ -151,6 +160,7 @@ class MusicClockSection @Inject constructor(
             setVisibilityMode(id, ConstraintSet.VISIBILITY_MODE_IGNORE)
 
             if (view.visibility == View.VISIBLE) {
+                media.setMusicClockBottom(view.reservedBottom)
                 val placeholder = R.id.nssl_placeholder
                 val layout = getConstraint(placeholder)?.layout ?: return
                 val anchor = layout.topToBottom
@@ -174,6 +184,7 @@ class MusicClockSection @Inject constructor(
         constraintLayout.findViewById<View>(R.id.music_clock_notification_barrier)
             ?.let(constraintLayout::removeView)
         clock?.onDimensionsChanged = null
+        media.setMusicClockBottom(0)
         clock?.let(constraintLayout::removeView)
         clock = null
     }
@@ -189,6 +200,7 @@ class MusicClockSection @Inject constructor(
                 (clockLayout.offsetDp * resources.displayMetrics.density).roundToInt()
         var rowHeight = 0
             private set
+        val reservedBottom: Int get() = topMargin + rowHeight + spacing
 
         init {
             id = R.id.music_clock

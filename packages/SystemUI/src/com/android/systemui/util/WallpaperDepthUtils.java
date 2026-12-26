@@ -55,6 +55,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
 
 import com.android.systemui.Dependency;
 import com.android.systemui.broadcast.BroadcastDispatcher;
+import com.android.systemui.media.MediaViewController;
 import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.LightRevealScrim;
@@ -635,8 +636,10 @@ public class WallpaperDepthUtils {
     }
 
     private boolean canShowWallpaperLayers() {
-        // Axion: the Lunaris lock screen album art (media/MediaViewController) is not ported.
-        boolean albumArtVisible = false;
+        MediaViewController mediaViewController =
+                MediaViewController.getOrNull();
+        boolean albumArtVisible = mediaViewController != null
+                && mediaViewController.albumArtVisible();
         return mLockScreenSubject != null
                 && isDWallpaperEnabled()
                 && mWallpaperLoaded
