@@ -25,13 +25,21 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.database.ContentObserver;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.UserHandle;
+import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
 import android.util.AttributeSet;
 import android.util.IndentingPrintWriter;
 import android.util.MathUtils;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -70,6 +78,9 @@ import com.android.systemui.statusbar.phone.NotificationIconContainer;
 import com.android.systemui.util.DumpUtilsKt;
 
 import java.io.PrintWriter;
+import java.util.HashSet;
+import java.util.HashMap;
+import java.util.function.Consumer;
 
 /**
  * A notification shelf view that is placed inside the notification scroller. It manages the
@@ -79,6 +90,7 @@ public class NotificationShelf extends ActivatableNotificationView {
 
     private static final int TAG_CONTINUOUS_CLIPPING = R.id.continuous_clipping_tag;
     private static final String TAG = "NotificationShelf";
+    private static final int MOTO_COMPACT_MAX_ICONS = 7;
 
     // More extreme version of SLOW_OUT_LINEAR_IN which keeps the icon nearly invisible until after
     // the next icon has translated out of the way, to avoid overlapping.
@@ -114,6 +126,15 @@ public class NotificationShelf extends ActivatableNotificationView {
     private boolean mCanInteract;
     private NotificationStackScrollLayout mHostLayout;
     private NotificationRoundnessManager mRoundnessManager;
+    private ContentObserver mNotificationDesignObserver;
+    private boolean mMotoCompactNotificationsEnabled;
+    private boolean mMotoCompactDesign;
+    private int mMotoCompactIconSpacing;
+    private final HashSet<String> mMotoCompactApps = new HashSet<>();
+    private Consumer<StatusBarIconView> mMotoIconClickListener;
+    private final HashMap<String, CharSequence> mMotoAppLabels = new HashMap<>();
+    private float mMotoTouchX = Float.NaN;
+    private float mMotoTouchY = Float.NaN;
 
     public NotificationShelf(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -141,6 +162,7 @@ public class NotificationShelf extends ActivatableNotificationView {
         mShelfIcons.setIsStaticLayout(false);
         requestRoundness(/* top = */ 1f, /* bottom = */ 1f, BASE_VALUE, /* animate = */ false);
         updateResources();
+        registerNotificationDesignObserver();
     }
 
     public void bind(AmbientState ambientState, NotificationStackScrollLayout hostLayout,
@@ -155,6 +177,8 @@ public class NotificationShelf extends ActivatableNotificationView {
         mStatusBarHeight = SystemBarUtils.getStatusBarHeight(mContext);
         mPaddingBetweenElements = res.getDimensionPixelSize(R.dimen.notification_divider_height);
         mMaxIconsOnLockscreen = res.getInteger(R.integer.max_notif_icons_on_lockscreen);
+        mMotoCompactIconSpacing = res.getDimensionPixelSize(
+                R.dimen.moto_compact_notification_icon_spacing);
 
         ViewGroup.LayoutParams layoutParams = getLayoutParams();
         final int newShelfHeight = res.getDimensionPixelOffset(R.dimen.notification_shelf_height);
@@ -175,12 +199,188 @@ public class NotificationShelf extends ActivatableNotificationView {
         if (!mShowNotificationShelf) {
             setVisibility(GONE);
         }
+        updateNotificationDesignSettings();
+        mShelfIcons.setIconSpacing(mMotoCompactDesign ? mMotoCompactIconSpacing : 0);
     }
 
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        mMotoAppLabels.clear();
         updateResources();
+    }
+
+    private void registerNotificationDesignObserver() {
+        if (!NotificationMinimalism.isEnabled()) {
+            return;
+        }
+        mNotificationDesignObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                updateNotificationDesignSettings();
+                if (mAmbientState != null && mHostLayout != null) {
+                    updateAppearance();
+                }
+            }
+        };
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.LOCK_SCREEN_MOTO_COMPACT_NOTIFICATIONS),
+                false, mNotificationDesignObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.LOCK_SCREEN_NOTIFICATION_MINIMALISM),
+                false, mNotificationDesignObserver, UserHandle.USER_ALL);
+    }
+
+    public void destroy() {
+        if (mNotificationDesignObserver != null) {
+            mContext.getContentResolver().unregisterContentObserver(mNotificationDesignObserver);
+            mNotificationDesignObserver = null;
+        }
+    }
+
+    private void updateNotificationDesignSettings() {
+        applyAlignToCenterToChildren();
+        final boolean wasEnabled = mMotoCompactNotificationsEnabled;
+        mMotoCompactNotificationsEnabled = NotificationMinimalism.isEnabled()
+                && Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                        Settings.Secure.LOCK_SCREEN_NOTIFICATION_MINIMALISM, 1,
+                        UserHandle.USER_CURRENT) == 1
+                && Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                        Settings.Secure.LOCK_SCREEN_MOTO_COMPACT_NOTIFICATIONS, 0,
+                        UserHandle.USER_CURRENT) == 1;
+        if (wasEnabled != mMotoCompactNotificationsEnabled && mHostLayout != null) {
+            mHostLayout.onMotoCompactDesignChanged();
+        }
+    }
+
+    public boolean isMotoCompactDesignEnabled() {
+        return mMotoCompactNotificationsEnabled;
+    }
+
+    public void onUserChanged() {
+        mMotoAppLabels.clear();
+        updateNotificationDesignSettings();
+    }
+
+    private void updateMotoCompactDesign() {
+        final boolean enabled = mHostLayout.isMotoCompactDesignActive();
+        if (mMotoCompactDesign != enabled) {
+            mMotoCompactDesign = enabled;
+            mShelfIcons.setIconSpacing(enabled ? mMotoCompactIconSpacing : 0);
+            mShelfIcons.setUseVisibleIconCount(enabled);
+            mBackgroundNormal.setMotoIconContainer(enabled ? mShelfIcons : null);
+            applyAlignToCenterToChildren();
+            if (!enabled) {
+                mHostLayout.clearMotoCompactSelection();
+                for (int i = 0; i < mShelfIcons.getChildCount(); i++) {
+                    View icon = mShelfIcons.getChildAt(i);
+                    icon.setOnClickListener(null);
+                    icon.setClickable(false);
+                    icon.setFocusable(false);
+                    icon.setSelected(false);
+                }
+            }
+            updateOutline();
+        }
+    }
+
+    public void setMotoIconClickListener(Consumer<StatusBarIconView> listener) {
+        mMotoIconClickListener = listener;
+    }
+
+    public void onMotoIconClicked(StatusBarIconView icon) {
+        if (mMotoCompactDesign && mInteractive
+                && icon.getVisibleState() == StatusBarIconView.STATE_ICON) {
+            mHostLayout.toggleMotoCompactApp(icon.getNotification());
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            mMotoTouchX = event.getX();
+            mMotoTouchY = event.getY();
+        }
+        return super.onTouchEvent(event);
+    }
+
+    /** Include the circular background in each icon's touch target. */
+    public StatusBarIconView getTouchedMotoIcon() {
+        final float x = mMotoTouchX;
+        final float y = mMotoTouchY;
+        mMotoTouchX = Float.NaN;
+        mMotoTouchY = Float.NaN;
+        if (!mMotoCompactDesign) return null;
+        final float radius = getResources().getDimension(
+                R.dimen.moto_compact_notification_background_size) / 2f;
+        for (int i = 0; i < mShelfIcons.getChildCount(); i++) {
+            if (mShelfIcons.getChildAt(i) instanceof StatusBarIconView icon
+                    && icon.getVisibleState() != StatusBarIconView.STATE_HIDDEN) {
+                float dx = x - (mShelfIcons.getX() + icon.getX() + icon.getWidth() / 2f);
+                float dy = y - (mShelfIcons.getY() + icon.getY() + icon.getHeight() / 2f);
+                if (dx * dx + dy * dy <= radius * radius) return icon;
+            }
+        }
+        return null;
+    }
+
+    private int updateMotoCompactIcons() {
+        mMotoCompactApps.clear();
+        for (int i = 0; i < mShelfIcons.getChildCount(); i++) {
+            if (mShelfIcons.getChildAt(i) instanceof StatusBarIconView icon) {
+                NotificationIconContainer.IconState state = getIconState(icon);
+                state.hidden = true;
+                state.iconAppearAmount = 0f;
+                state.setAlpha(0f);
+                icon.setSelected(false);
+            }
+        }
+        for (int i = 0; i < getHostLayoutChildCount(); i++) {
+            if (!(getHostLayoutChildAt(i) instanceof ExpandableNotificationRow row)
+                    || row.getVisibility() == GONE) continue;
+            final StatusBarIconView icon = row.getShelfIcon();
+            if (icon == null || getIconState(icon) == null) continue;
+            final StatusBarNotification notification = icon.getNotification();
+            if (notification == null || !mMotoCompactApps.add(
+                    notification.getUserId() + ":" + notification.getPackageName())) continue;
+            NotificationIconContainer.IconState state = getIconState(icon);
+            state.hidden = false;
+            state.iconAppearAmount = 1f;
+            state.setAlpha(1f);
+            state.setYTranslation(0f);
+            state.setScaleX(1f);
+            state.setScaleY(1f);
+            icon.setSelected(mHostLayout.isMotoCompactAppSelected(notification));
+            // Expose the app name, not potentially redacted notification text, to accessibility.
+            final String packageName = notification.getPackageName();
+            CharSequence label = mMotoAppLabels.get(packageName);
+            if (label == null) {
+                try {
+                    PackageManager pm = mContext.getPackageManager();
+                    label = pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0));
+                } catch (PackageManager.NameNotFoundException e) {
+                    label = packageName;
+                }
+                mMotoAppLabels.put(packageName, label);
+            }
+            icon.setContentDescription(label);
+            if (!icon.hasOnClickListeners()) {
+                icon.setOnClickListener(view -> {
+                    if (mMotoIconClickListener != null) mMotoIconClickListener.accept(icon);
+                });
+            }
+        }
+        return mMotoCompactApps.size();
+    }
+
+    private void applyAlignToCenterToChildren() {
+        if (mShelfIcons instanceof NotificationShelfIconContainer) {
+            ((NotificationShelfIconContainer) mShelfIcons).setAlignToCenter(mMotoCompactDesign);
+        }
+    }
+
+    private boolean isShelfCentered() {
+        return isClockAlignedCenter() || mMotoCompactDesign;
     }
 
     @Override
@@ -284,7 +484,8 @@ public class NotificationShelf extends ActivatableNotificationView {
             }
             viewState.hideSensitive = false;
             viewState.setXTranslation(getTranslationX());
-            viewState.hasItemsInStableShelf = lastViewState.inShelf;
+            final boolean motoCompact = mHostLayout.isMotoCompactDesignActive();
+            viewState.hasItemsInStableShelf = lastViewState.inShelf || motoCompact;
             viewState.firstViewInShelf = algorithmState.firstViewInShelf;
             if (mNotGoneIndex != -1) {
                 viewState.notGoneIndex = Math.min(viewState.notGoneIndex, mNotGoneIndex);
@@ -292,7 +493,7 @@ public class NotificationShelf extends ActivatableNotificationView {
 
             viewState.hidden = !mAmbientState.isShadeExpanded()
                     || mAmbientState.isPulsing()
-                    || algorithmState.firstViewInShelf == null;
+                    || (!motoCompact && algorithmState.firstViewInShelf == null);
 
             final int indexOfFirstViewInShelf = algorithmState.visibleChildren.indexOf(
                     algorithmState.firstViewInShelf);
@@ -346,7 +547,7 @@ public class NotificationShelf extends ActivatableNotificationView {
     public void setBackgroundWidth(int width) {
         super.setBackgroundWidth(width);
         if (mBackgroundNormal != null) {
-            final boolean centerAligned = isClockAlignedCenter();
+            final boolean centerAligned = isShelfCentered();
             mBackgroundNormal.setAlignCenter(centerAligned);
             mBackgroundNormal.setAlignToEnd(centerAligned ? false : shouldAlignShelfToEnd());
             mBackgroundNormal.setTranslationX(centerAligned ? getShelfLeftBound() : 0f);
@@ -402,7 +603,7 @@ public class NotificationShelf extends ActivatableNotificationView {
     public boolean pointInView(float localX, float localY, float slop) {
         final float left, right;
 
-        if (NotificationMinimalism.isEnabled() || isAlignedToRight() || isClockAlignedCenter()) {
+        if (NotificationMinimalism.isEnabled() || isAlignedToRight() || isShelfCentered()) {
             left = getShelfLeftBound();
             right = getShelfRightBound();
         } else {
@@ -424,7 +625,7 @@ public class NotificationShelf extends ActivatableNotificationView {
      */
     @VisibleForTesting
     public float getShelfLeftBound() {
-        if (isClockAlignedCenter()) {
+        if (isShelfCentered()) {
             return Math.max((getWidth() - getActualWidth()) / 2.0f, 0);
         }
         if (isAlignedToRight()) {
@@ -439,7 +640,7 @@ public class NotificationShelf extends ActivatableNotificationView {
      */
     @VisibleForTesting
     public float getShelfRightBound() {
-        if (isClockAlignedCenter()) {
+        if (isShelfCentered()) {
             return getShelfLeftBound() + getActualWidth();
         }
         if (isAlignedToRight()) {
@@ -520,6 +721,7 @@ public class NotificationShelf extends ActivatableNotificationView {
         if (!mShowNotificationShelf) {
             return;
         }
+        updateMotoCompactDesign();
         mShelfIcons.resetViewStates();
         float shelfStart = getTranslationY();
         float numViewsInShelf = 0.0f;
@@ -610,6 +812,10 @@ public class NotificationShelf extends ActivatableNotificationView {
 
         clipTransientViews();
 
+        if (mMotoCompactDesign) {
+            numViewsInShelf = updateMotoCompactIcons();
+        }
+
         setClipTopAmount(clipTopAmount);
 
         boolean isHidden = getViewState().hidden
@@ -621,8 +827,14 @@ public class NotificationShelf extends ActivatableNotificationView {
                 mAmbientState.getFractionToShade());
 
         if (mAmbientState.isOnKeyguard()) {
-            float numViews = MathUtils.min(numViewsInShelf, mMaxIconsOnLockscreen + 1);
+            // Reserve the final slot for the overflow dot when more notifications are present.
+            final int maxSlots = mMotoCompactDesign
+                    ? MOTO_COMPACT_MAX_ICONS : mMaxIconsOnLockscreen + 1;
+            float numViews = MathUtils.min(numViewsInShelf, maxSlots);
             float shortestWidth = mShelfIcons.calculateWidthFor(numViews);
+            if (mMotoCompactDesign) {
+                shortestWidth = Math.min(shortestWidth, getWidth());
+            }
             float actualWidth = MathUtils.lerp(shortestWidth, getWidth(), fractionToShade);
             setActualWidth(actualWidth);
         } else {
@@ -633,6 +845,19 @@ public class NotificationShelf extends ActivatableNotificationView {
         setVisibility(isHidden ? View.INVISIBLE : View.VISIBLE);
         mShelfIcons.calculateIconXTranslations();
         mShelfIcons.applyIconStates();
+        if (mMotoCompactDesign) {
+            for (int i = 0; i < mShelfIcons.getChildCount(); i++) {
+                if (mShelfIcons.getChildAt(i) instanceof StatusBarIconView icon) {
+                    final boolean visible = icon.getVisibleState() != StatusBarIconView.STATE_HIDDEN;
+                    icon.setClickable(visible && mInteractive);
+                    icon.setFocusable(visible && mInteractive);
+                    if (icon.isSelected()) {
+                        icon.setStaticDrawableColor(mContext.getColor(
+                                com.android.internal.R.color.materialColorOnPrimary));
+                    }
+                }
+            }
+        }
         for (int i = 0; i < getHostLayoutChildCount(); i++) {
             View child = getHostLayoutChildAt(i);
             if (!(child instanceof ExpandableNotificationRow row)
@@ -1064,7 +1289,7 @@ public class NotificationShelf extends ActivatableNotificationView {
 
     @Override
     protected boolean needsOutline() {
-        return !mHideBackground && super.needsOutline();
+        return !mHideBackground && !mMotoCompactDesign && super.needsOutline();
     }
 
 
@@ -1109,6 +1334,15 @@ public class NotificationShelf extends ActivatableNotificationView {
         setFocusable(mInteractive);
         setImportantForAccessibility(mInteractive ? View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (mMotoCompactDesign) {
+            for (int i = 0; i < mShelfIcons.getChildCount(); i++) {
+                if (mShelfIcons.getChildAt(i) instanceof StatusBarIconView icon) {
+                    boolean visible = icon.getVisibleState() != StatusBarIconView.STATE_HIDDEN;
+                    icon.setClickable(visible && mInteractive);
+                    icon.setFocusable(visible && mInteractive);
+                }
+            }
+        }
     }
 
     @Override

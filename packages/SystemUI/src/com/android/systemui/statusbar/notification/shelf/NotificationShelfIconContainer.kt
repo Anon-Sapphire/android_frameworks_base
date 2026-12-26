@@ -33,6 +33,9 @@ constructor(context: Context, attrs: AttributeSet? = null) :
     /** Whether the notification shelf is aligned to end. */
     var alignToEnd = false
 
+    /** Whether the notification shelf is in center-alignment mode. */
+    var alignToCenter = false
+
     /**
      * @return The left boundary (not the RTL compatible start) of the area that icons can be added.
      */
@@ -105,11 +108,13 @@ constructor(context: Context, attrs: AttributeSet? = null) :
         }
 
     private val isAlignedToCenter: Boolean
-        get() = shouldCenterIcons()
+        get() = alignToCenter || shouldCenterIcons()
 
     private val centeredShelfStart: Float
         get() = max((width - actualWidth) / 2f, 0f)
 
     private val usesShortShelfAlignment: Boolean
-        get() = NotificationMinimalism.isEnabled || shouldAlignIconsEnd() || shouldCenterIcons()
+        get() =
+            NotificationMinimalism.isEnabled || shouldAlignIconsEnd() || alignToCenter ||
+                shouldCenterIcons()
 }
