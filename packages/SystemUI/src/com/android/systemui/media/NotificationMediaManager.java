@@ -372,6 +372,8 @@ public class NotificationMediaManager implements Dumpable {
             for (int i = 0; i < callbacks.size(); i++) {
                 callbacks.get(i).onPrimaryMetadataOrStateChanged(mMediaMetadata, state);
             }
+            LunarisMediaSessionManager.Companion.get().onMetadataChanged(mMediaMetadata);
+            LunarisMediaSessionManager.Companion.get().onPlaybackStateChanged(state);
         });
     }
 
