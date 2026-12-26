@@ -543,6 +543,9 @@ public class NotificationStackScrollLayout
     private int mMotoCompactUserId = UserHandle.USER_NULL;
     private final ArrayList<ExpandableNotificationRow> mMotoCompactExpandedRows = new ArrayList<>();
     private final ArrayList<ExpandableNotificationRow> mMotoCompactPreviewRows = new ArrayList<>();
+    private final MotoCompactNotificationAnimator mMotoCompactAnimator =
+            new MotoCompactNotificationAnimator(this);
+    private StatusBarIconView mMotoCompactIcon;
     private Consumer<Boolean> mMotoCompactPreviewListener;
     /**
      * Limits the number of visible notifications. The remaining are collapsed in the notification
@@ -1760,6 +1763,9 @@ public class NotificationStackScrollLayout
      */
     private void updateChildren() {
         Trace.beginSection("NSSL#updateChildren");
+        if (mMotoCompactPackage != null && !isMotoCompactDesignActive()) {
+            finishMotoCompactSelection();
+        }
         updateScrollStateForAddedChildren();
         mAmbientState.setCurrentScrollVelocity(mScroller.isFinished()
                 ? 0
@@ -3287,7 +3293,8 @@ public class NotificationStackScrollLayout
         // The topPadding can be bigger than the regular padding when qs is expanded, in that
         // state the maxPanelHeight and the contentHeight should be bigger
         setContentHeight(
-                (int) (height + Math.max(getIntrinsicPadding(), getTopPadding()) + mBottomPadding
+                (int) (height + Math.max(getIntrinsicPadding(), getTopPadding())
+                        - getMotoCompactPreviewTopOffset() + mBottomPadding
                         + getSeparateShadeExtraBottomPadding()
                         + updateFixedButtonsRoom()));
         updateScrollability();
@@ -3964,6 +3971,11 @@ public class NotificationStackScrollLayout
         mAnimationsEnabled = animationsEnabled;
         updateNotificationAnimationStates();
         if (!animationsEnabled) {
+            if (mMotoCompactAnimator.isCollapsing()) {
+                finishMotoCompactCollapse();
+            } else {
+                mMotoCompactAnimator.cancel();
+            }
             mSwipedOutViews.clear();
             mChildrenToRemoveAnimated.clear();
             clearTemporaryViewsInGroup(
@@ -4475,13 +4487,14 @@ public class NotificationStackScrollLayout
             return false;
         }
         RectF bounds = mAmbientState.getDrawBounds();
+        final float top = bounds.top - getMotoCompactPreviewTopOffset();
         if (isLockscreenNotificationLayoutActive() && areLockscreenNotificationsBottomAnchored()) {
             // The selected anchor can extend below the default fingerprint boundary.
             final float bottom = Math.max(bounds.bottom,
                     mStackScrollAlgorithm.getLockscreenNotificationStack().getBottom());
-            return x >= bounds.left && x < bounds.right && y >= bounds.top && y < bottom;
+            return x >= bounds.left && x < bounds.right && y >= top && y < bottom;
         }
-        return bounds.contains(x, y);
+        return x >= bounds.left && x < bounds.right && y >= top && y < bounds.bottom;
     }
 
     /**
@@ -4762,6 +4775,9 @@ public class NotificationStackScrollLayout
 
     private void onColorOsRevealStateChanged(boolean active, boolean revealed,
             boolean hideNotificationsOnly) {
+        if (hideNotificationsOnly) {
+            finishMotoCompactSelection();
+        }
         mColorOsRevealAnimator.updateState(active, revealed, hideNotificationsOnly);
         if (active && !revealed && mStackScrollAlgorithm != null) {
             setLockscreenNotificationStackExpanded(false);
@@ -4795,6 +4811,7 @@ public class NotificationStackScrollLayout
         }
         mColorOsOutsideTapPending = false;
         mDynamicBarMediaTouchActive = false;
+        finishMotoCompactSelection();
         mMiuiShadeAnimator.cancel();
         applyPanelSwipeAlpha(1f);
         mAmbientState.setMiuiShadeAnimationEnabled(false);
@@ -6035,7 +6052,7 @@ public class NotificationStackScrollLayout
         }
         mAmbientState.setDozing(dozing);
         if (dozing) {
-            clearMotoCompactSelection();
+            finishMotoCompactSelection();
         }
         setNotificationsDozing(dozing);
         requestChildrenUpdate();
@@ -6826,8 +6843,9 @@ public class NotificationStackScrollLayout
     }
 
     public float getLockscreenNotificationAvailableHeight(float defaultHeight) {
+        final float previewTopOffset = getMotoCompactPreviewTopOffset();
         if (!areLockscreenNotificationsBottomAnchored()) {
-            return defaultHeight;
+            return defaultHeight + previewTopOffset;
         }
         final View root = getRootView();
         root.getLocationOnScreen(mTempInt2);
@@ -6835,15 +6853,33 @@ public class NotificationStackScrollLayout
         getLocationOnScreen(mTempInt2);
         // Exclude the view's animated translation so the anchor follows lock screen transitions.
         final float viewTop = mTempInt2[1] - rootTop - getTranslationY();
-        final float stackTop = SceneContainerFlag.isEnabled()
-                ? mAmbientState.getStackTop() : mAmbientState.getTopPadding();
+        final float stackTop = (SceneContainerFlag.isEnabled()
+                ? mAmbientState.getStackTop() : mAmbientState.getTopPadding()) - previewTopOffset;
         final WindowInsets insets = root.getRootWindowInsets();
         final int bottomInset = insets != null ? insets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).bottom : 0;
         final float height = mStackScrollAlgorithm.getLockscreenNotificationStack()
-                .getAvailableHeight(defaultHeight, root.getHeight(), viewTop, stackTop, bottomInset);
+                .getAvailableHeight(defaultHeight + previewTopOffset, root.getHeight(), viewTop,
+                        stackTop, bottomInset);
         requestChildrenUpdate();
         return height;
+    }
+
+    public float getMotoCompactPreviewTopOffset() {
+        if (!isMotoCompactPreviewVisible()) return 0f;
+        final View root = getRootView();
+        root.getLocationOnScreen(mTempInt2);
+        final int rootTop = mTempInt2[1];
+        getLocationOnScreen(mTempInt2);
+        final float viewTop = mTempInt2[1] - rootTop - getTranslationY();
+        final WindowInsets insets = root.getRootWindowInsets();
+        final int topInset = insets != null ? insets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).top
+                : SystemBarUtils.getStatusBarHeight(mContext);
+        final float previewTop = Math.max(0f, topInset + mPaddingBetweenElements - viewTop);
+        final float stackTop = SceneContainerFlag.isEnabled()
+                ? mAmbientState.getStackTop() : mAmbientState.getTopPadding();
+        return Math.max(0f, stackTop - previewTop);
     }
 
     private void requestAnimateLockscreenNotificationStack() {
@@ -6855,7 +6891,7 @@ public class NotificationStackScrollLayout
     }
 
     void resetLockscreenNotificationStack() {
-        clearMotoCompactSelection();
+        finishMotoCompactSelection();
         mCollapseStackOnTouchUp = false;
         if (mLockscreenStackScroller != null) mLockscreenStackScroller.cancel();
         mStackScrollAlgorithm.getLockscreenNotificationStack().reset();
@@ -6925,28 +6961,48 @@ public class NotificationStackScrollLayout
         }
     }
 
-    public void toggleMotoCompactApp(StatusBarNotification notification) {
+    public void toggleMotoCompactApp(StatusBarIconView icon) {
+        if (icon == null) return;
+        final StatusBarNotification notification = icon.getNotification();
         if (!isMotoCompactDesignActive() || !isLockscreenNotificationLayoutActive()
                 || notification == null) return;
-        final boolean collapse = isMotoCompactAppSelected(notification);
+        if (isMotoCompactAppSelected(notification)) {
+            if (mMotoCompactAnimator.isCollapsing()) {
+                mMotoCompactIcon = icon;
+                mMotoCompactAnimator.start(icon, mMotoCompactPreviewRows, true,
+                        this::finishMotoCompactCollapse);
+            } else {
+                clearMotoCompactSelection();
+            }
+            return;
+        }
+        mMotoCompactAnimator.cancel();
         resetMotoCompactExpandedRows();
-        mMotoCompactPackage = collapse ? null : notification.getPackageName();
-        mMotoCompactUserId = collapse ? UserHandle.USER_NULL : notification.getUserId();
-        if (!collapse) {
-            for (int i = 0; i < getChildCount(); i++) {
-                if (getChildAt(i) instanceof ExpandableNotificationRow row
-                        && row.getVisibility() != GONE && isMotoCompactNotificationSelected(row)) {
-                    mMotoCompactPreviewRows.add(row);
-                    row.setMotoCompactPreview(true);
-                    if (!row.isUserExpanded() && !row.isGroupExpanded()) {
-                        mMotoCompactExpandedRows.add(row);
-                        // The row retains its public/redacted content and normal action handling.
-                        row.setUserExpanded(true, true /* allowChildExpansion */);
-                    }
+        mMotoCompactPackage = notification.getPackageName();
+        mMotoCompactUserId = notification.getUserId();
+        mMotoCompactIcon = icon;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof ExpandableNotificationRow row
+                    && row.getVisibility() != GONE && isMotoCompactNotificationSelected(row)) {
+                mMotoCompactPreviewRows.add(row);
+                row.setMotoCompactPreview(true);
+                if (!row.isUserExpanded() && !row.isGroupExpanded()) {
+                    mMotoCompactExpandedRows.add(row);
+                    row.setUserExpanded(true, true /* allowChildExpansion */);
                 }
             }
         }
+        if (canAnimateMotoCompactPreview()) {
+            mMotoCompactAnimator.start(icon, mMotoCompactPreviewRows, true,
+                    this::finishMotoCompactCollapse);
+        }
         updateMotoCompactPreview();
+    }
+
+    private boolean canAnimateMotoCompactPreview() {
+        return mAnimationsEnabled && ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow()
+                && isMotoCompactDesignActive() && mMotoCompactIcon != null
+                && mMotoCompactIcon.isAttachedToWindow() && !mMotoCompactPreviewRows.isEmpty();
     }
 
     private void resetMotoCompactExpandedRows() {
@@ -6963,6 +7019,27 @@ public class NotificationStackScrollLayout
 
     public void clearMotoCompactSelection() {
         if (mMotoCompactPackage == null) return;
+        if (canAnimateMotoCompactPreview()) {
+            if (!mMotoCompactAnimator.isCollapsing()) {
+                mMotoCompactAnimator.start(mMotoCompactIcon, mMotoCompactPreviewRows, false,
+                        this::finishMotoCompactCollapse);
+            }
+            return;
+        }
+        finishMotoCompactSelection();
+    }
+
+    private void finishMotoCompactCollapse() {
+        for (ExpandableNotificationRow row : mMotoCompactPreviewRows) {
+            if (row.getVisibility() != GONE) row.setVisibility(INVISIBLE);
+        }
+        finishMotoCompactSelection();
+    }
+
+    private void finishMotoCompactSelection() {
+        mMotoCompactAnimator.cancel();
+        mMotoCompactIcon = null;
+        if (mMotoCompactPackage == null) return;
         mMotoCompactPackage = null;
         mMotoCompactUserId = UserHandle.USER_NULL;
         resetMotoCompactExpandedRows();
@@ -6970,7 +7047,7 @@ public class NotificationStackScrollLayout
     }
 
     public void onMotoCompactDesignChanged() {
-        clearMotoCompactSelection();
+        finishMotoCompactSelection();
         updateMotoCompactPreview();
     }
 
@@ -7562,7 +7639,7 @@ public class NotificationStackScrollLayout
         float previousDozeAmount = mAmbientState.getDozeAmount();
         mAmbientState.setDozeAmount(dozeAmount);
         if (dozeAmount > previousDozeAmount) {
-            clearMotoCompactSelection();
+            finishMotoCompactSelection();
             setNotificationsDozing(true);
         } else if (dozeAmount < previousDozeAmount) {
             setNotificationsDozing(false);
@@ -8303,9 +8380,11 @@ public class NotificationStackScrollLayout
         final int colorOsSaveCount = mColorOsRevealAnimator.prepareCanvas(canvas, child);
         final int miuiSaveCount = mMiuiShadeAnimator.prepareCanvas(canvas, child);
         final int swipeSaveCount = preparePanelSwipeCanvas(canvas, child);
+        final int saveCount = mMotoCompactAnimator.prepareCanvas(canvas, child);
         try {
             return drawChildInternal(canvas, child, drawingTime);
         } finally {
+            if (saveCount >= 0) canvas.restoreToCount(saveCount);
             if (swipeSaveCount >= 0) canvas.restoreToCount(swipeSaveCount);
             if (miuiSaveCount >= 0) canvas.restoreToCount(miuiSaveCount);
             if (colorOsSaveCount >= 0) canvas.restoreToCount(colorOsSaveCount);
