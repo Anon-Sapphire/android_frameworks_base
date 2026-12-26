@@ -4399,6 +4399,49 @@ public final class Settings {
          */
         public static final String LS_MEDIA_ART_PIXEL_SIZE = "ls_media_art_pixel_size";
 
+        /**
+         * Double tap on lockscreen to sleep
+         * @hide
+         */
+        public static final String DOUBLE_TAP_SLEEP_LOCKSCREEN = "double_tap_sleep_lockscreen";
+
+        /**
+         * Whether to show remaining charging time on the lockscreen while charging
+         * @hide
+         */
+        @Readable
+        public static final String LOCKSCREEN_CHARGING_TIME = "lockscreen_charging_time";
+
+        /**
+         * Whether to show the battery info on the lockscreen while charging
+         * @hide
+         */
+        public static final String LOCKSCREEN_BATTERY_INFO = "lockscreen_battery_info";
+
+        /**
+         * Whether to enable the ripple animation on fingerprint unlock
+         * @hide
+         */
+        public static final String ENABLE_RIPPLE_EFFECT = "enable_ripple_effect";
+
+        /**
+         * Whether to show power menu on LockScreen
+         * @hide
+         */
+        public static final String LOCKSCREEN_ENABLE_POWER_MENU = "lockscreen_enable_power_menu";
+
+        /**
+         * Whether to vibrate on succesful fingerprint authentication
+         * @hide
+         */
+        public static final String FP_SUCCESS_VIBRATE = "fp_success_vibrate";
+
+        /**
+         * Whether to vibrate on unsuccesful fingerprint authentication
+         * @hide
+         */
+        public static final String FP_ERROR_VIBRATE = "fp_error_vibrate";
+
         // NOTE: If you add new settings here, be sure to add them to
         // com.android.providers.settings.SettingsProtoDumpUtil#dumpProtoSystemSettingsLocked.
 
@@ -9284,6 +9327,18 @@ public final class Settings {
          * @hide
          */
         public static final String LOCKSCREEN_CHARGING_INFO_DETAILS = "lockscreen_charging_info_details";
+
+        /**
+         * Whether to show the emergency call button on the lockscreen.
+         * @hide
+         */
+        public static final String LOCKSCREEN_SHOW_EMERGENCY_BUTTON = "lockscreen_show_emergency_button";
+
+        /**
+         * keyguard scrim
+         * @hide
+         */
+        public static final String KEYGUARD_SCRIM_TRANSPARENT = "keyguard_scrim_transparent";
 
         /**
          * This preference contains the string that shows for owner info on LockScreen.
