@@ -668,6 +668,15 @@ public class NotificationShadeWindowViewController implements Dumpable {
                             return true;
                         }
 
+                        // Separate shade, iOS style: a pull that started on the Control Center
+                        // side goes to QS over the lock screen, not to the drag down helper.
+                        if (mStatusBarStateController.getState() == KEYGUARD
+                                && ev.getActionMasked() != MotionEvent.ACTION_DOWN
+                                && mQuickSettingsController.isKeyguardQuickPanelGesture(
+                                        ev.getDownTime())) {
+                            return didNotificationPanelInterceptEvent(ev);
+                        }
+
                         // This handles drag down over lockscreen
                         boolean result = mDragDownHelper.onInterceptTouchEvent(ev);
                         if (result) {

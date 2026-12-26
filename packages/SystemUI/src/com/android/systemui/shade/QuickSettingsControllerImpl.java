@@ -321,6 +321,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private boolean mPanelSwipeInProgress;
     private long mSeparateShadeGestureDownTime = -1L;
     private boolean mSeparateShadeGesturePending;
+    /** Down time of a lock screen pull that started on the Control Center side, or -1. */
+    private long mKeyguardQuickPanelDownTime = -1;
     private boolean mSeparateShadeGestureOpensQs;
 
     private final Region mInterceptRegion = new Region();
@@ -616,7 +618,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private void updateNotificationStackVisibility() {
         if (isMistQsEnabled()) {
-            boolean qsPanelOpen = mBarState == StatusBarState.SHADE
+            boolean qsPanelOpen = (mBarState == StatusBarState.SHADE
+                    || (mBarState == KEYGUARD && isMistSeparateShade()))
                     && (getFullyExpanded() || (isMistSeparateShade() && getExpanded()));
             mNotificationStackScrollLayoutController.setQuickQsHidden(
                     !mSplitShadeEnabled && (isExpandImmediate() || qsPanelOpen));
@@ -626,7 +629,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             return;
         }
         mNotificationStackScrollLayoutController.setQuickQsHidden(isExpandImmediate()
-                || (mBarState == StatusBarState.SHADE && (mFullyExpanded || getExpanded())));
+                || ((mBarState == StatusBarState.SHADE || mBarState == KEYGUARD)
+                        && (mFullyExpanded || getExpanded())));
     }
 
     @VisibleForTesting
@@ -1013,6 +1017,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 || (isSeparateNotificationShade() || isMistSeparateNotificationShade())) {
             return false;
         }
+        if (keyguardShowing && yDiff > 0 && mKeyguardQuickPanelDownTime != -1) {
+            // Separate shade, iOS style: a pull that started on the Control Center side of
+            // the lock screen opens QS over the lock screen instead of the notifications.
+            return true;
+        }
         if (getExpanded() && yDiff < 0 && mAxQsShadePolicy.isSeparateShade()
                 && mBarState == StatusBarState.SHADE) {
             return false;
@@ -1332,6 +1341,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
      */
     void initDownStates(MotionEvent event, boolean collapsedOnDown, boolean isSynthesizedDown) {
         setCollapsedOnDown(collapsedOnDown);
+        mKeyguardQuickPanelDownTime = isKeyguardQuickPanelDown(event, isSynthesizedDown)
+                ? event.getDownTime() : -1;
         if (mSeparateShadeGestureDownTime == event.getDownTime()) {
             return;
         }
@@ -1346,9 +1357,28 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mSeparateShadeGestureOpensQs = mSeparateShadeGesturePending
                 && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(),
                         mResources.getDisplayMetrics().widthPixels);
-        Log.d("AxShadeSide", "down rawX=" + event.getRawX() + " collapsed=" + collapsedOnDown
-                + " frac=" + mShadeExpandedFraction + " pending=" + mSeparateShadeGesturePending
-                + " qs=" + mSeparateShadeGestureOpensQs + " synth=" + isSynthesizedDown);
+    }
+
+    /**
+     * Separate shade on the lock screen (not dozing, QS allowed there): a pull starting on the
+     * Control Center half opens QS, the other half keeps opening the notifications.
+     */
+    private boolean isKeyguardQuickPanelDown(MotionEvent event, boolean isSynthesizedDown) {
+        if (event.getActionMasked() != MotionEvent.ACTION_DOWN || isSynthesizedDown || mDozing
+                || mBarState != KEYGUARD || mSplitShadeEnabled
+                || (!mAxQsShadePolicy.isSeparateShade() && !isMistSeparateShade())
+                || !isExpansionEnabled() || mKeyguardBypassController.getBypassEnabled()) {
+            return false;
+        }
+        final float screenW = mResources.getDisplayMetrics().widthPixels;
+        return screenW > 0f
+                && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(), screenW);
+    }
+
+    @Override
+    public boolean isKeyguardQuickPanelGesture(long downTime) {
+        return mKeyguardQuickPanelDownTime != -1 && mKeyguardQuickPanelDownTime == downTime
+                && mBarState == KEYGUARD && !mDozing && isExpansionEnabled();
     }
 
     void setShadeExpansion(float expandedHeight, float expandedFraction) {
@@ -2235,8 +2265,6 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         final float screenW = mResources.getDisplayMetrics().widthPixels;
         final boolean openQs = screenW > 0f
                 && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(), screenW);
-        Log.d("AxShadeSide", "launcher pull action=" + event.getActionMasked()
-                + " rawX=" + event.getRawX() + " qs=" + openQs);
         prepareSeparateShade(openQs);
     }
 

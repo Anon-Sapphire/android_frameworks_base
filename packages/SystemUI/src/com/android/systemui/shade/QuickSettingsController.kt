@@ -50,4 +50,10 @@ interface QuickSettingsController {
     fun calculatePanelHeightExpanded(stackScrollerPadding: Int): Int
 
     fun setPanelExpanded(panelExpanded: Boolean)
+
+    /**
+     * Separate shade: whether the touch gesture with this down time started on the Control
+     * Center side of the lock screen, so it should open QS and not the notification shade.
+     */
+    fun isKeyguardQuickPanelGesture(downTime: Long): Boolean = false
 }
