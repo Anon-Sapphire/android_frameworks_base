@@ -33,7 +33,10 @@ import android.annotation.IntDef;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Color;
+import android.database.ContentObserver;
 import android.os.Handler;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.util.Log;
 import android.util.MathUtils;
 import android.util.Pair;
@@ -241,6 +244,9 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     private final DockManager mDockManager;
     private final KeyguardVisibilityCallback mKeyguardVisibilityCallback;
     private final Handler mHandler;
+
+    /** Void Lab / Lunaris "keyguard_scrim_transparent", cached: applyState runs per frame. */
+    private boolean mKeyguardScrimTransparent = true;
     private final ScreenOffAnimationController mScreenOffAnimationController;
     private final KeyguardUnlockAnimationController mKeyguardUnlockAnimationController;
     private final StatusBarKeyguardViewManager mStatusBarKeyguardViewManager;
@@ -450,6 +456,27 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         mKeyguardTransitionInteractor = keyguardTransitionInteractor;
         mKeyguardInteractor = keyguardInteractor;
         mMainDispatcher = mainDispatcher;
+
+        final ContentObserver keyguardScrimObserver = new ContentObserver(mHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                updateKeyguardScrimTransparent();
+                if (mScrimBehind != null) {
+                    applyAndDispatchState();
+                }
+            }
+        };
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.KEYGUARD_SCRIM_TRANSPARENT),
+                false, keyguardScrimObserver, UserHandle.USER_ALL);
+        updateKeyguardScrimTransparent();
+    }
+
+    private void updateKeyguardScrimTransparent() {
+        mKeyguardScrimTransparent = Settings.Secure.getIntForUser(
+                mContext.getContentResolver(),
+                Settings.Secure.KEYGUARD_SCRIM_TRANSPARENT,
+                1, UserHandle.USER_CURRENT) != 0;
     }
 
     /**
@@ -1117,6 +1144,14 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             Pair<Integer, Float> result = calculateBackStateForState(mState);
             int behindTint = result.first;
             float behindAlpha = result.second;
+
+            if (mState == ScrimState.KEYGUARD && mKeyguardScrimTransparent) {
+                if (mQsExpansion == 0) {
+                    behindAlpha = 0.0f;
+                    behindTint = Color.TRANSPARENT;
+                }
+            }
+
             if (mTransitionToFullShadeProgress > 0.0f) {
                 Pair<Integer, Float> shadeResult = calculateBackStateForState(
                         ScrimState.SHADE_LOCKED);
@@ -1815,6 +1850,14 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         public void onKeyguardVisibilityChanged(boolean visible) {
             mNeedsDrawableColorUpdate = true;
             scheduleUpdate();
+        }
+
+        @Override
+        public void onUserSwitchComplete(int userId) {
+            updateKeyguardScrimTransparent();
+            if (mScrimBehind != null) {
+                applyAndDispatchState();
+            }
         }
     }
 }
