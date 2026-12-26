@@ -16,7 +16,7 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
         void onPose(float horizontal, float vertical, float scale);
     }
 
-    public static final float OVERSCAN = 1.08f;
+    public static final float OVERSCAN = 1.12f;
     private static final float THRESHOLD = 0.002f;
     // Sensor noise below this is ignored while the pose is at rest, so a phone lying still
     // does not redraw the wallpaper on every sensor event.
