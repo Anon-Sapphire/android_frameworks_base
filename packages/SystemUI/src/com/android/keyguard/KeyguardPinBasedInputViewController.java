@@ -269,12 +269,20 @@ public abstract class KeyguardPinBasedInputViewController<T extends KeyguardPinB
     @Override
     public void onResume(int reason) {
         super.onResume(reason);
+        mView.applyAxStyle(AxIosBouncerStyle.read(getContext()));
         // It's possible to reach a state here where mPasswordEntry believes it is focused
         // but it is not actually focused. This state will prevent the view from gaining focus,
         // as requestFocus will no-op since the focus flag is already set. By clearing focus first,
         // it's guaranteed that the view has focus.
         mPasswordEntry.clearFocus();
         mPasswordEntry.requestFocus();
+    }
+
+    @Override
+    public void startAppearAnimation() {
+        // Axion: pick up the iOS 26 glass bouncer setting before the keys animate in.
+        mView.applyAxStyle(AxIosBouncerStyle.read(getContext()));
+        super.startAppearAnimation();
     }
 
     @Override

@@ -38,10 +38,15 @@ import android.animation.ValueAnimator;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Trace;
 import android.util.AttributeSet;
+import android.util.TypedValue;
+import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimationControlListener;
 import android.view.WindowInsetsAnimationController;
@@ -74,6 +79,17 @@ public class KeyguardPasswordView extends KeyguardAbsKeyInputView {
     private int mLastDevicePosture = DEVICE_POSTURE_UNKNOWN;
     private static final int[] DISABLE_STATE_SET = {-android.R.attr.state_enabled};
     private static final int[] ENABLE_STATE_SET = {android.R.attr.state_enabled};
+
+    // Axion iOS 26 glass bouncer: the field becomes a glass pill with big dots and a blue caret.
+    private AxIosBouncerStyle mAxStyle = AxIosBouncerStyle.OFF;
+    private boolean mAxStockSaved;
+    private Drawable mStockEntryBackground;
+    private Drawable mStockEntryCursor;
+    private ColorStateList mStockEntryTextColors;
+    private float mStockEntryTextSize;
+    private float mStockEntryLetterSpacing;
+    private int mStockEntryMinHeight;
+    private final int[] mStockEntryPadding = new int[4];
 
     public KeyguardPasswordView(Context context) {
         this(context, null);
@@ -194,8 +210,78 @@ public class KeyguardPasswordView extends KeyguardAbsKeyInputView {
         return LockscreenCredential.createPasswordOrNone(mPasswordEntry.getText());
     }
 
+    /**
+     * Axion: apply (or remove) the iOS 26 glass password field. The system keyboard stays as
+     * it is. No-op when the style did not change.
+     */
+    void applyAxStyle(AxIosBouncerStyle style) {
+        if (style == null) style = AxIosBouncerStyle.OFF;
+        if (style.equals(mAxStyle)) return;
+        mAxStyle = style;
+        final float d = getResources().getDisplayMetrics().density;
+        if (style.enabled) {
+            if (!mAxStockSaved) {
+                mStockEntryBackground = mPasswordEntry.getBackground();
+                mStockEntryCursor = mPasswordEntry.getTextCursorDrawable();
+                mStockEntryTextColors = mPasswordEntry.getTextColors();
+                mStockEntryTextSize = mPasswordEntry.getTextSize();
+                mStockEntryLetterSpacing = mPasswordEntry.getLetterSpacing();
+                mStockEntryMinHeight = mPasswordEntry.getMinHeight();
+                mStockEntryPadding[0] = mPasswordEntry.getPaddingLeft();
+                mStockEntryPadding[1] = mPasswordEntry.getPaddingTop();
+                mStockEntryPadding[2] = mPasswordEntry.getPaddingRight();
+                mStockEntryPadding[3] = mPasswordEntry.getPaddingBottom();
+                mAxStockSaved = true;
+            }
+            GradientDrawable pill = new GradientDrawable();
+            pill.setShape(GradientDrawable.RECTANGLE);
+            pill.setCornerRadius(25f * d);
+            pill.setColor(style.fieldTint());
+            pill.setStroke(Math.max(1, Math.round(0.8f * d)), 0x59FFFFFF);
+            mPasswordEntry.setBackgroundTintList(null);
+            mPasswordEntry.setBackground(pill);
+            GradientDrawable caret = new GradientDrawable();
+            caret.setColor(0xFF0A84FF);
+            caret.setSize(Math.max(1, Math.round(2f * d)), Math.round(24f * d));
+            mPasswordEntry.setTextCursorDrawable(caret);
+            mPasswordEntry.setTextColor(Color.WHITE);
+            mPasswordEntry.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            mPasswordEntry.setLetterSpacing(0.23f);
+            mPasswordEntry.setMinHeight(Math.round(50f * d));
+            final int pad = Math.round(18f * d);
+            mPasswordEntry.setPadding(pad, 0, pad, 0);
+        } else if (mAxStockSaved) {
+            mPasswordEntry.setBackground(mStockEntryBackground);
+            mPasswordEntry.setTextCursorDrawable(mStockEntryCursor);
+            if (mStockEntryTextColors != null) {
+                mPasswordEntry.setTextColor(mStockEntryTextColors);
+            }
+            mPasswordEntry.setTextSize(TypedValue.COMPLEX_UNIT_PX, mStockEntryTextSize);
+            mPasswordEntry.setLetterSpacing(mStockEntryLetterSpacing);
+            mPasswordEntry.setMinHeight(mStockEntryMinHeight);
+            mPasswordEntry.setPadding(mStockEntryPadding[0], mStockEntryPadding[1],
+                    mStockEntryPadding[2], mStockEntryPadding[3]);
+            mPasswordEntry.setAlpha(1f);
+            setPasswordEntryEnabled(mPasswordEntry.isEnabled());
+        }
+    }
+
+    /** Axion: wrong password shakes the glass field. */
+    void axShakeIfEnabled() {
+        if (mAxStyle.enabled) {
+            AxIosBouncerStyle.shake((View) mPasswordEntry.getParent());
+        }
+    }
+
     @Override
     protected void setPasswordEntryEnabled(boolean enabled) {
+        if (mAxStyle.enabled) {
+            // A background tint would paint over the glass pill; dim the field instead.
+            mPasswordEntry.setBackgroundTintList(null);
+            mPasswordEntry.setAlpha(enabled ? 1f : 0.5f);
+            mPasswordEntry.setCursorVisible(enabled);
+            return;
+        }
         int color = mPasswordEntry.getTextColors().getColorForState(
                 enabled ? ENABLE_STATE_SET : DISABLE_STATE_SET, 0);
         mPasswordEntry.setBackgroundTintList(ColorStateList.valueOf(color));
@@ -214,6 +300,14 @@ public class KeyguardPasswordView extends KeyguardAbsKeyInputView {
 
     @Override
     public void startAppearAnimation() {
+        setScaleX(1f);
+        setScaleY(1f);
+        if (mAxStyle.enabled) {
+            // iOS: the glass field bounces in with the keys of the system keyboard.
+            AxIosBouncerStyle.bounceIn((View) mPasswordEntry.getParent(), 0L);
+        } else {
+            AxIosBouncerStyle.settle((View) mPasswordEntry.getParent());
+        }
         // Reset state, and let IME animation reveal the view as it slides in, if one exists.
         // It is possible for an IME to have no view, so provide a default animation since no
         // calls to animateForIme would occur

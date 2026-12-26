@@ -56,6 +56,7 @@ public abstract class KeyguardPinBasedInputView extends KeyguardAbsKeyInputView 
     private NumPadButton mOkButton;
     private NumPadButton mDeleteButton;
     private NumPadKey[] mButtons = new NumPadKey[10];
+    private AxIosBouncerStyle mAxStyle = AxIosBouncerStyle.OFF;
 
     public KeyguardPinBasedInputView(Context context) {
         this(context, null);
@@ -215,6 +216,30 @@ public abstract class KeyguardPinBasedInputView extends KeyguardAbsKeyInputView 
     }
 
     /**
+     * Axion: apply (or remove) the iOS 26 liquid glass bouncer look. Used by PIN, SIM PIN and
+     * SIM PUK. No-op when the style did not change.
+     */
+    void applyAxStyle(AxIosBouncerStyle style) {
+        if (style == null) style = AxIosBouncerStyle.OFF;
+        if (style.equals(mAxStyle)) return;
+        mAxStyle = style;
+        for (NumPadKey key : mButtons) {
+            if (key != null) key.setAxStyle(style);
+        }
+        if (mDeleteButton != null) mDeleteButton.setAxStyle(style);
+        if (mOkButton != null) mOkButton.setAxStyle(style);
+        if (mPasswordEntry != null) mPasswordEntry.setAxDots(style.enabled);
+    }
+
+    protected boolean isAxIosStyle() {
+        return mAxStyle.enabled;
+    }
+
+    protected AxIosBouncerStyle getAxStyle() {
+        return mAxStyle;
+    }
+
+    /**
      * Reload colors from resources.
      **/
     public void reloadColors() {
@@ -251,6 +276,12 @@ public abstract class KeyguardPinBasedInputView extends KeyguardAbsKeyInputView 
      **/
     public void startErrorAnimation() {
         resetButtonJelly();
+        if (isAxIosStyle()) {
+            // iOS: the dots of the wrong PIN shake sideways, the keys stay still.
+            if (mPasswordEntry != null) mPasswordEntry.axHoldDotsForShake();
+            AxIosBouncerStyle.shake(mPasswordEntry);
+            return;
+        }
         AnimatorSet animatorSet = new AnimatorSet();
         List<Animator> animators = new ArrayList();
         List<View> buttons = new ArrayList<>();

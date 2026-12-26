@@ -27,6 +27,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.AttributeSet;
+import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -66,6 +67,19 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     @Nullable
     private BouncerHapticPlayer mBouncerHapticPlayer;
 
+    // Axion iOS 26 glass key; null = stock look.
+    @Nullable
+    private AxGlassKeyPainter mAxGlass;
+    private float mAxKeySizePx;
+    private float mAxTextForPx = -1f;
+    private boolean mAxStockSaved;
+    private float mStockDigitSizePx;
+    private float mStockKlondikeSizePx;
+    private float mStockKlondikeSpacing;
+    private Typeface mStockDigitTypeface;
+    private Typeface mStockKlondikeTypeface;
+    private int mStockBackgroundAlpha = 255;
+
     private View.OnClickListener mListener = new View.OnClickListener() {
         @Override
         public void onClick(View thisView) {
@@ -103,7 +117,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
         setFocusable(true);
         setWillNotDraw(false);
         mJellyController = new NumPadJellyController(this, pressed -> {
-            if (mAnimator == null || !mAnimationsEnabled) {
+            if (mAnimator == null || !mAnimationsEnabled || mAxGlass != null) {
                 return;
             }
             if (pressed) {
@@ -172,6 +186,91 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
                     mKlondikeText.setVisibility(View.INVISIBLE);
                 }
             }
+            if (mAxGlass != null) {
+                updateAxKlondikeVisibility();
+            }
+        }
+    }
+
+    /**
+     * Axion: iOS 26 liquid glass key (clear circle, bright rim, regular digit with small
+     * letters, swells on press). {@code style.enabled == false} gives back the stock key.
+     */
+    void setAxStyle(AxIosBouncerStyle style) {
+        final boolean on = style != null && style.enabled;
+        final Drawable bg = getBackground();
+        if (on) {
+            if (!mAxStockSaved) {
+                mStockDigitSizePx = mDigitText.getTextSize();
+                mStockDigitTypeface = mDigitText.getTypeface();
+                mStockKlondikeSizePx = mKlondikeText.getTextSize();
+                mStockKlondikeTypeface = mKlondikeText.getTypeface();
+                mStockKlondikeSpacing = mKlondikeText.getLetterSpacing();
+                mStockBackgroundAlpha = bg != null ? bg.getAlpha() : 255;
+                mAxStockSaved = true;
+            }
+            if (mAxGlass == null) {
+                mAxGlass = new AxGlassKeyPainter(getContext());
+                if (mAnimator != null) mAnimator.reset();
+            }
+            mAxGlass.setTint(style.keyTint());
+            mAxKeySizePx = style.keySizePx(getContext());
+            mAxTextForPx = -1f;
+            if (bg != null) bg.setAlpha(0);
+            mJellyController.setGlassMode(true, mAxKeySizePx);
+            mJellyController.updateColors(0, android.graphics.Color.WHITE, android.graphics.Color.WHITE);
+            mDigitText.setTypeface(Typeface.create(Typeface.DEFAULT, 400, false));
+            mKlondikeText.setTypeface(Typeface.create(Typeface.DEFAULT, 700, false));
+            mKlondikeText.setLetterSpacing(0.21f);
+            applyAxTextColors();
+            updateAxKlondikeVisibility();
+        } else {
+            if (mAxGlass == null) return;
+            mAxGlass = null;
+            if (bg != null) bg.setAlpha(mStockBackgroundAlpha);
+            mJellyController.setGlassMode(false, 0f);
+            mDigitText.setTextSize(TypedValue.COMPLEX_UNIT_PX, mStockDigitSizePx);
+            mDigitText.setTypeface(mStockDigitTypeface);
+            mKlondikeText.setTextSize(TypedValue.COMPLEX_UNIT_PX, mStockKlondikeSizePx);
+            mKlondikeText.setTypeface(mStockKlondikeTypeface);
+            mKlondikeText.setLetterSpacing(mStockKlondikeSpacing);
+            mKlondikeText.setVisibility(View.GONE);
+            reloadColors();
+        }
+        requestLayout();
+        invalidate();
+    }
+
+    private void applyAxTextColors() {
+        mDigitText.setTextColor(android.graphics.Color.WHITE);
+        mKlondikeText.setTextColor(android.graphics.Color.WHITE);
+    }
+
+    /** iOS: letters under 2-9, an empty line under 1 (keeps 1 aligned), nothing under 0. */
+    private void updateAxKlondikeVisibility() {
+        if (mDigit == 0) {
+            mKlondikeText.setVisibility(View.GONE);
+        } else if (mKlondikeText.getText().length() > 0 && mDigit > 1) {
+            mKlondikeText.setVisibility(View.VISIBLE);
+        } else {
+            mKlondikeText.setVisibility(View.INVISIBLE);
+        }
+    }
+
+    /** Text follows the glass key size: digit 42% of it, letters ~11%. */
+    private void updateAxTextSize(float diameterPx) {
+        if (diameterPx <= 0f || diameterPx == mAxTextForPx) return;
+        mAxTextForPx = diameterPx;
+        mDigitText.setTextSize(TypedValue.COMPLEX_UNIT_PX, diameterPx * 0.42f);
+        mKlondikeText.setTextSize(TypedValue.COMPLEX_UNIT_PX, diameterPx * 0.109f);
+    }
+
+    private void resetAnimator() {
+        if (mAnimator != null) {
+            mAnimator.reset();
+        }
+        if (mAxGlass != null) {
+            applyAxTextColors();
         }
     }
 
@@ -192,10 +291,15 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
 
         if (mAnimator != null) mAnimator.reloadColors(getContext());
         syncJellyColors();
+        if (mAxGlass != null) {
+            applyAxTextColors();
+        }
     }
 
     private void syncJellyColors() {
-        if (mAnimator != null) {
+        if (mAxGlass != null) {
+            mJellyController.updateColors(0, android.graphics.Color.WHITE, android.graphics.Color.WHITE);
+        } else if (mAnimator != null) {
             mJellyController.updateColors(
                     mAnimator.getNormalBackgroundColor(),
                     mAnimator.getPressedBackgroundColor(),
@@ -210,6 +314,13 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (mAxGlass != null) {
+            final int w = getWidth();
+            final int h = getHeight();
+            final float d = Math.min(mAxKeySizePx, Math.min(w, h));
+            mAxGlass.setCircle(w / 2f, h / 2f, d / 2f);
+            mAxGlass.draw(canvas);
+        }
         mJellyController.drawOverlay(canvas);
     }
 
@@ -217,14 +328,19 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (isEnabled() || action != MotionEvent.ACTION_DOWN) {
+            final boolean stockAnim = mAnimator != null && mAnimationsEnabled && mAxGlass == null;
             switch (action) {
                 case MotionEvent.ACTION_DOWN:
                     doHapticKeyClick();
-                    if (mAnimator != null && mAnimationsEnabled) mAnimator.expand();
+                    if (mAxGlass != null) {
+                        // Stop a running bounce-in so it does not fight the press spring.
+                        AxIosBouncerStyle.settleIfMoving(this);
+                    }
+                    if (stockAnim) mAnimator.expand();
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    if (mAnimator != null && mAnimationsEnabled) mAnimator.contract();
+                    if (stockAnim) mAnimator.contract();
                     break;
             }
             if (mAnimationsEnabled) {
@@ -247,9 +363,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
         super.setEnabled(enabled);
         if (!enabled) {
             mJellyController.reset();
-            if (mAnimator != null) {
-                mAnimator.reset();
-            }
+            resetAnimator();
         }
     }
 
@@ -257,9 +371,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mJellyController.reset();
-        if (mAnimator != null) {
-            mAnimator.reset();
-        }
+        resetAnimator();
     }
 
     @Override
@@ -267,9 +379,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
         super.onVisibilityAggregated(isVisible);
         if (!isVisible) {
             mJellyController.reset();
-            if (mAnimator != null) {
-                mAnimator.reset();
-            }
+            resetAnimator();
         }
     }
 
@@ -280,6 +390,9 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        if (mAxGlass != null) {
+            updateAxTextSize(Math.min(mAxKeySizePx, getMeasuredWidth()));
+        }
         measureChildren(widthMeasureSpec, heightMeasureSpec);
 
         // Set width/height to the same value to ensure a smooth circle for the bg, but shrink
@@ -299,6 +412,10 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         int digitHeight = mDigitText.getMeasuredHeight();
         int klondikeHeight = mKlondikeText.getMeasuredHeight();
+        if (mAxGlass != null && mKlondikeText.getVisibility() == View.GONE) {
+            // Axion: "0" has no letters, keep its digit centered (GONE keeps a stale size).
+            klondikeHeight = 0;
+        }
         int totalHeight = digitHeight + klondikeHeight;
         int top = getHeight() / 2 - totalHeight / 2;
         int centerX = getWidth() / 2;
@@ -345,7 +462,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
         mAnimationsEnabled = enabled;
         mJellyController.setEnabled(enabled);
         if (!enabled && mAnimator != null) {
-            mAnimator.reset();
+            resetAnimator();
         }
     }
 

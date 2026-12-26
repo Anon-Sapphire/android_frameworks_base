@@ -52,11 +52,15 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
     @DrawableRes
     private int mDefaultDrawable = 0;
 
+    // Axion iOS 26 glass bouncer: no circle behind delete/enter, white icon, glass press.
+    private boolean mAxGlass;
+    private int mStockBackgroundAlpha = 255;
+
     public NumPadButton(Context context, AttributeSet attrs) {
         super(context, attrs);
         mStyleAttr = attrs.getStyleAttribute();
         mJellyController = new NumPadJellyController(this, pressed -> {
-            if (mAnimator == null) {
+            if (mAnimator == null || mAxGlass) {
                 return;
             }
             if (pressed) {
@@ -108,13 +112,15 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (isEnabled() || action != MotionEvent.ACTION_DOWN) {
+            final boolean stockAnim = mAnimator != null && !mAxGlass;
             switch (action) {
                 case MotionEvent.ACTION_DOWN:
-                    if (mAnimator != null) mAnimator.expand();
+                    if (mAxGlass) AxIosBouncerStyle.settleIfMoving(this);
+                    if (stockAnim) mAnimator.expand();
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    if (mAnimator != null) mAnimator.contract();
+                    if (stockAnim) mAnimator.contract();
                     break;
             }
             mJellyController.onTouchEvent(event);
@@ -135,9 +141,7 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
         super.setEnabled(enabled);
         if (!enabled) {
             mJellyController.reset();
-            if (mAnimator != null) {
-                mAnimator.reset();
-            }
+            resetAnimator();
         }
     }
 
@@ -145,9 +149,7 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mJellyController.reset();
-        if (mAnimator != null) {
-            mAnimator.reset();
-        }
+        resetAnimator();
     }
 
     @Override
@@ -155,10 +157,52 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
         super.onVisibilityAggregated(isVisible);
         if (!isVisible) {
             mJellyController.reset();
-            if (mAnimator != null) {
-                mAnimator.reset();
-            }
+            resetAnimator();
         }
+    }
+
+    private void resetAnimator() {
+        if (mAnimator != null) {
+            mAnimator.reset();
+        }
+        if (mAxGlass) {
+            applyAxGlass();
+        }
+    }
+
+    /**
+     * Axion: iOS 26 glass bouncer look for delete / enter (no circle, white icon, the press
+     * glow and swell of the glass keys). Disabled style gives back the stock button.
+     */
+    void setAxStyle(AxIosBouncerStyle style) {
+        final boolean on = style != null && style.enabled;
+        if (on) {
+            if (!mAxGlass) {
+                Drawable bg = getBackground();
+                mStockBackgroundAlpha = bg != null ? bg.getAlpha() : 255;
+                mAxGlass = true;
+                if (mAnimator != null) mAnimator.reset();
+            }
+            mJellyController.setGlassMode(true, style.keySizePx(getContext()));
+            applyAxGlass();
+        } else {
+            if (!mAxGlass) return;
+            mAxGlass = false;
+            Drawable bg = getBackground();
+            if (bg != null) bg.setAlpha(mStockBackgroundAlpha);
+            mJellyController.setGlassMode(false, 0f);
+            reloadColors();
+        }
+        invalidate();
+    }
+
+    private void applyAxGlass() {
+        Drawable bg = getBackground();
+        if (bg != null) bg.setAlpha(0);
+        Drawable icon = getDrawable();
+        if (icon != null) icon.setTintList(ColorStateList.valueOf(android.graphics.Color.WHITE));
+        mJellyController.updateColors(0, android.graphics.Color.WHITE,
+                android.graphics.Color.WHITE);
     }
 
     void resetJelly() {
@@ -175,10 +219,16 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
         int imageColor = getContext().getColor(textColorResId);
         ((VectorDrawable) getDrawable()).setTintList(ColorStateList.valueOf(imageColor));
         syncJellyColors();
+        if (mAxGlass) {
+            applyAxGlass();
+        }
     }
 
     private void syncJellyColors() {
-        if (mAnimator != null) {
+        if (mAxGlass) {
+            mJellyController.updateColors(0, android.graphics.Color.WHITE,
+                    android.graphics.Color.WHITE);
+        } else if (mAnimator != null) {
             mJellyController.updateColors(
                     mAnimator.getNormalBackgroundColor(),
                     mAnimator.getPressedBackgroundColor(),

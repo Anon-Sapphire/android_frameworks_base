@@ -316,8 +316,24 @@ public class KeyguardPINView extends KeyguardPinBasedInputView {
     @Override
     public void startAppearAnimation() {
         resetButtonJelly();
+        AxIosBouncerStyle.cancel(this);
         setAlpha(1f);
         setTranslationY(0);
+        setScaleX(1f);
+        setScaleY(1f);
+        if (isAxIosStyle()) {
+            startAxAppearAnimation();
+            return;
+        }
+        for (View[] row : mViews) {
+            for (View view : row) {
+                if (view != null) {
+                    AxIosBouncerStyle.cancel(view);
+                    view.setScaleX(1f);
+                    view.setScaleY(1f);
+                }
+            }
+        }
         if (mAppearAnimator.isRunning()) {
             mAppearAnimator.cancel();
         }
@@ -331,6 +347,19 @@ public class KeyguardPINView extends KeyguardPinBasedInputView {
             final Runnable finishRunnable) {
         if (mAppearAnimator.isRunning()) {
             mAppearAnimator.cancel();
+        }
+
+        if (isAxIosStyle()) {
+            // iOS: the whole passcode screen dissolves upward.
+            for (View[] row : mViews) {
+                for (View view : row) {
+                    AxIosBouncerStyle.settle(view);
+                }
+            }
+            AxIosBouncerStyle.settle(mBouncerMessageArea);
+            AxIosBouncerStyle.dissolve(this, needsSlowUnlockTransition ? 520L : 350L,
+                    finishRunnable, getAnimationListener(CUJ_LOCKSCREEN_PIN_DISAPPEAR));
+            return true;
         }
 
         setTranslationY(0);
@@ -359,6 +388,32 @@ public class KeyguardPINView extends KeyguardPinBasedInputView {
     @Override
     public boolean hasOverlappingRendering() {
         return false;
+    }
+
+    /**
+     * Axion iOS 26: the message fades in and the keys bounce in row by row (45ms apart) on
+     * springs. One-shot; nothing keeps running afterwards.
+     */
+    private void startAxAppearAnimation() {
+        if (mAppearAnimator.isRunning()) {
+            mAppearAnimator.cancel();
+        }
+        AxIosBouncerStyle.fadeIn(mBouncerMessageArea, 0L);
+        for (int i = 0; i < mViews.length; i++) {
+            for (View view : mViews[i]) {
+                if (view == null) {
+                    continue;
+                }
+                if (view instanceof NumPadAnimationListener) {
+                    ((NumPadAnimationListener) view).setProgress(1f);
+                }
+                if (i >= 1 && i <= 4) {
+                    AxIosBouncerStyle.bounceIn(view, (i - 1) * 45L);
+                } else {
+                    AxIosBouncerStyle.fadeIn(view, i == 0 ? 0L : 180L);
+                }
+            }
+        }
     }
 
     /** Animate subviews according to expansion or time. */

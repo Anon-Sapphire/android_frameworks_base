@@ -279,10 +279,24 @@ public class KeyguardPasswordViewController
     @Override
     public void onResume(int reason) {
         super.onResume(reason);
+        mView.applyAxStyle(AxIosBouncerStyle.read(getContext()));
         mPaused = false;
         if (reason != KeyguardSecurityView.SCREEN_ON || mShowImeAtScreenOn) {
             showInput();
         }
+    }
+
+    @Override
+    public void startAppearAnimation() {
+        // Axion: pick up the iOS 26 glass bouncer setting before the field animates in.
+        mView.applyAxStyle(AxIosBouncerStyle.read(getContext()));
+        super.startAppearAnimation();
+    }
+
+    @Override
+    protected void startErrorAnimation() {
+        super.startErrorAnimation();
+        mView.axShakeIfEnabled();
     }
 
     private void showInput() {

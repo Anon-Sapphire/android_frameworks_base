@@ -102,11 +102,21 @@ public class KeyguardPinViewController
         mView.onDevicePostureChanged(mPostureController.getDevicePosture());
         mPostureController.addCallback(mPostureCallback);
         mPasswordEntry.setUsePinShapes(true);
+        mPasswordEntry.setAxPinSlots(
+                mPinLength >= 4 && mPinLength <= 16 ? (int) mPinLength : 0);
         updateAutoConfirmationState();
-        mView.updatePinScrambling(
-                LineageSettings.System.getIntForUser(getContext().getContentResolver(),
-                        LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
-                        mSelectedUserInteractor.getSelectedUserId()) == 1);
+        mView.updatePinScrambling(shouldScramblePin());
+    }
+
+    private boolean shouldScramblePin() {
+        if (LineageSettings.System.getIntForUser(getContext().getContentResolver(),
+                LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
+                mSelectedUserInteractor.getSelectedUserId()) == 1) {
+            return true;
+        }
+        // Axion iOS 26 bouncer has its own "scramble keys" switch.
+        AxIosBouncerStyle style = AxIosBouncerStyle.read(getContext());
+        return style.enabled && style.scramble;
     }
 
     protected void onUserInput() {
@@ -130,10 +140,7 @@ public class KeyguardPinViewController
     @Override
     public void startAppearAnimation() {
         super.startAppearAnimation();
-        mView.updatePinScrambling(
-                LineageSettings.System.getIntForUser(getContext().getContentResolver(),
-                        LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
-                        mSelectedUserInteractor.getSelectedUserId()) == 1);
+        mView.updatePinScrambling(shouldScramblePin());
     }
 
     @Override

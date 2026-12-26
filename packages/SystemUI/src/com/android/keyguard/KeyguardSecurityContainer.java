@@ -125,6 +125,7 @@ public class KeyguardSecurityContainer extends ConstraintLayout {
     static final int USER_TYPE_WORK_PROFILE = 2;
     static final int USER_TYPE_SECONDARY_USER = 3;
     private boolean mTransparentModeEnabled = false;
+    private int mAxScrimColor = Color.TRANSPARENT;
 
     @IntDef({MODE_UNINITIALIZED, MODE_DEFAULT, MODE_ONE_HANDED, MODE_USER_SWITCHER})
     public @interface Mode {}
@@ -857,9 +858,19 @@ public class KeyguardSecurityContainer extends ConstraintLayout {
         reloadBackgroundColor();
     }
 
+    /**
+     * Axion iOS 26 bouncer: a light static dim over the (already blurred) wallpaper.
+     * {@link Color#TRANSPARENT} keeps the stock look.
+     */
+    void setAxScrimColor(int color) {
+        if (mAxScrimColor == color) return;
+        mAxScrimColor = color;
+        reloadBackgroundColor();
+    }
+
     private void reloadBackgroundColor() {
         if (mTransparentModeEnabled) {
-            setBackgroundColor(Color.TRANSPARENT);
+            setBackgroundColor(mAxScrimColor);
         } else {
             if (Flags.bouncerUiRevamp2()) {
                 setBackgroundColor(BouncerColors.surfaceColor(mContext, false));

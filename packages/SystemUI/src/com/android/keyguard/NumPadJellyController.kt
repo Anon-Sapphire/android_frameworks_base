@@ -66,6 +66,13 @@ class NumPadJellyController @JvmOverloads constructor(
             }
         }
 
+    // Axion iOS 26 glass keys: the key swells (instead of sinking) and the glow is a circle of
+    // the glass key size. Stock values unless setGlassMode(true, ...) is called.
+    private var pressedScale = PRESSED_SCALE
+    private var minDragScale = MIN_DRAG_SCALE
+    private var maxDragScale = MAX_DRAG_SCALE
+    private var glassDiameterPx = 0f
+
     private var enabled = true
     private var isPressed = false
     private var isHovered = false
@@ -130,6 +137,22 @@ class NumPadJellyController @JvmOverloads constructor(
         if (!enabled) {
             reset()
         }
+    }
+
+    /** Axion: iOS 26 glass key press (swell to 112%) and a round glow of [diameterPx]. */
+    fun setGlassMode(glass: Boolean, diameterPx: Float) {
+        if (glass) {
+            pressedScale = GLASS_PRESSED_SCALE
+            minDragScale = GLASS_MIN_DRAG_SCALE
+            maxDragScale = GLASS_MAX_DRAG_SCALE
+            glassDiameterPx = diameterPx.coerceAtLeast(0f)
+        } else {
+            pressedScale = PRESSED_SCALE
+            minDragScale = MIN_DRAG_SCALE
+            maxDragScale = MAX_DRAG_SCALE
+            glassDiameterPx = 0f
+        }
+        reset()
     }
 
     fun updateColors(normalBgColor: Int, pressedBgColor: Int, textColor: Int) {
@@ -349,8 +372,8 @@ class NumPadJellyController @JvmOverloads constructor(
             dampingRatio = PRESS_ROTATION_DAMPING
         }
 
-        sx.animateToFinalPosition(PRESSED_SCALE)
-        sy.animateToFinalPosition(PRESSED_SCALE)
+        sx.animateToFinalPosition(pressedScale)
+        sy.animateToFinalPosition(pressedScale)
         if (translationXHolder.value != 0f || tx.isRunning) tx.animateToFinalPosition(0f)
         if (translationYHolder.value != 0f || ty.isRunning) ty.animateToFinalPosition(0f)
         if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
@@ -430,12 +453,12 @@ class NumPadJellyController @JvmOverloads constructor(
                 lastDragProgress = progress
                 lastAxisBias = axisBias
 
-                val baseScale = PRESSED_SCALE + progress * DRAG_PLUMP_GROWTH
+                val baseScale = pressedScale + progress * DRAG_PLUMP_GROWTH
                 val stretchDelta = progress * MAX_DRAG_JELLY_STRETCH
                 val targetScaleX =
-                    (baseScale + axisBias * stretchDelta).coerceIn(MIN_DRAG_SCALE, MAX_DRAG_SCALE)
+                    (baseScale + axisBias * stretchDelta).coerceIn(minDragScale, maxDragScale)
                 val targetScaleY =
-                    (baseScale - axisBias * stretchDelta).coerceIn(MIN_DRAG_SCALE, MAX_DRAG_SCALE)
+                    (baseScale - axisBias * stretchDelta).coerceIn(minDragScale, maxDragScale)
                 val targetRotation =
                     (normDx * MAX_DRAG_TILT_DEGREES * progress)
                         .coerceIn(-MAX_DRAG_TILT_DEGREES, MAX_DRAG_TILT_DEGREES)
@@ -448,8 +471,8 @@ class NumPadJellyController @JvmOverloads constructor(
             } else if (!wasInside) {
                 if (translationXHolder.value != 0f || tx.isRunning) tx.animateToFinalPosition(0f)
                 if (translationYHolder.value != 0f || ty.isRunning) ty.animateToFinalPosition(0f)
-                sx.animateToFinalPosition(PRESSED_SCALE)
-                sy.animateToFinalPosition(PRESSED_SCALE)
+                sx.animateToFinalPosition(pressedScale)
+                sy.animateToFinalPosition(pressedScale)
                 if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
             }
             view.invalidate()
@@ -768,6 +791,13 @@ class NumPadJellyController @JvmOverloads constructor(
     }
 
     private fun resolvePillGeometry(width: Int, height: Int) {
+        if (glassDiameterPx > 0f) {
+            val d = min(glassDiameterPx, min(width, height).toFloat())
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            pillRect.set(cx - d * 0.5f, cy - d * 0.5f, cx + d * 0.5f, cy + d * 0.5f)
+            return
+        }
         val bg = view.background
         if (bg is GradientDrawable && !bg.bounds.isEmpty) {
             pillRect.set(bg.bounds)
@@ -777,6 +807,7 @@ class NumPadJellyController @JvmOverloads constructor(
     }
 
     private fun resolveCornerRadius(): Float {
+        if (glassDiameterPx > 0f) return pillRect.width() * 0.5f
         val bg = view.background
         if (bg is GradientDrawable) {
             val r = bg.cornerRadius
@@ -883,6 +914,9 @@ class NumPadJellyController @JvmOverloads constructor(
         private val RIM_GRADIENT_STOPS = floatArrayOf(0f, 0.62f, 1f)
 
         private const val PRESSED_SCALE = 0.90f
+        private const val GLASS_PRESSED_SCALE = 1.12f
+        private const val GLASS_MIN_DRAG_SCALE = 1.04f
+        private const val GLASS_MAX_DRAG_SCALE = 1.20f
         private const val PRESS_SCALE_STIFFNESS = 780f
         private const val PRESS_SCALE_DAMPING = 0.68f
         private const val PRESS_TRANSLATION_STIFFNESS = 620f

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 AxionOS
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- View tags of the iOS 26 glass bouncer motion (AxIosBouncerStyle). -->
+    <item type="id" name="ax_ios26_motion" />
+    <item type="id" name="ax_ios26_shake" />
+</resources>

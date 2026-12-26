@@ -89,6 +89,18 @@ public class PasswordTextView extends BasePasswordTextView {
     private Interpolator mDisappearInterpolator;
     private Interpolator mFastOutSlowInInterpolator;
 
+    // Axion iOS 26 bouncer: a row of small outlined dots that fill as digits are typed.
+    private boolean mAxDots;
+    private int mAxSlots;
+    private int mAxLength;
+    private int mAxLengthBeforeReset;
+    private int mAxHeld;
+    private final Paint mAxDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Runnable mAxReleaseHeld = () -> {
+        mAxHeld = 0;
+        invalidate();
+    };
+
     public PasswordTextView(Context context) {
         this(context, null);
     }
@@ -162,8 +174,80 @@ public class PasswordTextView extends BasePasswordTextView {
         return isFocused() || isSelected() && isShown();
     }
 
+    /** Axion: draw iOS 26 style dots instead of the stock PIN shapes / digits. */
+    public void setAxDots(boolean enabled) {
+        if (mAxDots == enabled) return;
+        mAxDots = enabled;
+        mAxHeld = 0;
+        removeCallbacks(mAxReleaseHeld);
+        invalidate();
+    }
+
+    /** Axion: how many empty dots to show (the PIN length when known, else 0). */
+    public void setAxPinSlots(int slots) {
+        slots = Math.max(0, Math.min(16, slots));
+        if (mAxSlots == slots) return;
+        mAxSlots = slots;
+        if (mAxDots) invalidate();
+    }
+
+    /**
+     * Axion: after a wrong PIN the text is already cleared; keep the dots of the wrong PIN
+     * filled while they shake (~0.5s), then empty them like iOS.
+     */
+    public void axHoldDotsForShake() {
+        if (!mAxDots || getText().length() > 0) return;
+        removeCallbacks(mAxReleaseHeld);
+        mAxHeld = mAxLengthBeforeReset;
+        if (mAxHeld > 0) {
+            postDelayed(mAxReleaseHeld, 480L);
+        }
+        invalidate();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        // The stock PIN shape child stays laid out but is not drawn in the Axion dot mode.
+        if (mAxDots) return;
+        super.dispatchDraw(canvas);
+    }
+
+    private void drawAxDots(Canvas canvas) {
+        final int filled = Math.max(getText().length(), mAxHeld);
+        final int slots = Math.max(mAxSlots, filled);
+        if (slots <= 0) return;
+        final float density = getResources().getDisplayMetrics().density;
+        final float size = 11f * density;
+        final float stroke = 1.2f * density;
+        float gap = 18f * density;
+        final float avail = getWidth() - getPaddingLeft() - getPaddingRight();
+        if (slots > 1 && slots * size + (slots - 1) * gap > avail) {
+            gap = Math.max(4f * density, (avail - slots * size) / (slots - 1));
+        }
+        final float total = slots * size + (slots - 1) * gap;
+        float x = getPaddingLeft() + (avail - total) / 2f + size / 2f;
+        final float cy = getPaddingTop()
+                + (getHeight() - getPaddingTop() - getPaddingBottom()) / 2f;
+        mAxDotPaint.setColor(Color.WHITE);
+        for (int i = 0; i < slots; i++) {
+            if (i < filled) {
+                mAxDotPaint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(x, cy, size / 2f * 1.05f, mAxDotPaint);
+            } else {
+                mAxDotPaint.setStyle(Paint.Style.STROKE);
+                mAxDotPaint.setStrokeWidth(stroke);
+                canvas.drawCircle(x, cy, (size - stroke) / 2f, mAxDotPaint);
+            }
+            x += size + gap;
+        }
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
+        if (mAxDots) {
+            drawAxDots(canvas);
+            return;
+        }
         // Do not use legacy draw animations for pin shapes.
         if (mUsePinShapes) {
             super.onDraw(canvas);
@@ -202,6 +286,12 @@ public class PasswordTextView extends BasePasswordTextView {
 
     @Override
     protected void onAppend(char c, int newLength) {
+        mAxLength = newLength;
+        if (mAxDots) {
+            mAxHeld = 0;
+            removeCallbacks(mAxReleaseHeld);
+            invalidate();
+        }
         int visibleChars = mTextChars.size();
         CharState charState;
         if (newLength > visibleChars) {
@@ -224,6 +314,10 @@ public class PasswordTextView extends BasePasswordTextView {
 
     @Override
     protected void onDelete(int index) {
+        mAxLength = index;
+        if (mAxDots) {
+            invalidate();
+        }
         if (index >= mTextChars.size()) {
             // An inconsistency was detected. The parent class deleted a char which is not present
             // in this one. call reset() to restart
@@ -236,6 +330,13 @@ public class PasswordTextView extends BasePasswordTextView {
 
     @Override
     protected void onReset(boolean animated) {
+        if (mAxDots) {
+            removeCallbacks(mAxReleaseHeld);
+            mAxHeld = 0;
+            invalidate();
+        }
+        mAxLengthBeforeReset = mAxLength;
+        mAxLength = 0;
         if (animated) {
             int length = mTextChars.size();
             int middleIndex = (length - 1) / 2;

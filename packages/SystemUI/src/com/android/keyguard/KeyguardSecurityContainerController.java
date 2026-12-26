@@ -810,6 +810,7 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
 
             getCurrentSecurityController(controller -> controller.onResume(reason));
         }
+        mView.setAxScrimColor(AxIosBouncerStyle.read(getContext()).dimColor());
         mView.onResume(
                 mSecurityModel.getSecurityMode(mSelectedUserInteractor.getSelectedUserId()),
                 mKeyguardStateController.isFaceEnrolledAndEnabled());

@@ -90,6 +90,7 @@ public class KeyguardPatternView extends KeyguardInputView
     private boolean mAlreadyUsingSplitBouncer = false;
     private boolean mIsSmallLockScreenLandscapeEnabled = false;
     @DevicePostureInt private int mLastDevicePosture = DEVICE_POSTURE_UNKNOWN;
+    private AxIosBouncerStyle mAxStyle = AxIosBouncerStyle.OFF;
 
     public KeyguardPatternView(Context context) {
         this(context, null);
@@ -283,7 +284,41 @@ public class KeyguardPatternView extends KeyguardInputView
                 || mLockPatternScreenBounds.contains((int) event.getRawX(), (int) event.getRawY());
     }
 
+    /**
+     * Axion: iOS 26 liquid glass pattern (glass lens nodes, glowing core and line, red + shake
+     * when wrong). No-op when the style did not change.
+     */
+    void applyAxStyle(AxIosBouncerStyle style) {
+        if (style == null) style = AxIosBouncerStyle.OFF;
+        if (style.equals(mAxStyle)) return;
+        mAxStyle = style;
+        mLockPatternView.setAxGlassStyle(style.enabled, style.keyTint());
+    }
+
+    /** Axion: wrong pattern shakes sideways in the iOS 26 style. */
+    void axShakeIfEnabled() {
+        if (mAxStyle.enabled) {
+            AxIosBouncerStyle.shake(mLockPatternView);
+        }
+    }
+
     public void startAppearAnimation() {
+        AxIosBouncerStyle.cancel(this);
+        setScaleX(1f);
+        setScaleY(1f);
+        if (mAxStyle.enabled) {
+            enableClipping(false);
+            setAlpha(1f);
+            setTranslationY(0f);
+            mLockPatternView.resetAxCellStates();
+            AxIosBouncerStyle.bounceIn(mLockPatternView, 0L);
+            if (mSecurityMessageDisplay != null) {
+                AxIosBouncerStyle.fadeIn(mSecurityMessageDisplay, 0L);
+            }
+            AxIosBouncerStyle.fadeIn(mEcaView, 180L);
+            return;
+        }
+        AxIosBouncerStyle.settle(mLockPatternView);
         enableClipping(false);
         setAlpha(0f);
         setTranslationY(mAppearAnimationUtils.getStartTranslation());
@@ -313,6 +348,20 @@ public class KeyguardPatternView extends KeyguardInputView
     public boolean startDisappearAnimation(boolean needsSlowUnlockTransition,
             final Runnable finishRunnable) {
         float durationMultiplier = needsSlowUnlockTransition ? DISAPPEAR_MULTIPLIER_LOCKED : 1f;
+        if (mAxStyle.enabled) {
+            // iOS: the drawn pattern stays while the screen dissolves upward.
+            AxIosBouncerStyle.settle(mLockPatternView);
+            AxIosBouncerStyle.settle(mEcaView);
+            enableClipping(false);
+            AxIosBouncerStyle.dissolve(this, (long) (350 * durationMultiplier), () -> {
+                mLockPatternView.clearPattern();
+                enableClipping(true);
+                if (finishRunnable != null) {
+                    finishRunnable.run();
+                }
+            }, getAnimationListener(InteractionJankMonitor.CUJ_LOCKSCREEN_PATTERN_DISAPPEAR));
+            return true;
+        }
         mLockPatternView.clearPattern();
         enableClipping(false);
         setTranslationY(0);

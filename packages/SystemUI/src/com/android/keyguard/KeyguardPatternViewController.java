@@ -193,6 +193,7 @@ public class KeyguardPatternViewController
                         /* authenticationSucceeded= */false
                 );
                 mLockPatternView.setDisplayMode(LockPatternView.DisplayMode.Wrong);
+                mView.axShakeIfEnabled();
                 if (isValidPattern) {
                     getKeyguardSecurityCallback().reportUnlockAttempt(userId, false, timeoutMs);
                     if (timeoutMs > 0) {
@@ -311,6 +312,7 @@ public class KeyguardPatternViewController
     @Override
     public void onResume(int reason) {
         super.onResume(reason);
+        mView.applyAxStyle(AxIosBouncerStyle.read(getContext()));
     }
 
     @Override
@@ -390,6 +392,7 @@ public class KeyguardPatternViewController
 
     @Override
     public void startAppearAnimation() {
+        mView.applyAxStyle(AxIosBouncerStyle.read(getContext()));
         super.startAppearAnimation();
     }
 
