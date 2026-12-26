@@ -49,6 +49,7 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.shade.ShadeExpansionChangeEvent
 import com.android.systemui.shade.ShadeExpansionListener
 import com.android.systemui.shade.axion.AxNoBlurBehindShade
+import com.android.systemui.shade.axion.AxShadeGpuBoost
 import com.android.systemui.shade.data.repository.ShadeDisplaysRepository
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.shared.flag.ShadeWindowGoesAround
@@ -171,6 +172,7 @@ constructor(
             }
             if (field == value) return
             field = value
+            AxShadeGpuBoost.onQsExpansionChanged(value)
             scheduleUpdate()
         }
 
@@ -605,6 +607,8 @@ constructor(
     override fun onPanelExpansionChanged(event: ShadeExpansionChangeEvent) {
         // AXION: tell the launcher the shade is open, it stops sending its blur (no blur behind shade)
         AxNoBlurBehindShade.onPanelExpansionChanged(event.fraction, event.expanded)
+        // AXION: GPU boost signal for axion_gpuboost while the shade moves
+        AxShadeGpuBoost.onPanelExpansionChanged(event.fraction, event.expanded)
         val rawFraction = event.fraction
         val tracking = event.tracking
         val timestamp = SystemClock.elapsedRealtimeNanos()
