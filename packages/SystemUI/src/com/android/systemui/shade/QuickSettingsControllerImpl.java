@@ -1482,6 +1482,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     void updateQsState() {
         updateNotificationStackVisibility();
+        mNotificationStackScrollLayoutController.getView()
+                .setSeparateNotificationShade(isMistSeparateShade());
         if (mQs == null) return;
         mQs.setExpanded(getExpanded());
     }
@@ -1787,7 +1789,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         mDisplayRightInset,
                         clipBottom,
                         radius,
-                        qsVisible && !mSplitShadeEnabled,
+                        qsVisible && !mSplitShadeEnabled
+                                && !isMistSeparateNotificationShade(),
                         mIsFullWidth);
             }
 
@@ -1955,6 +1958,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private float getEdgePosition() {
         // TODO: replace StackY with unified calculation
+        if (isMistSeparateNotificationShade()) {
+            final float expansion = mAmbientState.getExpansionFraction();
+            final float minTop = mAmbientState.isMiuiShadeAnimationEnabled()
+                    ? mMinExpansionHeight : mMinExpansionHeight * expansion;
+            return Math.max(minTop,
+                    mAmbientState.getStackY() + mAmbientState.getStackTopMargin() * expansion);
+        }
         return Math.max(mQuickQsHeaderHeight * mAmbientState.getExpansionFraction(),
                 mAmbientState.getStackY()
                         // need to adjust for extra margin introduced by large screen shade header

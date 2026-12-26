@@ -325,6 +325,21 @@ public class NotificationStackScrollLayout
     private boolean mShouldShowShelfOnly;
     protected boolean mScrollingEnabled;
     protected FooterView mFooterView;
+    private int mCompactLandscapeMinWidth;
+    private int mCompactLandscapeWidth;
+    private int mSideClearAllSize;
+    private int mSideClearAllGap;
+    private int mSeparateShadeNotificationSpacing;
+    private int mSeparateShadeTopPadding;
+    private int mSeparateShadeStackPeek;
+    private int mSeparateShadeStackBottomGap;
+    private float mSeparateShadeStackElevation;
+    private int mBottomClearAllSize;
+    private int mBottomClearAllMargin;
+    private boolean mSeparateNotificationShade;
+    private boolean mLastCompactLandscapeShade;
+    private boolean mLastSeparateShadeActive;
+    private boolean mDeferredChildrenUpdate;
     private boolean mFooterReplaced;
     /** Where the buttons that replace the footer are in the window, empty while not shown. */
     private final Rect mFixedButtons = new Rect();
@@ -376,6 +391,13 @@ public class NotificationStackScrollLayout
                 getViewTreeObserver().removeOnPreDrawListener(this);
                 return true;
             }
+            if (shouldDeferChildrenUpdateWhileHidden()) {
+                mDeferredChildrenUpdate = true;
+                mChildrenUpdateRequested = false;
+                getViewTreeObserver().removeOnPreDrawListener(this);
+                return true;
+            }
+            mDeferredChildrenUpdate = false;
             updateForcedScroll();
             updateChildren();
             mChildrenUpdateRequested = false;
@@ -574,6 +596,12 @@ public class NotificationStackScrollLayout
      * The clip path used to clip the view in a rounded way.
      */
     private final Path mRoundedClipPath = new Path();
+    private final Path mSeparateShadeClipPath = new Path();
+    private int mSeparateClipLeft = Integer.MIN_VALUE;
+    private int mSeparateClipTop = Integer.MIN_VALUE;
+    private int mSeparateClipRight = Integer.MIN_VALUE;
+    private int mSeparateClipBottom = Integer.MIN_VALUE;
+    private float mSeparateClipRadius = -1f;
 
     /** The clip path defining where we are NOT allowed to draw. */
     private final Path mNegativeRoundedClipPath = new Path();
@@ -1102,6 +1130,26 @@ public class NotificationStackScrollLayout
         mBottomPadding = res.getDimensionPixelSize(R.dimen.notification_panel_padding_bottom);
         mMinimumPaddings = res.getDimensionPixelSize(R.dimen.notification_side_paddings);
         mQsTilePadding = res.getDimensionPixelOffset(R.dimen.qs_tile_margin_horizontal);
+        mCompactLandscapeMinWidth = res.getDimensionPixelSize(
+                R.dimen.notification_compact_landscape_min_width);
+        mCompactLandscapeWidth = res.getDimensionPixelSize(
+                R.dimen.notification_compact_landscape_width);
+        mSideClearAllSize = res.getDimensionPixelSize(R.dimen.notification_side_clear_all_size);
+        mSideClearAllGap = res.getDimensionPixelSize(R.dimen.notification_side_clear_all_gap);
+        mSeparateShadeNotificationSpacing = Math.max(1,
+                res.getDimensionPixelSize(R.dimen.separate_shade_notification_spacing));
+        mSeparateShadeTopPadding = res.getDimensionPixelSize(
+                R.dimen.separate_shade_notification_top_padding);
+        mSeparateShadeStackPeek = res.getDimensionPixelSize(
+                R.dimen.separate_shade_notification_stack_peek);
+        mSeparateShadeStackBottomGap = res.getDimensionPixelSize(
+                R.dimen.separate_shade_stack_bottom_gap);
+        mSeparateShadeStackElevation = res.getDimension(
+                R.dimen.separate_shade_notification_stack_elevation);
+        mBottomClearAllSize = res.getDimensionPixelSize(R.dimen.separate_shade_clear_all_size);
+        mBottomClearAllMargin = res.getDimensionPixelSize(
+                R.dimen.separate_shade_clear_all_bottom_margin);
+        invalidateSeparateShadeClipPath();
         mSidePaddings = mMinimumPaddings;  // Updated in onMeasure by updateSidePadding()
         mMinInteractionHeight = res.getDimensionPixelSize(
                 R.dimen.notification_min_interaction_height);
@@ -1122,6 +1170,14 @@ public class NotificationStackScrollLayout
         if (viewWidth == 0) {
             Log.e(TAG, "updateSidePadding: viewWidth is zero");
             mSidePaddings = mMinimumPaddings;
+            return;
+        }
+
+        if (isCompactLandscapeShade()) {
+            int gutter = mMinimumPaddings + mSideClearAllSize + mSideClearAllGap;
+            int panelWidth = Math.min(mCompactLandscapeWidth,
+                    Math.max(0, viewWidth - gutter * 2));
+            mSidePaddings = (viewWidth - panelWidth) / 2;
             return;
         }
 
@@ -1147,8 +1203,94 @@ public class NotificationStackScrollLayout
         int newRadius = getResources().getDimensionPixelSize(R.dimen.notification_corner_radius);
         if (mCornerRadius != newRadius) {
             mCornerRadius = newRadius;
+            invalidateSeparateShadeClipPath();
             invalidate();
         }
+    }
+
+    public void setSeparateNotificationShade(boolean separate) {
+        if (mSeparateNotificationShade == separate) return;
+        mSeparateNotificationShade = separate;
+        requestLayoutIfSeparateShadeChanged();
+    }
+
+    private void requestLayoutIfSeparateShadeChanged() {
+        boolean separateActive = isSeparateNotificationShadeActive();
+        boolean compactLandscape = isCompactLandscapeShade();
+        if (separateActive != mLastSeparateShadeActive
+                || compactLandscape != mLastCompactLandscapeShade) {
+            invalidateSeparateShadeClipPath();
+            requestLayout();
+        }
+    }
+
+    public boolean isSeparateNotificationShadeActive() {
+        return mSeparateNotificationShade && mIsExpanded && mStatusBarState == StatusBarState.SHADE
+                && !mShouldUseSplitNotificationShade && !SceneContainerFlag.isEnabled();
+    }
+
+    private boolean isCompactLandscapeShade() {
+        return isSeparateNotificationShadeActive()
+                && getResources().getConfiguration().orientation
+                        == Configuration.ORIENTATION_LANDSCAPE
+                && getMeasuredWidth() >= mCompactLandscapeMinWidth
+                        + 2 * (mMinimumPaddings + mSideClearAllSize + mSideClearAllGap);
+    }
+
+    boolean isFloatingBottomClearAll() {
+        return isSeparateNotificationShadeActive() && !isCompactLandscapeShade();
+    }
+
+    public int getPaddingBetweenElements() {
+        return isSeparateNotificationShadeActive()
+                ? mSeparateShadeNotificationSpacing : mPaddingBetweenElements;
+    }
+
+    float getFloatingFooterY() {
+        final int bottomInset = Math.max(mBottomPadding, getImeInset());
+        final int extraMargin = isFloatingBottomClearAll() ? mBottomClearAllMargin : 0;
+        final int footerHeight = mFooterView != null ? mFooterView.getMeasuredHeight() : 0;
+        return Math.max(0, getHeight() - bottomInset - extraMargin - footerHeight);
+    }
+
+    float getFloatingClearAllZTranslation() {
+        return (SeparateShadeNotificationStack.MAX_Z_LEVELS + 1f) * mSeparateShadeStackElevation;
+    }
+
+    float getSeparateShadeStackBottom() {
+        final int bottomInset = Math.max(mBottomPadding, getImeInset());
+        if (isFloatingBottomClearAll()) {
+            final int clearAllHeight = mFooterView != null && mFooterView.getMeasuredHeight() > 0
+                    ? mFooterView.getMeasuredHeight() : mBottomClearAllSize;
+            return Math.max(0f, getHeight() - bottomInset - mBottomClearAllMargin
+                    - clearAllHeight - mSeparateShadeStackBottomGap);
+        }
+        return Math.max(0f, getHeight() - bottomInset);
+    }
+
+    private int getSeparateShadeExtraBottomPadding() {
+        if (!isSeparateNotificationShadeActive() || isEmptyShadeViewVisible()) {
+            return 0;
+        }
+        final int stackPeekHeight =
+                SeparateShadeNotificationStack.MAX_PEEK_CARDS * mSeparateShadeStackPeek;
+        if (isFloatingBottomClearAll()) {
+            final int clearAllHeight = mFooterView != null && mFooterView.getMeasuredHeight() > 0
+                    ? mFooterView.getMeasuredHeight() : mBottomClearAllSize;
+            return clearAllHeight + mBottomClearAllMargin + mSeparateShadeStackBottomGap
+                    + stackPeekHeight;
+        }
+        return stackPeekHeight;
+    }
+
+    private int getDesiredFooterLayoutMode(boolean compactLandscape) {
+        if (compactLandscape) {
+            return FooterView.LAYOUT_SIDE;
+        }
+        if (isSeparateNotificationShadeActive()) {
+            return FooterView.LAYOUT_FLOATING_BOTTOM;
+        }
+        return FooterView.LAYOUT_NORMAL;
     }
 
     private void notifyHeightChangeListener(ExpandableView view) {
@@ -1244,9 +1386,25 @@ public class NotificationStackScrollLayout
 
         // We need to measure all children even the GONE ones, such that the heights are calculated
         // correctly as they are used to calculate how many we can fit on the screen.
+        final boolean separateActive = isSeparateNotificationShadeActive();
+        final boolean compactLandscape = isCompactLandscapeShade();
+        mLastSeparateShadeActive = separateActive;
+        mLastCompactLandscapeShade = compactLandscape;
+        final int footerMode = getDesiredFooterLayoutMode(compactLandscape);
         final int size = getChildCount();
         for (int i = 0; i < size; i++) {
-            measureChild(getChildAt(i), childWidthSpec, childHeightSpec);
+            View child = getChildAt(i);
+            if (child == mFooterView) {
+                mFooterView.setFloatingLayoutMode(footerMode);
+            }
+            int widthSpec;
+            if (child == mFooterView && mFooterView.isFloatingClearAllLayout()) {
+                int floatingSize = compactLandscape ? mSideClearAllSize : mBottomClearAllSize;
+                widthSpec = MeasureSpec.makeMeasureSpec(floatingSize, MeasureSpec.EXACTLY);
+            } else {
+                widthSpec = childWidthSpec;
+            }
+            measureChild(child, widthSpec, childHeightSpec);
         }
         if (SceneContainerFlag.isEnabled()) {
             setMaxLayoutHeight(getMeasuredHeight());
@@ -1315,9 +1473,14 @@ public class NotificationStackScrollLayout
                 // the screen
                 float width = child.getMeasuredWidth();
                 float height = child.getMeasuredHeight();
-                child.layout((int) (centerX - width / 2.0f),
+                float childLeft = centerX - width / 2.0f;
+                if (child == mFooterView && mFooterView.isSideLayout()) {
+                    childLeft = isLayoutRtl() ? mSidePaddings - mSideClearAllGap - width
+                            : getWidth() - mSidePaddings + mSideClearAllGap;
+                }
+                child.layout((int) childLeft,
                         0,
-                        (int) (centerX + width / 2.0f),
+                        (int) (childLeft + width),
                         (int) height);
             }
         }
@@ -1738,7 +1901,8 @@ public class NotificationStackScrollLayout
                 // we never overlap / clip the shelf
                 continue;
             }
-            boolean canClip = !child.isBackgroundOpaque();
+            boolean canClip = !child.isBackgroundOpaque()
+                    && !(child instanceof FooterView footer && footer.isFloatingClearAllLayout());
             if (child.getViewState().lockscreenStackScaleApplied) {
                 // The deck deliberately overlaps, including while it is spreading into a list.
                 canClip = false;
@@ -1794,7 +1958,7 @@ public class NotificationStackScrollLayout
             ExpandableView child = getChildAtIndex(i);
             if (mChildrenToAddAnimated.contains(child)) {
                 final int startingPosition = getPositionInLinearLayout(child);
-                final int childHeight = getIntrinsicHeight(child) + mPaddingBetweenElements;
+                final int childHeight = getIntrinsicHeight(child) + getPaddingBetweenElements();
                 if (startingPosition < getOwnScrollY()) {
                     // This child starts off screen, so let's keep it offscreen to keep the
                     // others visible
@@ -1829,7 +1993,19 @@ public class NotificationStackScrollLayout
         }
     }
 
+    private boolean shouldDeferChildrenUpdateWhileHidden() {
+        return getVisibility() != View.VISIBLE
+                && !mNeedsAnimation
+                && !isCurrentlyAnimating()
+                && mHeadsUpChangeAnimations.isEmpty()
+                && mAnimationFinishedRunnables.isEmpty();
+    }
+
     void requestChildrenUpdate() {
+        if (shouldDeferChildrenUpdateWhileHidden()) {
+            mDeferredChildrenUpdate = true;
+            return;
+        }
         if (!mChildrenUpdateRequested) {
             getViewTreeObserver().addOnPreDrawListener(mChildrenUpdater);
             mChildrenUpdateRequested = true;
@@ -2430,6 +2606,11 @@ public class NotificationStackScrollLayout
             float childTop = slidingChild.getTranslationY();
             float top = childTop + Math.max(Math.max(0, slidingChild.getClipTopAmount()),
                     slidingChild.getTopOverlap());
+            if (isSeparateNotificationShadeActive() && mShouldUseRoundedRectClipping
+                    && !(slidingChild instanceof FooterView)
+                    && !(slidingChild instanceof ExpandableNotificationRow r && r.isPinned())) {
+                top = Math.max(top, mRoundedRectClippingTop + mRoundedRectClippingYTranslation);
+            }
             int clipBottomAmount = Math.max(slidingChild.getClipBottomAmount(),
                     slidingChild.getBottomOverlap());
             float bottom = childTop + slidingChild.getActualHeight() - clipBottomAmount;
@@ -3073,6 +3254,7 @@ public class NotificationStackScrollLayout
         // state the maxPanelHeight and the contentHeight should be bigger
         setContentHeight(
                 (int) (height + Math.max(getIntrinsicPadding(), getTopPadding()) + mBottomPadding
+                        + getSeparateShadeExtraBottomPadding()
                         + updateFixedButtonsRoom()));
         updateScrollability();
         clampScrollPosition();
@@ -3589,8 +3771,9 @@ public class NotificationStackScrollLayout
      */
     private void updateScrollStateForRemovedChild(ExpandableView removedChild) {
         SceneContainerFlag.assertInLegacyMode();
+        if (removedChild instanceof FooterView footer && footer.isFloatingClearAllLayout()) return;
         final int startingPosition = getPositionInLinearLayout(removedChild);
-        final int childHeight = getIntrinsicHeight(removedChild) + mPaddingBetweenElements;
+        final int childHeight = getIntrinsicHeight(removedChild) + getPaddingBetweenElements();
         final int endPosition = startingPosition + childHeight;
         final int scrollBoundaryStart = getScrollAmountToScrollBoundary();
         mAnimateStackYForContentHeightChange = true;
@@ -3650,7 +3833,7 @@ public class NotificationStackScrollLayout
                     if (lastVisibleChild != null) {
                         position += calculateGapHeight(lastVisibleChild, child, visibleIndex);
                     }
-                    position += mPaddingBetweenElements;
+                    position += getPaddingBetweenElements();
                 }
             }
             if (child == requestedView) {
@@ -3675,7 +3858,10 @@ public class NotificationStackScrollLayout
             // the scrim padding is set on the notification placeholder
             return 0;
         }
-        return mAmbientState.isOnKeyguard() ? 0 : mMinimumPaddings;
+        if (mAmbientState.isOnKeyguard()) {
+            return 0;
+        }
+        return isSeparateNotificationShadeActive() ? mSeparateShadeTopPadding : mMinimumPaddings;
     }
 
     @Override
@@ -4136,6 +4322,11 @@ public class NotificationStackScrollLayout
                 && mStackScrollAlgorithm.getLockscreenNotificationStack().getBottom() > 0f) {
             return y < mStackScrollAlgorithm.getLockscreenNotificationStack().getBottom();
         }
+        if (isSeparateNotificationShadeActive() && mShouldUseRoundedRectClipping
+                && !mInHeadsUpPinnedMode
+                && y < mRoundedRectClippingTop + mRoundedRectClippingYTranslation) {
+            return false;
+        }
         if (SceneContainerFlag.isEnabled()) {
             return y < mAmbientState.getStackCutoff();
         } else {
@@ -4284,6 +4475,13 @@ public class NotificationStackScrollLayout
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev.getActionMasked() == ACTION_DOWN
+                && isSeparateNotificationShadeActive()
+                && mShouldUseRoundedRectClipping
+                && !mInHeadsUpPinnedMode
+                && ev.getY() < mRoundedRectClippingTop + mRoundedRectClippingYTranslation) {
+            return false;
+        }
         // The buttons are in the panel below this view, and a long list reaches over them.
         if (ev.getActionMasked() == ACTION_DOWN && mFooterReplaced
                 && mStatusBarState == StatusBarState.SHADE
@@ -4516,6 +4714,12 @@ public class NotificationStackScrollLayout
             }
             if (visibility != View.VISIBLE && mStackScrollAlgorithm != null) {
                 LockscreenStackPresentation.update(0f, 0f);
+                mDeferredChildrenUpdate |=
+                        mStackScrollAlgorithm.getLockscreenNotificationStack().isExpanded();
+            }
+            if (visibility == View.VISIBLE && mDeferredChildrenUpdate) {
+                mDeferredChildrenUpdate = false;
+                requestChildrenUpdate();
             }
         }
     }
@@ -5444,6 +5648,7 @@ public class NotificationStackScrollLayout
         mStateAnimator.setShadeExpanded(isExpanded);
         mSwipeHelper.setIsExpanded(isExpanded);
         if (changed) {
+            requestLayoutIfSeparateShadeChanged();
             mWillExpand = false;
             if (mIsExpanded) {
                 // Resetting headsUpAnimatingAway on Shade expansion avoids delays caused by
@@ -5867,6 +6072,7 @@ public class NotificationStackScrollLayout
         }
         mFooterView = footerView;
         mFooterView.setReplaced(mFooterReplaced);
+        mFooterView.setFloatingLayoutMode(getDesiredFooterLayoutMode(isCompactLandscapeShade()));
         addView(mFooterView, index);
     }
 
@@ -5963,6 +6169,15 @@ public class NotificationStackScrollLayout
         for (int i = childCount - 1; i >= 0; i--) {
             ExpandableView child = getChildAtIndex(i);
             if (child.getVisibility() != View.GONE) {
+                if (child == mFooterView && mFooterView.isFloatingClearAllLayout()) {
+                    if (child.getVisibility() == VISIBLE && mFooterView.isClearAllButtonVisible()
+                            && mFooterView.isContentVisible()
+                            && !mFooterView.isOnEmptySpace(touchX - child.getX(),
+                            touchY - child.getY())) {
+                        return false;
+                    }
+                    continue;
+                }
                 float childTop = child.getY();
                 if (childTop > touchY) {
                     // we are above a notification entirely let's abort
@@ -6495,10 +6710,14 @@ public class NotificationStackScrollLayout
     }
     @VisibleForTesting
     public void setStatusBarState(int statusBarState) {
-        if (mStatusBarState != statusBarState) {
+        final boolean stateChanged = mStatusBarState != statusBarState;
+        if (stateChanged) {
             resetLockscreenNotificationStack();
         }
         mStatusBarState = statusBarState;
+        if (stateChanged) {
+            requestLayoutIfSeparateShadeChanged();
+        }
         mAmbientState.setStatusBarState(statusBarState);
         if (statusBarState != StatusBarState.SHADE) {
             mAmbientState.setMiuiShadeAnimationEnabled(false);
@@ -7937,6 +8156,89 @@ public class NotificationStackScrollLayout
         return saveCount;
     }
 
+    private void invalidateSeparateShadeClipPath() {
+        mSeparateClipRadius = -1f;
+    }
+
+    private float getSeparateShadeContainerCornerRadius() {
+        return mCornerRadius;
+    }
+
+    private void updateSeparateShadeClipPathIfNeeded() {
+        final int left = mSidePaddings;
+        final int right = Math.max(left, getWidth() - mSidePaddings);
+        final int top = mRoundedRectClippingTop + mRoundedRectClippingYTranslation;
+        final int bottom = Math.max(top,
+                mRoundedRectClippingBottom + mRoundedRectClippingYTranslation);
+        final float maxRadius = Math.min((right - left) / 2f, (bottom - top) / 2f);
+        final float radius = Math.max(0f,
+                Math.min(getSeparateShadeContainerCornerRadius(), maxRadius));
+        if (mSeparateClipLeft == left && mSeparateClipTop == top
+                && mSeparateClipRight == right && mSeparateClipBottom == bottom
+                && mSeparateClipRadius == radius) {
+            return;
+        }
+        mSeparateClipLeft = left;
+        mSeparateClipTop = top;
+        mSeparateClipRight = right;
+        mSeparateClipBottom = bottom;
+        mSeparateClipRadius = radius;
+        mSeparateShadeClipPath.rewind();
+        mSeparateShadeClipPath.addRoundRect(left, top, right, bottom,
+                radius, radius, Path.Direction.CW);
+    }
+
+    private boolean shouldClipChildToSeparateShadeContainer(View child) {
+        if (!isSeparateNotificationShadeActive()
+                || !mShouldUseRoundedRectClipping
+                || mLaunchingNotification
+                || mPanelSwipeInProgress
+                || mMiuiShadeAnimator.isRunning()
+                || mColorOsRevealAnimator.isUnclipped()) {
+            return false;
+        }
+        if (child instanceof FooterView || child instanceof NotificationShelf) {
+            return false;
+        }
+        if (child instanceof ExpandableNotificationRow row) {
+            if (row.isPinned() || row.isHeadsUpAnimatingAway()
+                    || row.isExpandAnimationRunning() || row.hasExpandingChild()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean drawChildInSeparateShadeContainer(Canvas canvas, View child, long drawingTime) {
+        updateSeparateShadeClipPathIfNeeded();
+        if (mSeparateClipRight <= mSeparateClipLeft || mSeparateClipBottom <= mSeparateClipTop) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        final float childY = child.getY();
+        final float childHeight = child instanceof ExpandableView ev
+                ? ev.getActualHeight() : child.getHeight();
+        final boolean isHorizontallyTranslated = Math.abs(child.getTranslationX()) > 0.5f;
+        if (!isHorizontallyTranslated && childY + childHeight <= mSeparateClipTop) {
+            return false;
+        }
+        final boolean crossesVerticalEdge = childY < mSeparateClipTop + mSeparateClipRadius
+                || childY + childHeight > mSeparateClipBottom - mSeparateClipRadius;
+        if (!crossesVerticalEdge) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        final int saveCount = canvas.save();
+        try {
+            if (isHorizontallyTranslated) {
+                canvas.clipRect(0, mSeparateClipTop, getWidth(), mSeparateClipBottom);
+            } else {
+                canvas.clipPath(mSeparateShadeClipPath);
+            }
+            return super.drawChild(canvas, child, drawingTime);
+        } finally {
+            canvas.restoreToCount(saveCount);
+        }
+    }
+
     private void clearStackClipOut() {
         final int count = mStackClippedRows.size();
         for (int i = 0; i < count; i++) {
@@ -7946,13 +8248,18 @@ public class NotificationStackScrollLayout
     }
 
     private void updateStackClipOut() {
-        // Axion has no Lunaris separate notification shade, so only the lock screen stack
-        // gives occluders here.
-        final NotificationStackOccluders stack =
-                mStackScrollAlgorithm.getLockscreenNotificationStack();
-        final boolean rimAbove =
-                mStackScrollAlgorithm.getLockscreenNotificationStack().isRimAbove();
-        final float baseRadius = getResources().getDimension(R.dimen.notification_corner_radius);
+        final NotificationStackOccluders stack;
+        final float baseRadius;
+        final boolean rimAbove;
+        if (isSeparateNotificationShadeActive()) {
+            stack = mStackScrollAlgorithm.getSeparateShadeNotificationStack();
+            baseRadius = getSeparateShadeContainerCornerRadius();
+            rimAbove = false;
+        } else {
+            stack = mStackScrollAlgorithm.getLockscreenNotificationStack();
+            rimAbove = mStackScrollAlgorithm.getLockscreenNotificationStack().isRimAbove();
+            baseRadius = getResources().getDimension(R.dimen.notification_corner_radius);
+        }
         final int count = stack.getOccluderCount();
         if (count == 0 || mLaunchingNotification || mColorOsRevealAnimator.isRunning()) {
             if (!mStackClippedRows.isEmpty()) {
@@ -8143,6 +8450,8 @@ public class NotificationStackScrollLayout
             if (shouldSkipBlurForChild(child)) {
                 // skip drawing this child during the regular dispatchDraw pass
                 return false;
+            } else if (shouldClipChildToSeparateShadeContainer(child)) {
+                return drawChildInSeparateShadeContainer(canvas, child, drawingTime);
             } else {
                 // draw the child as if nothing happened, non-blurred elements shouldn't be
                 // affected by clipping either
@@ -8174,6 +8483,8 @@ public class NotificationStackScrollLayout
             boolean result = super.drawChild(canvas, child, drawingTime);
             canvas.restore();
             return result;
+        } else if (shouldClipChildToSeparateShadeContainer(child)) {
+            return drawChildInSeparateShadeContainer(canvas, child, drawingTime);
         } else {
             return super.drawChild(canvas, child, drawingTime);
         }
