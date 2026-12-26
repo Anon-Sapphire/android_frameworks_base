@@ -4779,6 +4779,11 @@ public class NotificationStackScrollLayout
             finishMotoCompactSelection();
         }
         mColorOsRevealAnimator.updateState(active, revealed, hideNotificationsOnly);
+        if (mStackScrollAlgorithm != null
+                && mStackScrollAlgorithm.getLockscreenNotificationStack()
+                        .setAutoExpandBlocked(active && !revealed)) {
+            requestChildrenUpdate();
+        }
         if (active && !revealed && mStackScrollAlgorithm != null) {
             setLockscreenNotificationStackExpanded(false);
         }
@@ -7199,9 +7204,12 @@ public class NotificationStackScrollLayout
         final LockscreenNotificationStack stack =
                 mStackScrollAlgorithm.getLockscreenNotificationStack();
         final ExpandableNotificationRow frontRow = stack.getFrontRow();
+        final float visibleFraction = mColorOsRevealAnimator.getVisibleFraction();
         final float clockFade = frontRow == null ? 0f : stack.getClockFade(getScaledTop(frontRow))
-                * mColorOsRevealAnimator.getVisibleFraction();
-        LockscreenStackPresentation.update(clockFade, stack.getControlsFade());
+                * visibleFraction;
+        // While the ColorOS pill hides the stack, its "Show less" control must stay hidden too:
+        // LockscreenStackControls fades the keyguard pill out by the controls fade.
+        LockscreenStackPresentation.update(clockFade, stack.getControlsFade() * visibleFraction);
     }
 
     private boolean isLockscreenNotificationStackInteractive() {

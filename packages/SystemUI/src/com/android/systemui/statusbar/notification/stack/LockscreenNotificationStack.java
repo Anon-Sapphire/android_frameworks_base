@@ -106,6 +106,8 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
     private boolean mEnabled;
     private boolean mBottomAnchored;
     private boolean mHideNotificationsOnly;
+    /** Set while the ColorOS keyguard pill hides the stack: no auto expand for groups. */
+    private boolean mAutoExpandBlocked;
     private boolean mExpanded;
     private boolean mPinnedToRest;
     private boolean mScrollActive;
@@ -237,6 +239,15 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
 
     boolean isBottomAnchored() {
         return mBottomAnchored;
+    }
+
+    /** @return true if the value changed. */
+    boolean setAutoExpandBlocked(boolean blocked) {
+        if (mAutoExpandBlocked == blocked) {
+            return false;
+        }
+        mAutoExpandBlocked = blocked;
+        return true;
     }
 
     boolean setHideNotificationsOnly(boolean hideNotificationsOnly) {
@@ -462,7 +473,8 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         if (mEnabled) {
             if (mRows.size() < 2) {
                 clearList();
-            } else if (hasExpandedGroup && !mExpanded && !mScrollActive) {
+            } else if (hasExpandedGroup && !mExpanded && !mScrollActive
+                    && !mAutoExpandBlocked) {
                 mExpanded = true;
                 mPinnedToRest = true;
             }
