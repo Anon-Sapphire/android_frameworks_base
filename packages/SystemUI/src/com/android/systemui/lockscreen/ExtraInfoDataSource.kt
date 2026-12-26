@@ -130,7 +130,11 @@ internal class ExtraInfoDataSource(
             }
     private val needsWeather = types.any { it.startsWith("WEATHER_") }
     private val needsLyrics = types.any { it.startsWith("LYRIC_") }
-    private val lyricsFetcher by lazy { LyricsFetcher.getInstance(context) }
+    private val lyricsFetcher: LyricsFetcher? by lazy {
+        runCatching { LyricsFetcher.getInstance(context.applicationContext ?: context) }
+            .onFailure { android.util.Log.w("ExtraInfoDataSource", "Lyrics unavailable", it) }
+            .getOrNull()
+    }
     @Volatile private var lyricsRegistered = false
     private val lyricsCallback =
         object : LyricsFetcher.Callback {
@@ -435,9 +439,9 @@ internal class ExtraInfoDataSource(
         if (register == lyricsRegistered) return
         lyricsRegistered = register
         if (register) {
-            lyricsFetcher.addCallback(lyricsCallback)
+            lyricsFetcher?.addCallback(lyricsCallback)
         } else {
-            lyricsFetcher.removeCallback(lyricsCallback)
+            lyricsFetcher?.removeCallback(lyricsCallback)
             setLyrics(false, null, null)
         }
     }

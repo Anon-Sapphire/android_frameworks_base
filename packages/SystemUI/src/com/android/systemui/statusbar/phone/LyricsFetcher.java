@@ -62,7 +62,10 @@ public class LyricsFetcher {
 
     public static synchronized LyricsFetcher getInstance(Context context) {
         if (sInstance == null) {
-            sInstance = new LyricsFetcher(context.getApplicationContext());
+            // A user context (UserTracker.getUserContext()) can have no application context.
+            // Fall back to the context itself so the lock screen widgets never crash SystemUI.
+            Context app = context.getApplicationContext();
+            sInstance = new LyricsFetcher(app != null ? app : context);
         }
         return sInstance;
     }
@@ -139,7 +142,7 @@ public class LyricsFetcher {
     private final Runnable mLineUpdate = () -> dispatchPlaybackUpdate(true);
 
     private LyricsFetcher(Context context) {
-        mContext = context.getApplicationContext();
+        mContext = context;
         mMediaSessionManager = mContext.getSystemService(MediaSessionManager.class);
         mWorkerThread = new HandlerThread("LyricsFetcher-worker", Process.THREAD_PRIORITY_BACKGROUND);
         mWorkerThread.start();
