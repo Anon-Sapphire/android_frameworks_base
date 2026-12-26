@@ -588,8 +588,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         // can transition to/from ScrimState.GLANCEABLE_HUB if needed.
         updateScrimController();
 
-        if (mWallpaperDepthUtils != null) {
-            mWallpaperDepthUtils.onGlanceableHubShowingChanged(idleOnCommunal);
+        if (this.mWallpaperDepthUtils != null) {
+            this.mWallpaperDepthUtils.onGlanceableHubShowingChanged(idleOnCommunal);
         }
     };
 
