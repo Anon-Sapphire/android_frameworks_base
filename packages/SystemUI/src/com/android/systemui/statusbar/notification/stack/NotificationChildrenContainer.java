@@ -27,6 +27,7 @@ import android.graphics.Path;
 import android.graphics.Path.Direction;
 import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Trace;
 import android.service.notification.StatusBarNotification;
 import android.util.ArrayMap;
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.ComposeView;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.widget.NotificationExpandButton;
 import com.android.systemui.Flags;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.CrossFadeHelper;
@@ -62,6 +64,7 @@ import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView;
 import com.android.systemui.statusbar.notification.row.HybridGroupManager;
 import com.android.systemui.statusbar.notification.row.HybridNotificationView;
+import com.android.systemui.statusbar.notification.row.NotificationTileGradientDrawable;
 import com.android.systemui.statusbar.notification.row.shared.AsyncGroupHeaderViewInflation;
 import com.android.systemui.statusbar.notification.row.ui.viewmodel.BundleHeaderViewModel;
 import com.android.systemui.statusbar.notification.row.wrapper.BundleHeaderViewWrapper;
@@ -152,6 +155,8 @@ public class NotificationChildrenContainer extends ViewGroup
 
     private NotificationHeaderView mGroupHeader;
     private NotificationHeaderViewWrapper mGroupHeaderWrapper;
+    /** Tile gradient background of the expanded group header, kept while the gradient stays. */
+    @Nullable private NotificationTileGradientDrawable mGroupHeaderTileBackground;
     private NotificationHeaderView mMinimizedGroupHeader;
     private NotificationHeaderViewWrapper mMinimizedGroupHeaderWrapper;
     private NotificationGroupingUtil mGroupingUtil;
@@ -500,6 +505,9 @@ public class NotificationChildrenContainer extends ViewGroup
                             mContainingNotification);
             mGroupHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
             addView(mGroupHeader, 0);
+            if (mContainingNotification.getGroupHeaderTileGradient() != null) {
+                updateHeaderForExpansion(true);
+            }
             invalidate();
         } else {
             Trace.beginSection("recreateHeader#reapply");
@@ -529,6 +537,7 @@ public class NotificationChildrenContainer extends ViewGroup
         }
         removeView(mGroupHeader);
         mGroupHeader = null;
+        mGroupHeaderTileBackground = null;
         mGroupHeaderWrapper = null;
     }
 
@@ -676,6 +685,9 @@ public class NotificationChildrenContainer extends ViewGroup
                         mContainingNotification);
         mGroupHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
         addView(mGroupHeader, 0);
+        if (mContainingNotification.getGroupHeaderTileGradient() != null) {
+            updateHeaderForExpansion(true);
+        }
         invalidate();
 
         mGroupHeaderWrapper.setExpanded(mChildrenExpanded);
@@ -1652,7 +1664,13 @@ public class NotificationChildrenContainer extends ViewGroup
      */
     public void updateHeaderForExpansion(boolean expanded) {
         if (mGroupHeader != null) {
-            if (expanded) {
+            final NotificationTileGradientDrawable tile = expanded
+                    && !mContainingNotification.isCardShown()
+                    ? tileHeaderBackground(mGroupHeaderTileBackground) : null;
+            mGroupHeaderTileBackground = tile;
+            if (tile != null) {
+                mGroupHeader.setHeaderBackgroundDrawable(tile);
+            } else if (expanded) {
                 ColorDrawable cd = new ColorDrawable();
                 cd.setColor(mContainingNotification.isCardShown()
                         ? AxNotificationStyle.getCardColor(getResources().getConfiguration())
@@ -1663,7 +1681,11 @@ public class NotificationChildrenContainer extends ViewGroup
             }
         }
         if (mBundleHeaderViewModel != null) {
-            if (expanded) {
+            final NotificationTileGradientDrawable tile = expanded
+                    ? tileHeaderBackground(mBundleHeaderViewModel.getBackgroundDrawable()) : null;
+            if (tile != null) {
+                mBundleHeaderViewModel.setBackgroundDrawable(tile);
+            } else if (expanded) {
                 ColorDrawable cd = new ColorDrawable();
                 cd.setColor(mContainingNotification.calculateBgColor());
                 mBundleHeaderViewModel.setBackgroundDrawable(cd);
@@ -1672,6 +1694,25 @@ public class NotificationChildrenContainer extends ViewGroup
             }
             updateBundleHeaderBlur();
         }
+    }
+
+    /**
+     * Lunaris df5d34b7 / 0dd509b8 headerBackground(): the header of an expanded group that uses
+     * the Modular QS tile appearance gets the tile gradient (or the row colour when only the rim
+     * is on) with the rim around it. Null when the group has no tile appearance.
+     */
+    @Nullable
+    private NotificationTileGradientDrawable tileHeaderBackground(@Nullable Drawable current) {
+        final LunarisQsTileBackgroundGradient gradient =
+                mContainingNotification.getGroupHeaderTileGradient();
+        if (gradient == null) return null;
+        if (current instanceof NotificationTileGradientDrawable fill
+                && fill.getGradient() == gradient) {
+            return fill;
+        }
+        return new NotificationTileGradientDrawable(gradient, null,
+                mContainingNotification.calculateBgColor(),
+                getResources().getDisplayMetrics().density);
     }
 
     public String getBundleHeaderDescription() {
@@ -1863,6 +1904,7 @@ public class NotificationChildrenContainer extends ViewGroup
             if (mGroupHeader != null) {
                 removeView(mGroupHeader);
                 mGroupHeader = null;
+                mGroupHeaderTileBackground = null;
             }
             if (mMinimizedGroupHeader != null) {
                 removeView(mMinimizedGroupHeader);

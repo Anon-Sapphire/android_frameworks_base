@@ -23,11 +23,16 @@ import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.logging.MetricsLogger
 import com.android.internal.logging.nano.MetricsProto
 import com.android.systemui.common.ui.ConfigurationState
+import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.common.ui.view.setImportantForAccessibilityYesNo
 import com.android.systemui.dagger.qualifiers.NotifInflation
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.repeatWhenAttachedToWindow
 import com.android.systemui.plugins.FalsingManager
+import com.android.systemui.qs.flags.MistQsMode
+import com.android.systemui.qs.panels.data.repository.AxQsSettingsRepository
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption
+import com.android.systemui.qs.panels.ui.compose.DisabledLunarisQsTileBackgroundGradient
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -50,6 +55,8 @@ import com.android.systemui.statusbar.notification.footer.ui.viewmodel.FooterVie
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.NotificationIconContainerShelfViewBinder
 import com.android.systemui.statusbar.notification.promoted.PromotedNotificationUi
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView
+import com.android.systemui.statusbar.notification.row.lunarisNotifRimSwitch
+import com.android.systemui.statusbar.notification.row.resolveNotificationTileGradient
 import com.android.systemui.statusbar.notification.shared.NotificationBundleUi
 import com.android.systemui.statusbar.notification.shared.NotificationSummarizationOnboardingUi
 import com.android.systemui.statusbar.notification.shelf.ui.viewbinder.NotificationShelfViewBinder
@@ -77,6 +84,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -88,6 +97,8 @@ constructor(
     @NotifInflation private val inflationDispatcher: CoroutineDispatcher,
     private val hiderTracker: DisplaySwitchNotificationsHiderTracker,
     @ShadeDisplayAware private val configuration: ConfigurationState,
+    @ShadeDisplayAware private val configurationInteractor: ConfigurationInteractor,
+    private val qsSettings: Provider<AxQsSettingsRepository>,
     private val falsingManager: FalsingManager,
     private val hunBinder: HeadsUpNotificationViewBinder,
     private val logger: NotificationStatsLogger,
@@ -118,6 +129,9 @@ constructor(
         val emptyShadeViewModel by lazy { viewModel.emptyShadeViewModelFactory.create() }
         view.repeatWhenAttached {
             lifecycleScope.launch {
+                if (MistQsMode.isEnabled) {
+                    launch { bindTileBackgroundGradient(view, footerViewModel) }
+                }
                 if (SceneContainerFlag.isEnabled) {
                     launch { hunBinder.bindHeadsUpNotifications(view) }
                 }
@@ -172,6 +186,49 @@ constructor(
 
     private suspend fun bindShelf(shelf: NotificationShelf) {
         NotificationShelfViewBinder.bind(shelf, viewModel.shelf, falsingManager, nicBinder)
+    }
+
+    /**
+     * Lunaris df5d34b7 / 0dd509b8: the Modular QS tile appearance of the shade. The tile
+     * background gradient when "Apply gradient to notifications" is on, the tile rim when
+     * "Notifications" is on in the rim settings, nothing with the COS tile background or on the
+     * lock screen.
+     */
+    private suspend fun bindTileBackgroundGradient(
+        view: NotificationStackScrollLayout,
+        footer: FooterViewModel,
+    ) {
+        val qs = qsSettings.get()
+        // Axion: the rim also needs Settings.Secure lunaris_notif_rim, like LunarisNotifEffects.
+        val notificationRim =
+            combine(qs.tileRimSettings, lunarisNotifRimSwitch(view.context)) { rim, on ->
+                rim.takeIf { on && it.enabled && it[LunarisQsRimOption.NOTIFICATIONS] != 0 }
+            }
+        val style =
+            combine(
+                qs.tileBackgroundGradientSettings,
+                notificationRim,
+                qs.cosTileBackground,
+                footer.isBlurSupported,
+                configurationInteractor.onAnyConfigurationChange,
+            ) { gradient, appliedRim, cos, blur, _ ->
+                val useGradient = gradient.enabled && gradient.applyToNotifications
+                when {
+                    cos -> null
+                    useGradient ->
+                        resolveNotificationTileGradient(view.context, gradient, blur)
+                            .copy(rim = appliedRim)
+                    appliedRim != null ->
+                        DisabledLunarisQsTileBackgroundGradient.copy(rim = appliedRim)
+                    else -> null
+                }
+            }
+        style
+            .combine(viewModel.isShowingOnLockscreen) { appearance, onLockscreen ->
+                appearance.takeUnless { onLockscreen }
+            }
+            .distinctUntilChanged()
+            .collect(view::setTileBackgroundGradient)
     }
 
     private suspend fun reinflateAndBindFooter(

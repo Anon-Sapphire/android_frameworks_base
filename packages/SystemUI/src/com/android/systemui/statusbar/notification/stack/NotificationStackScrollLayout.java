@@ -99,6 +99,7 @@ import com.android.systemui.flags.Flags;
 import com.android.systemui.qs.AxQsPanelMotion;
 import com.android.systemui.qs.flags.MistQsMode;
 import com.android.systemui.qs.flags.QSComposeFragment;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.QSHeaderBoundsProvider;
@@ -325,6 +326,7 @@ public class NotificationStackScrollLayout
     private boolean mShouldShowShelfOnly;
     protected boolean mScrollingEnabled;
     protected FooterView mFooterView;
+    @Nullable private LunarisQsTileBackgroundGradient mTileBackgroundGradient;
     private int mCompactLandscapeMinWidth;
     private int mCompactLandscapeWidth;
     private int mSideClearAllSize;
@@ -939,6 +941,31 @@ public class NotificationStackScrollLayout
                 activatableView.updateBackgroundColors();
             }
         }
+    }
+
+    /**
+     * Lunaris df5d34b7: the Modular QS tile appearance of the shade (tile background gradient
+     * and/or rim, see NotificationListViewBinder), null when off or on the lock screen.
+     */
+    public void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient) {
+        if (mTileBackgroundGradient == gradient) return;
+        boolean opacityMayChange = mTileBackgroundGradient == null || gradient == null
+                || mTileBackgroundGradient.getHasAlpha() != gradient.getHasAlpha();
+        mTileBackgroundGradient = gradient;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof ExpandableNotificationRow row) {
+                row.setTileBackgroundGradient(gradient);
+            }
+        }
+        for (int i = 0; i < getTransientViewCount(); i++) {
+            if (getTransientView(i) instanceof ExpandableNotificationRow row) {
+                row.setTileBackgroundGradient(gradient);
+            }
+        }
+        if (mFooterView != null) {
+            mFooterView.setTileBackgroundGradient(gradient);
+        }
+        if (opacityMayChange && physicalNotificationMovement()) requestChildrenUpdate();
     }
 
     private void onJustBeforeDraw() {
@@ -3908,6 +3935,7 @@ public class NotificationStackScrollLayout
         updateAnimationState(child);
         updateChronometerForChild(child);
         if (child instanceof ExpandableNotificationRow row) {
+            row.setTileBackgroundGradient(mTileBackgroundGradient);
             row.setDismissUsingRowTranslationX(mDismissUsingRowTranslationX, /* force= */ true);
         }
     }
@@ -6071,6 +6099,7 @@ public class NotificationStackScrollLayout
             removeView(mFooterView);
         }
         mFooterView = footerView;
+        mFooterView.setTileBackgroundGradient(mTileBackgroundGradient);
         mFooterView.setReplaced(mFooterReplaced);
         mFooterView.setFloatingLayoutMode(getDesiredFooterLayoutMode(isCompactLandscapeShade()));
         addView(mFooterView, index);
@@ -8161,7 +8190,15 @@ public class NotificationStackScrollLayout
     }
 
     private float getSeparateShadeContainerCornerRadius() {
-        return mCornerRadius;
+        float radius = mCornerRadius;
+        // Lunaris e50ed502: a custom rim corner radius also rounds the separate shade container.
+        if (mTileBackgroundGradient != null && mTileBackgroundGradient.getRim() != null) {
+            int rimRadiusDp = mTileBackgroundGradient.getRim().getCornerRadiusDp();
+            if (rimRadiusDp >= 0) {
+                radius = rimRadiusDp * getResources().getDisplayMetrics().density;
+            }
+        }
+        return radius;
     }
 
     private void updateSeparateShadeClipPathIfNeeded() {

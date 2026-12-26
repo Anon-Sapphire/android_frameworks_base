@@ -45,6 +45,7 @@ import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
 import com.android.systemui.qs.panels.ui.compose.LunarisQsRimPainter;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
 import com.android.systemui.util.DrawableDumpKt;
@@ -74,6 +75,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final Rect mBackgroundBounds = new Rect();
     private final boolean mDontModifyCorners;
     private Drawable mBackground;
+    /** Layer 0 of {@link #mBackground}, the plain fill the tile gradient can stand in for. */
+    @Nullable private GradientDrawable mSolidFill;
+    /** Lunaris Modular QS tile background gradient of this row, or null. Never carries a rim. */
+    @Nullable private LunarisQsTileBackgroundGradient mTileGradient;
+    @Nullable private NotificationTileGradientDrawable mGradientFill;
     private int mClipTopAmount;
     private int mTopOverlap;
     private int mBottomOverlap;
@@ -633,6 +639,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
      * the notion of a background independently of the regular View background..
      */
     public void setCustomBackground(Drawable background) {
+        int alpha = mTileGradient != null && mTileGradient.getEnabled() && mBackground != null
+                ? mBackground.getAlpha() : 255;
         if (mBackground != null) {
             mBackground.setCallback(null);
             unscheduleDrawable(mBackground);
@@ -642,6 +650,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
         mBackground.mutate();
         if (mBackground != null) {
             mBackground.setCallback(this);
+            mSolidFill = mBackground instanceof LayerDrawable layers
+                    && layers.getDrawable(0) instanceof GradientDrawable fill ? fill : null;
+            mGradientFill = null;
+            if (mTileGradient != null) updateBaseFill();
+            if (alpha != 255) mBackground.setAlpha(alpha);
             setTint(mTintColor);
         }
         if (mBackground instanceof RippleDrawable) {
@@ -654,6 +667,42 @@ public class NotificationBackgroundView extends View implements Dumpable,
     public void setCustomBackground(int drawableResId) {
         final Drawable d = mContext.getDrawable(drawableResId);
         setCustomBackground(d);
+    }
+
+    /**
+     * Lunaris df5d34b7 / 0dd509b8: fills this row with the Modular QS tile background gradient
+     * while the row uses the tile appearance. The rim of the appearance is not drawn here: the
+     * Lunaris rim of shade rows comes from {@link #drawLunarisRim} only.
+     */
+    void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient,
+            boolean useTileAppearance) {
+        LunarisQsTileBackgroundGradient applied = useTileAppearance ? gradient : null;
+        if (mTileGradient == applied) return;
+        if (mGradientFill != null && applied != null && applied.getEnabled()
+                && !mGradientFill.getGradient().getBrush().equals(applied.getBrush())) {
+            mGradientFill = null;
+        }
+        mTileGradient = applied;
+        updateBaseFill();
+        invalidate();
+    }
+
+    private void updateBaseFill() {
+        if (!(mBackground instanceof LayerDrawable layers) || mSolidFill == null) return;
+        Drawable next = mSolidFill;
+        if (mTileGradient != null && mTileGradient.getEnabled()) {
+            if (mGradientFill == null) {
+                mGradientFill = new NotificationTileGradientDrawable(mTileGradient, mSolidFill);
+                mGradientFill.getPaint().setAntiAlias(!mExpandAnimationRunning);
+            }
+            next = mGradientFill;
+        }
+        Drawable previous = layers.getDrawable(0);
+        if (previous != next) {
+            next.setAlpha(previous.getAlpha());
+            layers.setDrawable(0, next);
+            invalidate();
+        }
     }
 
     public void setAxBlurEnabled(boolean enabled) {
@@ -721,7 +770,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     public void setTint(int tintColor) {
-        Drawable baseLayer = getBaseBackgroundLayer();
+        // The plain fill, also while the tile gradient stands in for it as layer 0.
+        Drawable baseLayer = mSolidFill != null ? mSolidFill : getBaseBackgroundLayer();
         if (notificationRowTransparency()) {
             ((GradientDrawable) baseLayer.mutate()).setColor(tintColor);
 
@@ -888,10 +938,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
             return;
         }
         if (mBackground instanceof LayerDrawable layerDrawable) {
+            if (mSolidFill != null) mSolidFill.setCornerRadii(mCornerRadii);
+            if (mGradientFill != null) mGradientFill.setCornerRadii(mCornerRadii);
             int numberOfLayers = layerDrawable.getNumberOfLayers();
             for (int i = 0; i < numberOfLayers; i++) {
-                GradientDrawable gradientDrawable = (GradientDrawable) layerDrawable.getDrawable(i);
-                gradientDrawable.setCornerRadii(mCornerRadii);
+                // Layer 0 may be the tile gradient (a ShapeDrawable), handled above.
+                if (layerDrawable.getDrawable(i) instanceof GradientDrawable gradientDrawable) {
+                    gradientDrawable.setCornerRadii(mCornerRadii);
+                }
             }
             updateFocusOverlayRadii(layerDrawable);
         }
@@ -920,12 +974,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     public void setExpandAnimationRunning(boolean running) {
         mExpandAnimationRunning = running;
-        if (mBackground instanceof LayerDrawable) {
-            GradientDrawable gradientDrawable =
-                    (GradientDrawable) ((LayerDrawable) mBackground).getDrawable(0);
+        if (mSolidFill != null) {
             // Speed optimization: disable AA if transfer mode is not SRC_OVER. AA is not easy to
             // spot during animation anyways.
-            gradientDrawable.setAntiAlias(!running);
+            mSolidFill.setAntiAlias(!running);
+            if (mGradientFill != null) mGradientFill.getPaint().setAntiAlias(!running);
         }
         if (!mExpandAnimationRunning) {
             setDrawableAlpha(mDrawableAlpha);

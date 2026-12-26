@@ -103,6 +103,7 @@ import com.android.systemui.plugins.PluginListener;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin.MenuItem;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.RedactionType;
@@ -402,6 +403,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private GroupExpansionManager mGroupExpansionManager;
     private boolean mChildrenExpanded;
     private boolean mIsSummaryWithChildren;
+    @Nullable private LunarisQsTileBackgroundGradient mTileBackgroundGradient;
+    @Nullable private LunarisQsTileBackgroundGradient mAppliedTileGradient;
+    private boolean mTileGradientInShade;
     private NotificationChildrenContainer mChildrenContainer;
     @Nullable private View mAxBlurAlphaSource;
     private NotificationMenuRowPlugin mMenuRow;
@@ -1169,6 +1173,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (notificationRowTransparency()) {
             updateBackgroundTint();
         }
+        // Lunaris updateIfNeeded(): heads-up rows do not use the tile appearance.
+        updateTileBackgroundGradient();
     }
 
     /**
@@ -1385,6 +1391,10 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             mNotificationParent.setExtraWidthForClipping(0.0f);
             mNotificationParent.setMinimumHeightForClipping(0);
         }
+        if (!isChildInGroup && mNotificationParent != null
+                && !mNotificationParent.mTileGradientInShade) {
+            setTileBackgroundGradient(null);
+        }
         mNotificationParent = isChildInGroup ? parent : null;
         mPrivateLayout.setIsChildInGroup(isChildInGroup);
         mPublicLayout.setIsChildInGroup(isChildInGroup);
@@ -1394,6 +1404,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (mNotificationParent != null) {
             setOverrideTintColor(NO_COLOR, 0.0f);
             setDozing(mNotificationParent.isNotificationDozing());
+            setTileBackgroundGradient(mNotificationParent.mTileBackgroundGradient);
             mNotificationParent.updateBackgroundForGroupState();
         }
         updateBackgroundClipping();
@@ -1517,6 +1528,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (notificationRowTransparency()) {
             updateBackgroundTint();
         }
+        updateTileBackgroundGradient();
         setChronometerRunning(mLastChronometerRunning);
         if (isAboveShelf() != wasAboveShelf) {
             mAboveShelfChangedListener.onAboveShelfStateChanged(!wasAboveShelf);
@@ -1945,6 +1957,82 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
     }
 
+    /**
+     * Lunaris df5d34b7 / 0dd509b8: the Modular QS tile appearance (background gradient, rim
+     * corner radius) of shade rows. Children of a group follow their parent.
+     */
+    public void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient) {
+        if (gradient == null && mTileBackgroundGradient == null) return;
+        // Lunaris also needs mShadeExpanded here; Axion rows have no shade expansion state, the
+        // stack only hands out a gradient off the lock screen (NotificationListViewBinder).
+        boolean inShade = gradient != null && !isOnKeyguard() && !mIsDozing
+                && !isHeadsUpState() && !isPinned()
+                && (!isChildInGroup() || mNotificationParent.mTileGradientInShade);
+        boolean updateChildren =
+                mTileBackgroundGradient != gradient || mTileGradientInShade != inShade;
+        boolean useTileAppearance = inShade && !hasAxBlurBlockingTint()
+                && getCurrentBackgroundTint() == getBackgroundColorWithoutTint()
+                && !isColorizedNotification();
+        LunarisQsTileBackgroundGradient applied = useTileAppearance ? gradient : null;
+        boolean fillChanged = mAppliedTileGradient != applied;
+        if (!updateChildren && !fillChanged) return;
+        boolean wasTranslucent = hasTranslucentTileGradient();
+        int previousRadius = getTileRimCornerRadius();
+        mTileBackgroundGradient = gradient;
+        mTileGradientInShade = inShade;
+        mAppliedTileGradient = applied;
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.setTileBackgroundGradient(gradient, useTileAppearance);
+        }
+        if (previousRadius != getTileRimCornerRadius()) {
+            updateMaxRadius();
+        }
+        if (isChildInGroup() && wasTranslucent != hasTranslucentTileGradient()
+                && !notificationsRedesignTemplates() && !Flags.notificationRowTransparency()) {
+            updateBackgroundForGroupState();
+        }
+        if (mChildrenContainer == null) return;
+        if (fillChanged && mShowNoBackground) mChildrenContainer.updateHeaderForExpansion(true);
+        if (!updateChildren) return;
+        List<ExpandableNotificationRow> children = mChildrenContainer.getAttachedChildren();
+        for (int i = 0; i < children.size(); i++) {
+            children.get(i).setTileBackgroundGradient(gradient);
+        }
+        for (int i = 0; i < mChildrenContainer.getTransientViewCount(); i++) {
+            if (mChildrenContainer.getTransientView(i) instanceof ExpandableNotificationRow child) {
+                child.setTileBackgroundGradient(inShade ? gradient : null);
+            }
+        }
+    }
+
+    /** Lunaris updateBackgroundEffects() override: the appearance follows the row state. */
+    private void updateTileBackgroundGradient() {
+        if (mTileBackgroundGradient != null) {
+            setTileBackgroundGradient(mTileBackgroundGradient);
+        }
+    }
+
+    @Nullable
+    public LunarisQsTileBackgroundGradient getGroupHeaderTileGradient() {
+        return mShowNoBackground ? mAppliedTileGradient : null;
+    }
+
+    private boolean hasTranslucentTileGradient() {
+        return mAppliedTileGradient != null && mAppliedTileGradient.getHasAlpha();
+    }
+
+    @Override
+    public boolean isBackgroundOpaque() {
+        // An Axion card is always translucent (ActivatableNotificationView).
+        return mAppliedTileGradient == null || !mAppliedTileGradient.getEnabled() || isCardShown()
+                ? super.isBackgroundOpaque() : !mAppliedTileGradient.getHasAlpha();
+    }
+
+    private int getTileRimCornerRadius() {
+        return mAppliedTileGradient == null || mAppliedTileGradient.getRim() == null
+                ? -1 : mAppliedTileGradient.getRim().getCornerRadiusDp();
+    }
+
     @Override
     protected boolean shouldUseAxBlurBackground() {
         if (!super.shouldUseAxBlurBackground()) {
@@ -2153,7 +2241,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (NotificationBundleUi.isUnexpectedlyInLegacyMode()) return;
         NotificationChildrenContainer childrenContainer = getChildrenContainerNonNull();
         childrenContainer.setBundleHeaderViewModel(viewModel);
-        if (TransparentHeaderFix.isEnabled()) {
+        if (TransparentHeaderFix.isEnabled() || mAppliedTileGradient != null) {
             updateBackgroundForGroupState();
         }
     }
@@ -2179,6 +2267,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (notificationRowTransparency()) {
             updateBackgroundTint();
         }
+        updateTileBackgroundGradient();
     }
 
     public void setHeadsUpAnimatingAwayListener(Consumer<Boolean> listener) {
@@ -4407,6 +4496,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     protected void updateAxBlurEnabled() {
         super.updateAxBlurEnabled();
         updateHeadsUpReplyBackgroundBounds();
+        updateTileBackgroundGradient();
     }
 
     /**
@@ -4603,7 +4693,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             updateChildrenBackgroundForGroupState();
         } else if (isChildInGroup()) {
             final int childColor = getShowingLayout().getBackgroundColorForExpansionState();
-            if ((Flags.notificationRowTransparency() || notificationsRedesignTemplates())
+            if ((Flags.notificationRowTransparency() || hasTranslucentTileGradient()
+                    || notificationsRedesignTemplates())
                     && childColor == Color.TRANSPARENT) {
                 // If child is not customizing its background color, switch from the parent to
                 // the child background when the expansion finishes.
@@ -5063,7 +5154,10 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     @Override
     float calculateMaxRadius() {
-        float radius = super.calculateMaxRadius();
+        // Lunaris 0dd509b8: a custom rim corner radius rounds the whole row.
+        int rimRadius = getTileRimCornerRadius();
+        float radius = rimRadius < 0 ? super.calculateMaxRadius()
+                : rimRadius * getResources().getDisplayMetrics().density;
         if (isBundle()) {
             // Bundle headers may be small enough that the max radius used for the ENR would
             // clip more off the corner of the bundle header than the header height would allow.

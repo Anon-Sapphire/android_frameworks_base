@@ -35,6 +35,9 @@ import android.graphics.ColorFilter;
 import android.graphics.Outline;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.util.AttributeSet;
 import android.util.IndentingPrintWriter;
 import android.view.Gravity;
@@ -47,16 +50,21 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.android.app.animation.Interpolators;
 
 import com.android.internal.graphics.ColorUtils;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
+import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.notification.ColorUpdateLogger;
 import com.android.systemui.statusbar.notification.footer.shared.NotifRedesignFooter;
 import com.android.systemui.statusbar.notification.row.FooterViewButton;
+import com.android.systemui.statusbar.notification.row.NotificationTileGradientDrawable;
+import com.android.systemui.statusbar.notification.row.NotificationTileRimDrawable;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
 import com.android.systemui.statusbar.notification.stack.AnimationProperties;
 import com.android.systemui.statusbar.notification.stack.ExpandableViewState;
@@ -92,6 +100,7 @@ public class FooterView extends StackScrollerDecorView {
     private boolean mShouldBeHidden;
     private boolean mReplaced;
     private boolean mIsBlurSupported;
+    @Nullable private LunarisQsTileBackgroundGradient mTileBackgroundGradient;
 
     // Footer label
     private TextView mSeenNotifsFooterTextView;
@@ -143,6 +152,7 @@ public class FooterView extends StackScrollerDecorView {
         if (mFloatingLayoutMode == mode) return;
         boolean wasFloating = isFloatingClearAllLayout();
         boolean isFloating = mode != LAYOUT_NORMAL;
+        int prevButtonSize = getFloatingButtonSizePx();
         boolean clearAllVisible = isSecondaryVisible();
         if (wasFloating != isFloating) {
             setSecondaryVisible(false, false, null);
@@ -167,6 +177,11 @@ public class FooterView extends StackScrollerDecorView {
         setFooterLabelVisible(mFooterLabelVisible);
         if (wasFloating != isFloating) {
             setSecondaryVisible(clearAllVisible, false, null);
+        }
+        // The circular tile background and rim follow the size of the floating button.
+        if (isFloating && prevButtonSize != getFloatingButtonSizePx()
+                && mTileBackgroundGradient != null) {
+            updateColors();
         }
         requestLayout();
     }
@@ -561,6 +576,16 @@ public class FooterView extends StackScrollerDecorView {
     }
 
     /**
+     * Lunaris df5d34b7 / 0dd509b8: the Modular QS tile appearance of the shade (gradient and/or
+     * rim) for the footer buttons, null when off.
+     */
+    public void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient) {
+        if (mTileBackgroundGradient == gradient) return;
+        mTileBackgroundGradient = gradient;
+        updateColors();
+    }
+
+    /**
      * Update the text and background colors for the current color palette and night mode setting.
      */
     public void updateColors() {
@@ -577,7 +602,18 @@ public class FooterView extends StackScrollerDecorView {
                 ? theme.getDrawable(R.drawable.notif_footer_btn_background) : null;
         final @ColorInt int scHigh;
 
-        if (!notificationFooterBackgroundTintOptimization()) {
+        // Axion has no COS tile footer; the binder hands out no appearance while it is on.
+        final LunarisQsTileBackgroundGradient gradient = mTileBackgroundGradient;
+        final boolean useGradient = gradient != null && gradient.getEnabled();
+        if (useGradient) {
+            scHigh = 0;
+            applyTileBackground(clearAllBg, gradient, false);
+            applyTileBackground(sideClearAllBg, gradient, true);
+            applyTileBackground(settingsBg, gradient, false);
+            if (historyBg != null) {
+                applyTileBackground(historyBg, gradient, false);
+            }
+        } else if (!notificationFooterBackgroundTintOptimization()) {
             if (notificationShadeBlur()) {
                 if (mIsBlurSupported) {
                     Color backgroundColor = Color.valueOf(
@@ -618,19 +654,28 @@ public class FooterView extends StackScrollerDecorView {
                 sideClearAllBg.setColorFilter(new PorterDuffColorFilter(tileBgRgb, SRC_ATOP));
             }
         }
+        if (!useGradient && gradient != null && gradient.getRim() != null) {
+            final LunarisQsRimSettings rim = gradient.getRim();
+            applyTileRim(clearAllBg, rim, false);
+            applyTileRim(sideClearAllBg, rim, true);
+            applyTileRim(settingsBg, rim, false);
+            if (historyBg != null) applyTileRim(historyBg, rim, false);
+        }
+        final int buttonTextColor = useGradient ? gradient.getContentColorArgb() : onSurface;
+        final ColorStateList buttonIconTint = ColorStateList.valueOf(buttonTextColor);
         mClearAllButton.setBackground(clearAllBg);
-        mClearAllButton.setTextColor(onSurface);
+        mClearAllButton.setTextColor(buttonTextColor);
         mSideClearAllButton.setBackground(sideClearAllBg);
-        mSideClearAllButton.setImageTintList(ColorStateList.valueOf(onSurface));
+        mSideClearAllButton.setImageTintList(buttonIconTint);
         if (NotifRedesignFooter.isEnabled()) {
             mSettingsButton.setBackground(settingsBg);
-            mSettingsButton.setCompoundDrawableTintList(ColorStateList.valueOf(onSurface));
+            mSettingsButton.setCompoundDrawableTintList(buttonIconTint);
 
             mHistoryButton.setBackground(historyBg);
-            mHistoryButton.setCompoundDrawableTintList(ColorStateList.valueOf(onSurface));
+            mHistoryButton.setCompoundDrawableTintList(buttonIconTint);
         } else {
             mManageOrHistoryButton.setBackground(settingsBg);
-            mManageOrHistoryButton.setTextColor(onSurface);
+            mManageOrHistoryButton.setTextColor(buttonTextColor);
         }
         mSeenNotifsFooterTextView.setTextColor(onSurface);
         mSeenNotifsFooterTextView.setCompoundDrawableTintList(ColorStateList.valueOf(onSurface));
@@ -641,6 +686,51 @@ public class FooterView extends StackScrollerDecorView {
                             + " backgroundTint(surfaceContainerHigh)=" + hexColorString(scHigh)
                             + " background=" + DrawableDumpKt.dumpToString(settingsBg));
         }
+    }
+
+    /** Lunaris applyTileRim: the rim around a footer button (circular for the floating one). */
+    private void applyTileRim(Drawable background, LunarisQsRimSettings rim, boolean circular) {
+        RippleDrawable ripple = (RippleDrawable) background.mutate();
+        InsetDrawable inset = (InsetDrawable) ripple.getDrawable(0);
+        GradientDrawable fill = (GradientDrawable) inset.getDrawable();
+        float density = getResources().getDisplayMetrics().density;
+        if (!circular && rim.getCornerRadiusDp() >= 0) {
+            fill.setCornerRadii(null);
+            fill.setCornerRadius(rim.getCornerRadiusDp() * density);
+        }
+        float[] radii;
+        if (circular) {
+            radii = new float[8];
+            java.util.Arrays.fill(radii, getFloatingButtonSizePx() / 2f);
+        } else {
+            radii = fill.getCornerRadii();
+            if (radii == null) {
+                radii = new float[8];
+                java.util.Arrays.fill(radii, fill.getCornerRadius());
+            }
+        }
+        inset.setDrawable(null);
+        inset.setDrawable(new NotificationTileRimDrawable(fill, rim, radii, density));
+    }
+
+    /**
+     * Lunaris applyTileBackground (gradient branch): the tile gradient, with the rim when it is
+     * on, as the fill of a footer button (circular for the floating one).
+     */
+    private void applyTileBackground(Drawable background,
+            LunarisQsTileBackgroundGradient gradient, boolean circular) {
+        RippleDrawable ripple = (RippleDrawable) background.mutate();
+        InsetDrawable inset = (InsetDrawable) ripple.getDrawable(0);
+        GradientDrawable fill = (GradientDrawable) inset.getDrawable();
+        float density = getResources().getDisplayMetrics().density;
+        NotificationTileGradientDrawable drawable =
+                new NotificationTileGradientDrawable(gradient, fill, 0, density);
+        if (circular) {
+            float[] circleRadii = new float[8];
+            java.util.Arrays.fill(circleRadii, getFloatingButtonSizePx() / 2f);
+            drawable.setCornerRadii(circleRadii);
+        }
+        inset.setDrawable(drawable);
     }
 
     public void setIsBlurSupported(boolean isBlurSupported) {
