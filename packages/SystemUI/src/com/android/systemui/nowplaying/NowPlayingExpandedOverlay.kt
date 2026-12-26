@@ -1,0 +1,802 @@
+/*
+ * Copyright (C) 2024-2026 Lunaris AOSP
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.android.systemui.nowplaying
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.PixelFormat
+import android.media.AudioManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import android.graphics.PointF
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeMute
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.android.compose.theme.PlatformTheme
+import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
+import com.android.systemui.res.R
+import kotlinx.coroutines.delay
+
+private val SpaceXs = 4.dp
+private val SpaceSm = 6.dp
+private val SpaceMd = 8.dp
+private val SpaceLg = 12.dp
+private val SpaceXxl = 16.dp
+
+private val ShapeCard = RoundedCornerShape(28.dp)
+private val ShapeLg = RoundedCornerShape(24.dp)
+private val ShapeIcon = RoundedCornerShape(14.dp)
+
+private val SizeAlbumArt = 80.dp
+
+private const val AlphaFaint = 0.10f
+private const val AlphaSubtle = 0.15f
+
+private val CardBg: Color
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+
+private val CardBorderBrush: Brush
+    @Composable get() = Brush.verticalGradient(
+        listOf(
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.08f),
+        )
+    )
+
+private val OnCardPrimary: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurface
+
+private val OnCardSecondary: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+
+private val AccentColor: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+
+private val AccentContainer: Color
+    @Composable get() = MaterialTheme.colorScheme.primaryContainer
+
+private val OnAccentColor: Color
+    @Composable get() = MaterialTheme.colorScheme.onPrimary
+
+private val TonalSurface: Color
+    @Composable get() = MaterialTheme.colorScheme.secondaryContainer
+
+private val OnTonalSurface: Color
+    @Composable get() = MaterialTheme.colorScheme.onSecondaryContainer
+
+private fun formatElapsedTime(ms: Long): String {
+    val secs = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(secs / 60, secs % 60)
+}
+
+private const val ANIM_DURATION = 280
+
+class NowPlayingExpandedOverlay(
+    private val context: Context,
+    private val windowManager: WindowManager,
+) {
+    private var overlayView: ComposeView? = null
+    private var lifecycleOwner: OverlayLifecycleOwner? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var anchor by mutableStateOf(PointF())
+
+    fun show(center: PointF) = ensureMainThread {
+        anchor = center
+        NowPlayingOverlayState.setOverlayOpen(true)
+        if (overlayView == null) showInternal() else setTouchable(true)
+    }
+
+    fun hide() = ensureMainThread {
+        setTouchable(false)
+        NowPlayingOverlayState.setOverlayOpen(false)
+    }
+
+    private fun setTouchable(touchable: Boolean) {
+        val view = overlayView ?: return
+        val params = view.layoutParams as WindowManager.LayoutParams
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val flags = if (touchable) params.flags and flag.inv() else params.flags or flag
+        if (params.flags == flags) return
+        params.flags = flags
+        windowManager.updateViewLayout(view, params)
+    }
+
+    private fun ensureMainThread(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action()
+        else mainHandler.post(action)
+    }
+
+    private fun showInternal() {
+        val lco = OverlayLifecycleOwner().also { lifecycleOwner = it }
+        lco.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lco.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lco.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        val view = ComposeView(context).apply {
+            setContent {
+                PlatformTheme {
+                    NowPlayingExpandedPanel(
+                        anchor = anchor,
+                        onClosed = { if (!NowPlayingOverlayState.isOverlayOpen.value) hideInternal() },
+                        onDismiss = { hide() },
+                        onOpenApp = ::openMediaApp,
+                    )
+                }
+            }
+        }
+        view.setViewTreeLifecycleOwner(lco)
+        view.setViewTreeSavedStateRegistryOwner(lco)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_STATUS_BAR_SUB_PANEL,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.FILL_HORIZONTAL
+            title = "NowPlayingExpanded"
+        }
+
+        windowManager.addView(view, params)
+        overlayView = view
+    }
+
+    private fun hideInternal() {
+        overlayView?.let { view ->
+            lifecycleOwner?.apply {
+                handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+                handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            }
+            windowManager.removeViewImmediate(view)
+        }
+        overlayView = null
+        lifecycleOwner = null
+    }
+
+    private fun openMediaApp(pkg: String) {
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } ?: return
+        try { context.startActivity(intent) } catch (_: Exception) {}
+        hide()
+    }
+}
+
+@Composable
+private fun NowPlayingExpandedPanel(
+    anchor: PointF,
+    onClosed: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenApp: (String) -> Unit,
+) {
+    val isOpen by NowPlayingOverlayState.isOverlayOpen.collectAsState()
+
+    val progress = remember { Animatable(0f) }
+    val root = LocalView.current
+    val location = remember { IntArray(2) }
+    LaunchedEffect(isOpen) {
+        progress.animateTo(if (isOpen) 1f else 0f, tween(if (isOpen) ANIM_DURATION else 200))
+        if (!isOpen) onClosed()
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = progress.value }
+                .background(Color.Black.copy(alpha = 0.26f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+        )
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    root.getLocationOnScreen(location)
+                    val remaining = 1f - progress.value
+                    translationX = (anchor.x - location[0] - root.width / 2f) * remaining
+                    translationY = (anchor.y - location[1] - root.height / 2f) * remaining
+                    scaleX = 1f - 0.28f * remaining
+                    scaleY = scaleX
+                    alpha = progress.value
+                }
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+        ) {
+            NowPlayingMediaCard(
+                onOpenApp = onOpenApp,
+                onDismiss = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingMediaCard(
+    onOpenApp: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = NowPlayingOverlayState.state.collectAsState().value
+    val accent = AccentColor
+    val onAccent = OnAccentColor
+    val tonalBg = TonalSurface
+    val onTonal = OnTonalSurface
+    val cardBg = CardBg
+    val border = CardBorderBrush
+    val onCard = OnCardPrimary
+    val onCardSub = OnCardSecondary
+
+    var showLyrics by remember(state.track, state.artist, state.packageName) { mutableStateOf(false) }
+    val hasLyrics = state.syncedLyrics.isNotEmpty() || state.plainLyrics.isNotBlank()
+    var showVolumeSlider by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, border, ShapeCard),
+        shape = ShapeCard,
+        color = cardBg,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenApp(state.packageName) }
+                    .padding(SpaceXxl),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SpaceXxl),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(SizeAlbumArt)
+                        .clip(ShapeIcon),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val art = state.albumArt
+                    if (art != null) {
+                        Image(
+                            bitmap = remember(art) { art.asImageBitmap() },
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(ShapeIcon)
+                                .then(
+                                    Modifier.run {
+                                        val bg = AccentContainer
+                                        background(bg)
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.MusicNote, null,
+                                tint = accent,
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(SpaceXs),
+                ) {
+                    Text(
+                        text = state.track.ifEmpty { "Now playing" },
+                        color = onCard,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                    )
+                    if (state.artist.isNotEmpty()) {
+                        Text(
+                            text = state.artist,
+                            color = onCardSub,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            if (hasLyrics) {
+                TextButton(onClick = { showLyrics = !showLyrics }) {
+                    Text(stringResource(if (showLyrics) R.string.now_playing_hide_lyrics else R.string.now_playing_lyrics))
+                }
+            }
+            if (hasLyrics && showLyrics) {
+                val listState = rememberLazyListState()
+                LaunchedEffect(state.lyricIndex) {
+                    if (state.lyricIndex >= 0) listState.animateScrollToItem((state.lyricIndex - 1).coerceAtLeast(0))
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).padding(horizontal = SpaceXxl),
+                    verticalArrangement = Arrangement.spacedBy(SpaceMd),
+                ) {
+                    if (state.syncedLyrics.isEmpty()) {
+                        item { Text(state.plainLyrics, color = onCard) }
+                    } else {
+                        items(state.syncedLyrics.size) { index ->
+                            Text(
+                                state.syncedLyrics[index].text,
+                                color = if (index == state.lyricIndex) accent else onCardSub,
+                                style = if (index == state.lyricIndex) MaterialTheme.typography.titleMedium
+                                    else MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            } else Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(tonalBg.copy(alpha = 0.5f))
+                    .padding(horizontal = SpaceXxl, vertical = SpaceLg),
+                verticalArrangement = Arrangement.spacedBy(SpaceLg),
+            ) {
+                if (state.duration > 0L) {
+                    key(state.controller?.sessionToken, state.track, state.artist, state.seekBarStyle, state.actions and PlaybackState.ACTION_SEEK_TO) {
+                        NowPlayingSeekBar(
+                            state = state,
+                            accent = accent,
+                            onTonal = onTonal,
+                            onSeekTo = { state.controller?.transportControls?.seekTo(it) },
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showVolumeSlider,
+                    enter = expandVertically(
+                        animationSpec = tween(
+                            durationMillis = 250,
+                            easing = FastOutSlowInEasing
+                        ),
+                        expandFrom = Alignment.Top
+                    ) + fadeIn(
+                        animationSpec = tween(
+                            durationMillis = 200,
+                            delayMillis = 50,
+                            easing = LinearOutSlowInEasing
+                        )
+                    ),
+                    exit = shrinkVertically(
+                        animationSpec = tween(
+                            durationMillis = 200,
+                            easing = FastOutSlowInEasing
+                        ),
+                        shrinkTowards = Alignment.Top
+                    ) + fadeOut(
+                        animationSpec = tween(
+                            durationMillis = 150,
+                            easing = LinearOutSlowInEasing
+                        )
+                    ),
+                ) {
+                    VolumeSliderRow(
+                        accent = accent,
+                        onTonal = onTonal,
+                        tonalBg = tonalBg,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = { showVolumeSlider = !showVolumeSlider },
+                        shape = CircleShape,
+                        color = if (showVolumeSlider) accent else tonalBg,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.VolumeUp,
+                                contentDescription = stringResource(if (showVolumeSlider) R.string.now_playing_hide_volume else R.string.now_playing_show_volume),
+                                tint = if (showVolumeSlider) onAccent else onTonal,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = { state.controller?.transportControls?.skipToPrevious() },
+                        enabled = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
+                        shape = CircleShape,
+                        color = tonalBg,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipPrevious,
+                                contentDescription = stringResource(R.string.now_playing_previous),
+                                tint = onTonal,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            val transport = state.controller?.transportControls
+                            if (state.isPlaying) transport?.pause() else transport?.play()
+                        },
+                        enabled = state.actions and (PlaybackState.ACTION_PLAY_PAUSE or
+                            (if (state.isPlaying) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY)) != 0L,
+                        shape = CircleShape,
+                        color = accent,
+                        modifier = Modifier.size(64.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Filled.Pause
+                                              else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(if (state.isPlaying) R.string.now_playing_pause else R.string.now_playing_play),
+                                tint = onAccent,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = { state.controller?.transportControls?.skipToNext() },
+                        enabled = state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
+                        shape = CircleShape,
+                        color = tonalBg,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = stringResource(R.string.now_playing_next),
+                                tint = onTonal,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = tonalBg,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.accessibility_desc_close),
+                                tint = onTonal,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolumeSliderRow(
+    accent: Color,
+    onTonal: Color,
+    tonalBg: Color,
+) {
+    val context = LocalContext.current
+    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    
+    val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
+    var currentVolume by remember { mutableIntStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)) }
+    
+    DisposableEffect(Unit) {
+        val handler = Handler(Looper.getMainLooper())
+        val runnable = object : Runnable {
+            override fun run() {
+                val newVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (newVolume != currentVolume) {
+                    currentVolume = newVolume
+                }
+                handler.postDelayed(this, 500)
+            }
+        }
+        handler.post(runnable)
+        onDispose {
+            handler.removeCallbacks(runnable)
+        }
+    }
+
+    val volumeIcon: ImageVector = when {
+        currentVolume == 0 -> Icons.Filled.VolumeOff
+        currentVolume < maxVolume / 3 -> Icons.Filled.VolumeMute
+        currentVolume < maxVolume * 2 / 3 -> Icons.Filled.VolumeDown
+        else -> Icons.Filled.VolumeUp
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(tonalBg.copy(alpha = 0.6f))
+            .padding(horizontal = SpaceLg, vertical = SpaceMd),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SpaceMd),
+    ) {
+        Icon(
+            imageVector = volumeIcon,
+            contentDescription = null,
+            tint = onTonal,
+            modifier = Modifier.size(20.dp),
+        )
+        
+        Slider(
+            value = currentVolume.toFloat(),
+            onValueChange = { newValue ->
+                val newVolume = newValue.toInt()
+                currentVolume = newVolume
+                audioManager.setStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    newVolume,
+                    0
+                )
+            },
+            valueRange = 0f..maxVolume.toFloat(),
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = onTonal.copy(alpha = 0.3f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun NowPlayingSeekBar(
+    state: NowPlayingMediaState,
+    accent: Color,
+    onTonal: Color,
+    onSeekTo: (Long) -> Unit,
+) {
+    val durationMs = state.duration
+    val resources = LocalContext.current.resources
+    val artwork = remember(state.albumArt, resources) {
+        state.albumArt?.let { BitmapDrawable(resources, it) }
+    }
+
+    val serverFraction = if (durationMs > 0L)
+        (state.position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    var displayFraction by remember { mutableFloatStateOf(serverFraction) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var pendingSeek by remember { mutableLongStateOf(-1L) }
+    val onSeekRef = rememberUpdatedState(onSeekTo)
+
+    LaunchedEffect(
+        state.position, state.positionUpdateTime, state.playbackSpeed, durationMs, state.isPlaying, isScrubbing
+    ) {
+        if (isScrubbing) return@LaunchedEffect
+        val correctedStartMs: Long = if (state.isPlaying && durationMs > 0L
+                && state.positionUpdateTime > 0L) {
+            val elapsedSinceUpdate =
+                SystemClock.elapsedRealtime() - state.positionUpdateTime
+            (state.position + (elapsedSinceUpdate * state.playbackSpeed).toLong()).coerceIn(0L, durationMs)
+        } else {
+            state.position.coerceIn(0L, durationMs)
+        }
+
+        displayFraction = if (durationMs > 0L)
+            (correctedStartMs.toFloat() / durationMs).coerceIn(0f, 1f)
+        else 0f
+
+        if (!state.isPlaying || state.playbackSpeed == 0f || durationMs <= 0L) return@LaunchedEffect
+
+        val tickerBase = SystemClock.elapsedRealtime()
+        val posStart = correctedStartMs
+        while (true) {
+            delay(50L)
+            if (isScrubbing) break
+            val elapsed = SystemClock.elapsedRealtime() - tickerBase
+            val interp = ((posStart + (elapsed * state.playbackSpeed).toLong()).toFloat() / durationMs).coerceIn(0f, 1f)
+            displayFraction = interp
+            if (interp >= 1f && state.playbackSpeed > 0f || interp <= 0f && state.playbackSpeed < 0f) break
+        }
+    }
+
+    val progressMs = (displayFraction * durationMs).toLong()
+    val timeStyle = MaterialTheme.typography.labelSmall
+
+    Column(verticalArrangement = Arrangement.spacedBy(SpaceXs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(remember(progressMs / 1000) { formatElapsedTime(progressMs) }, color = onTonal, style = timeStyle)
+            if (durationMs > 0L) {
+                Text(
+                    remember((durationMs - progressMs) / 1000) { "-${formatElapsedTime(durationMs - progressMs)}" },
+                    color = onTonal,
+                    style = timeStyle,
+                )
+            }
+        }
+
+        if (state.actions and PlaybackState.ACTION_SEEK_TO == 0L) {
+            LinearProgressIndicator(
+                progress = { displayFraction },
+                modifier = Modifier.fillMaxWidth(),
+                color = accent,
+            )
+        } else {
+            StyledMediaSeekBar(
+                style = state.seekBarStyle,
+                artwork = artwork,
+                positionMs = progressMs,
+                durationMs = durationMs,
+                isPlaying = state.isPlaying,
+                isScrubbing = isScrubbing,
+                interactive = true,
+                onScrubStart = { isScrubbing = true },
+                onScrubStop = {
+                    isScrubbing = false
+                    if (pendingSeek >= 0L) onSeekRef.value(pendingSeek)
+                    pendingSeek = -1L
+                },
+                onSeek = { position ->
+                    displayFraction = (position.toFloat() / durationMs).coerceIn(0f, 1f)
+                    if (isScrubbing) pendingSeek = position else onSeekRef.value(position)
+                },
+                modifier = Modifier.fillMaxWidth().height(34.dp),
+            )
+        }
+    }
+}
+
+private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
+    private val registry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry  get() = savedStateController.savedStateRegistry
+
+    init {
+        savedStateController.performRestore(null)
+    }
+
+    fun handleLifecycleEvent(event: Lifecycle.Event) {
+        registry.handleLifecycleEvent(event)
+    }
+}
