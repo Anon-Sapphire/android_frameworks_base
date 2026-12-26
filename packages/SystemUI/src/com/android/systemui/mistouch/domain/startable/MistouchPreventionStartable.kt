@@ -210,7 +210,7 @@ class MistouchPreventionStartable @Inject constructor(
         }
     }
 
-    override fun onDozingChanged() {
+    override fun onDozingChanged(dozing: Boolean) {
         updateListening()
     }
 

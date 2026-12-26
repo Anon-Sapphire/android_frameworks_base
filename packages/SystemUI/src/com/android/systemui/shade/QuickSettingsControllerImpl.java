@@ -1539,6 +1539,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mDepthController.setQsPanelExpansion(qsExpansionFraction);
         mStatusBarKeyguardViewManager.setQsExpansion(qsExpansionFraction);
         mShadeRepository.setQsExpansion(qsExpansionFraction);
+        com.android.systemui.util.ScrimUtils.get().setQsExpansion(qsExpansionFraction);
 
         boolean qsExpanding = adjustedExpansionFraction != 0.0f
                 && adjustedExpansionFraction != 1.0f;

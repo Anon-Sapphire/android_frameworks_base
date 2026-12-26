@@ -24,6 +24,7 @@ import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.notification.stack.LockscreenStackPresentation
 import com.android.systemui.util.ScrimUtils
+import com.android.systemui.util.WallpaperDepthUtils
 import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.collectLatest
@@ -176,6 +177,7 @@ constructor(
         expanded: Boolean,
         lowUdfps: Boolean,
     ) {
+        WallpaperDepthUtils.get()?.setDynamicBarExpanded(expanded)
         rebindPreDrawAction(constraintLayout, expanded)
         TransitionManager.endTransitions(constraintLayout)
         constraintLayout.requireViewById<View>(dismissViewId).visibility =
@@ -216,6 +218,7 @@ constructor(
                 }
                 .start()
         }
+        WallpaperDepthUtils.get()?.hideDepthWallpaper()
     }
 
     private fun restoreImmediately(constraintLayout: ConstraintLayout, composeView: View) {
@@ -244,6 +247,7 @@ constructor(
                     .start()
             }
         }
+        WallpaperDepthUtils.get()?.updateDepthWallpaperVisibility()
     }
 
     private fun enforceHidden(constraintLayout: ConstraintLayout) {
@@ -255,6 +259,7 @@ constructor(
                 v.visibility = View.INVISIBLE
             }
         }
+        WallpaperDepthUtils.get()?.hideDepthWallpaper()
     }
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
@@ -406,6 +411,7 @@ constructor(
         stackControls.removeViews(constraintLayout)
         enforceAction?.let { ScrimUtils.get().removeKeyguardPreDrawAction(it) }
         enforceAction = null
+        WallpaperDepthUtils.get()?.setDynamicBarExpanded(false)
         expansionHandle?.dispose()
         expansionHandle = null
         bindHandle?.dispose()

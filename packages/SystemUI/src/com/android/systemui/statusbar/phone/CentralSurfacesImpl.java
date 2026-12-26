@@ -79,6 +79,7 @@ import android.view.IWindowManager;
 import android.view.MotionEvent;
 import android.view.ThreadedRenderer;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
@@ -234,7 +235,9 @@ import com.android.systemui.statusbar.window.StatusBarWindowStateController;
 import com.android.systemui.surfaceeffects.ripple.RippleShader.RippleShape;
 import com.android.systemui.topui.TopUiController;
 import com.android.systemui.util.DumpUtilsKt;
+import com.android.systemui.util.ScrimUtils;
 import com.android.systemui.util.WallpaperController;
+import com.android.systemui.util.WallpaperDepthUtils;
 import com.android.systemui.util.concurrency.DelayableExecutor;
 import com.android.systemui.util.concurrency.MessageRouter;
 import com.android.systemui.util.kotlin.JavaAdapter;
@@ -579,6 +582,10 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         // Trigger an update for the scrim state when we enter or exit glanceable hub, so that we
         // can transition to/from ScrimState.GLANCEABLE_HUB if needed.
         updateScrimController();
+
+        if (mWallpaperDepthUtils != null) {
+            mWallpaperDepthUtils.onGlanceableHubShowingChanged(idleOnCommunal);
+        }
     };
 
     private boolean mNoAnimationOnNextBarModeChange;
@@ -609,6 +616,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private final QuickAccessWalletController mWalletController;
 
     private final BurnInProtectionController mBurnInProtectionController;
+
+    private WallpaperDepthUtils mWallpaperDepthUtils;
 
     /**
      * Public constructor for CentralSurfaces.
@@ -727,9 +736,11 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             QuickAccessWalletController walletController,
             WindowManager windowManager,
             WindowManagerProvider windowManagerProvider,
+            WallpaperDepthUtils wallpaperDepthUtils,
             BurnInProtectionController burnInProtectionController
     ) {
         mContext = context;
+        mWallpaperDepthUtils = wallpaperDepthUtils;
         mNotificationsController = notificationsController;
         mFragmentService = fragmentService;
         mLightBarController = lightBarController;
@@ -1297,6 +1308,25 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             });
             mScrimController.attachViews(scrimBehind, notificationsScrim, scrimInFront);
         }
+
+        // Setup depth wallpaper view - insert between clock and notifications
+        // Z-order: wallpaper -> clock -> depth image -> notifications
+        ViewGroup root = getNotificationShadeWindowView();
+        View depthWallpaperView = mWallpaperDepthUtils.getDepthWallpaperView();
+        View depthWallpaperLayer = mWallpaperDepthUtils.getDepthWallpaperLayer();
+        ViewGroup keyguardRootView = root.findViewById(R.id.keyguard_root_view);
+        if (depthWallpaperLayer.getParent() == null && keyguardRootView != null) {
+            root.setClipChildren(false);
+            root.setClipToPadding(false);
+            // Insert after KeyguardRootView (clock) but before SharedNotificationContainer
+            keyguardRootView.addView(depthWallpaperLayer);
+        }
+        ScrimUtils.get(mContext).setWallpaperDepthUtils(mWallpaperDepthUtils);
+        mWallpaperDepthUtils.updateDepthWallpaper();
+        mWallpaperDepthUtils.updateDepthWallpaperVisibility();
+        depthWallpaperView.postDelayed(() -> {
+            mWallpaperDepthUtils.updateDepthWallpaperVisibility();
+        }, 500);
 
         mLightRevealScrim.setScrimOpaqueChangedListener((opaque) -> {
             Runnable updateOpaqueness = () -> {
@@ -2746,12 +2776,14 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             }
 
             mScrimController.onScreenTurnedOn();
+            ScrimUtils.get(mContext).onScreenStateChange();
         }
 
         @Override
         public void onScreenTurnedOff() {
             Trace.beginSection("CentralSurfaces#onScreenTurnedOff");
             mFalsingCollector.onScreenOff();
+            ScrimUtils.get(mContext).onScreenStateChange();
             if (!SceneContainerFlag.isEnabled()) {
                 mScrimController.onScreenTurnedOff();
             }

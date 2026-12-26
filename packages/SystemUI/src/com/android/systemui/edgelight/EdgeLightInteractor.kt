@@ -177,7 +177,7 @@ constructor(
     override fun onNotificationsInitialized() {}
     override fun onNotificationRankingUpdate(rankingMap: RankingMap) {}
 
-    override fun onDozingChanged() {
+    override fun onDozingChanged(dozing: Boolean) {
         if (!dozing) stopPulse()
     }
 

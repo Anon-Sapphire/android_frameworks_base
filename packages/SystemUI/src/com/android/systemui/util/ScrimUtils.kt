@@ -16,34 +16,40 @@
 
 package com.android.systemui.util
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.StatusBarNotification
 import android.view.View
 import android.view.ViewTreeObserver
+import com.android.systemui.Dependency
+import com.android.systemui.keyguard.KeyguardUnlockAnimationController
 import com.android.systemui.statusbar.StatusBarState.KEYGUARD
 import com.android.systemui.statusbar.StatusBarState.SHADE_LOCKED
+import com.android.systemui.statusbar.phone.ScrimController
 import java.util.concurrent.atomic.AtomicBoolean
 
 /* Scrim - aka testing utils */
-class ScrimUtils private constructor() {
+class ScrimUtils private constructor(context: Context?) {
 
     interface ScrimEventListener {
         fun onKeyguardShowingChanged(showing: Boolean) {}
         fun onKeyguardFadingAwayChanged(fadingAway: Boolean) {}
         fun onKeyguardGoingAwayChanged(goingAway: Boolean) {}
         fun onPrimaryBouncerShowingChanged(showing: Boolean) {}
-        fun onDozingChanged() {}
+        fun onDozingChanged(dozing: Boolean) {}
         fun onExpandedFractionChanged(expandedFraction: Float) {}
         fun onBarStateChanged(state: Int) {}
         fun onQsVisibilityChanged(visible: Boolean) {}
         fun onStartedWakingUp() {}
         fun onScreenTurnedOff() {}
+        fun onUserChanged() {}
         fun setPulsing(pulsing: Boolean) {}
         fun onNotificationPosted(sbn: StatusBarNotification) {}
         fun onNotificationRemoved(sbn: StatusBarNotification) {}
         fun onKeyguardLayoutChanged() {}
         fun onKeyguardAlphaChanged(alpha: Float) {}
+        fun onMediaArtVisibilityChanged(visible: Boolean) {}
     }
 
     private val listeners = WeakListenerManager<ScrimEventListener>()
@@ -51,16 +57,75 @@ class ScrimUtils private constructor() {
 
     private val mQsVisible = AtomicBoolean()
     private val mPulsing = AtomicBoolean()
+    private var mMediaArtVisible = false
     private val mFadingAwayDuration = 500L
+
+    private val mContext: Context by lazy {
+        context ?: throw IllegalStateException("ScrimUtils requires a valid Context")
+    }
+
+    private val mScrimController: ScrimController? by lazy {
+        try {
+            Dependency.get(ScrimController::class.java)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private var mWallpaperDepthUtils: WallpaperDepthUtils? = null
+    private var mAmbientWallpaperEnabled = false
+    private var mAmbientWallpaperBlurRadius = 0f
+
+    fun setWallpaperDepthUtils(utils: WallpaperDepthUtils) {
+        mWallpaperDepthUtils = utils
+        utils.setAmbientWallpaperState(mAmbientWallpaperEnabled, mAmbientWallpaperBlurRadius)
+        utils.onDozingChanged(isDozing())
+        updateDepthWallpaperUnlockState()
+    }
+
+    fun setAmbientWallpaperState(enabled: Boolean, blurRadius: Float) {
+        mAmbientWallpaperEnabled = enabled
+        mAmbientWallpaperBlurRadius = blurRadius
+        mWallpaperDepthUtils?.setAmbientWallpaperState(enabled, blurRadius)
+    }
+
+    private var mUnlockAnimationController: KeyguardUnlockAnimationController? = null
+    private val hideDepthOnUnlock = Runnable { mWallpaperDepthUtils?.onUnlockStarted() }
+
+    private val mUnlockAnimationListener =
+        object : KeyguardUnlockAnimationController.KeyguardUnlockAnimationListener {
+            override fun onUnlockAnimationStarted(
+                playingCannedAnimation: Boolean,
+                isWakeAndUnlockNotFromDream: Boolean,
+                unlockAnimationStartDelay: Long,
+                unlockAnimationDuration: Long,
+            ) {
+                keyguardRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+                mainHandler.removeCallbacks(hideDepthOnUnlock)
+                mainHandler.postDelayed(hideDepthOnUnlock, unlockAnimationStartDelay)
+            }
+
+            override fun onUnlockAnimationFinished() {
+                mainHandler.removeCallbacks(hideDepthOnUnlock)
+                updateDepthWallpaperUnlockState()
+            }
+        }
+
+    fun setKeyguardUnlockAnimationController(controller: KeyguardUnlockAnimationController) {
+        mainHandler.removeCallbacks(hideDepthOnUnlock)
+        mUnlockAnimationController?.removeKeyguardUnlockAnimationListener(mUnlockAnimationListener)
+        mUnlockAnimationController = controller
+        controller.addKeyguardUnlockAnimationListener(mUnlockAnimationListener)
+    }
 
     @Volatile private var mIsDozing: Boolean? = null
     @Volatile private var mKeyguardShowing: Boolean? = null
     @Volatile private var mExpandedFraction: Float? = null
     @Volatile private var mBarState: Int? = null
     @Volatile private var mAwake: Boolean? = null
-    
+
     private val mStateIsKeyguard get() = mBarState == SHADE_LOCKED || mBarState == KEYGUARD
-    
+
     private var keyguardRetryRunnable: Runnable? = null
 
     companion object {
@@ -71,33 +136,73 @@ class ScrimUtils private constructor() {
         @JvmStatic
         fun get(): ScrimUtils =
             instance ?: synchronized(this) {
-                instance ?: ScrimUtils().also { instance = it }
+                instance ?: ScrimUtils(null).also { instance = it }
+            }
+
+        @JvmStatic
+        fun get(context: Context): ScrimUtils =
+            instance ?: synchronized(this) {
+                instance ?: ScrimUtils(context).also { instance = it }
             }
     }
 
     fun addListener(listener: ScrimEventListener) = listeners.addListener(listener)
     fun removeListener(listener: ScrimEventListener) = listeners.removeListener(listener)
 
+    fun setMediaArtVisible(visible: Boolean) {
+        if (mMediaArtVisible == visible) return
+        mMediaArtVisible = visible
+        listeners.notifyOnMain { it.onMediaArtVisibilityChanged(visible) }
+        mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+    }
+
+    fun isMediaArtVisible(): Boolean = mMediaArtVisible
+
     fun setKeyguardShowing(showing: Boolean) {
         if (mKeyguardShowing == null || mKeyguardShowing != showing) {
             mKeyguardShowing = showing
             listeners.notifyOnMain { it.onKeyguardShowingChanged(showing) }
+            if (showing) {
+                if (mKeyguardFadingAway != true && mKeyguardGoingAway != true) {
+                    mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+                    mWallpaperDepthUtils?.updateDepthWallpaper()
+                }
+            } else {
+                mWallpaperDepthUtils?.hideDepthWallpaperImmediate()
+            }
         }
     }
 
+    @Volatile private var mKeyguardFadingAway: Boolean? = null
+    @Volatile private var mKeyguardGoingAway: Boolean? = null
+
     fun onKeyguardFadingAwayChanged(fadingAway: Boolean) {
+        mKeyguardFadingAway = fadingAway
         listeners.notifyOnMain { it.onKeyguardFadingAwayChanged(fadingAway) }
         postKeyguardRetry()
+        updateDepthWallpaperUnlockState()
     }
 
     fun onKeyguardGoingAwayChanged(goingAway: Boolean) {
+        mKeyguardGoingAway = goingAway
         listeners.notifyOnMain { it.onKeyguardGoingAwayChanged(goingAway) }
         postKeyguardRetry()
+        updateDepthWallpaperUnlockState()
+    }
+
+    private fun updateDepthWallpaperUnlockState() {
+        if (mKeyguardFadingAway == true || mKeyguardGoingAway == true) {
+            mWallpaperDepthUtils?.onUnlockStarted()
+        } else {
+            mainHandler.removeCallbacks(hideDepthOnUnlock)
+            mWallpaperDepthUtils?.onUnlockCancelled()
+        }
     }
 
     fun onPrimaryBouncerShowingChanged(showing: Boolean) {
         listeners.notifyOnMain { it.onPrimaryBouncerShowingChanged(showing) }
         postKeyguardRetry()
+        mWallpaperDepthUtils?.onBouncerShowingChanged(showing)
     }
 
     private fun postKeyguardRetry() {
@@ -109,7 +214,7 @@ class ScrimUtils private constructor() {
     }
 
     fun setExpandedFraction(fraction: Float) {
-        if (mExpandedFraction == null || 
+        if (mExpandedFraction == null ||
             ((fraction == 0.0f || fraction == 1.0f) && mExpandedFraction != fraction)) {
             mExpandedFraction = fraction
             listeners.notifyOnBackground { it.onExpandedFractionChanged(fraction) }
@@ -119,7 +224,14 @@ class ScrimUtils private constructor() {
     fun onDozingChanged(dozing: Boolean) {
         if (mIsDozing == null || mIsDozing != dozing) {
             mIsDozing = dozing
-            listeners.notify { it.onDozingChanged() }
+            listeners.notify { it.onDozingChanged(dozing) }
+            mWallpaperDepthUtils?.onDozingChanged(dozing)
+            // Additional refresh when exiting doze to ensure depth wallpaper appears
+            if (!dozing && mStateIsKeyguard) {
+                mainHandler.postDelayed({
+                    mWallpaperDepthUtils?.updateDepthWallpaper()
+                }, 200)
+            }
         }
     }
 
@@ -128,9 +240,9 @@ class ScrimUtils private constructor() {
             mBarState = state
             listeners.notifyOnMain { it.onBarStateChanged(state) }
         }
-        // hack 4 bug: 
+        // hack 4 bug:
         // 1. user is on keyguard but is mBarState == SHADE
-        // 2. keyguard update monitor wrong state when dozing 
+        // 2. keyguard update monitor wrong state when dozing
         val shouldShowKeyguard = mStateIsKeyguard || mIsDozing == true || mPulsing.get()
         setKeyguardShowing(shouldShowKeyguard)
     }
@@ -138,23 +250,45 @@ class ScrimUtils private constructor() {
     fun setQsVisible(visible: Boolean) {
         if (mQsVisible.getAndSet(visible) != visible) {
             listeners.notifyOnMain { it.onQsVisibilityChanged(visible) }
+            if (!visible && mStateIsKeyguard) {
+                mainHandler.postDelayed({
+                    mWallpaperDepthUtils?.updateDepthWallpaper()
+                    mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+                }, 100)
+            }
         }
     }
 
     fun setPulsing(pulsing: Boolean) {
         if (mPulsing.getAndSet(pulsing) != pulsing) {
             listeners.notify { it.setPulsing(pulsing) }
+            if (!pulsing && mStateIsKeyguard) {
+                mainHandler.postDelayed({
+                    mWallpaperDepthUtils?.updateDepthWallpaper()
+                    mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+                }, 120)
+            }
         }
     }
 
     fun onStartedWakingUp() {
         mAwake = true
         listeners.notify { it.onStartedWakingUp() }
+        if (mStateIsKeyguard) {
+            mainHandler.postDelayed({
+                mWallpaperDepthUtils?.updateDepthWallpaper()
+                mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+            }, 150)
+        }
     }
 
     fun onScreenTurnedOff() {
         mAwake = false
         listeners.notify { it.onScreenTurnedOff() }
+    }
+
+    fun onUserChanged() {
+        listeners.notify { it.onUserChanged() }
     }
 
     fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -226,4 +360,48 @@ class ScrimUtils private constructor() {
         } else {
             (mExpandedFraction ?: 0.0f) <= 0.0f
         }
+
+    // Depth Wallpaper control methods
+    fun setViewAlpha(subjectAlpha: Float) {
+        mWallpaperDepthUtils?.setSubjectAlpha(subjectAlpha)
+    }
+
+    fun setQsExpansion(expansion: Float) {
+        if (expansion <= 0f && mStateIsKeyguard) {
+            mWallpaperDepthUtils?.updateDepthWallpaper()
+            mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+        }
+    }
+
+    fun onScreenStateChange() {
+        updateDepthWallpaperElements()
+        mainHandler.postDelayed({
+            updateDepthWallpaperElements()
+        }, 250)
+    }
+
+    private fun updateDepthWallpaperElements() {
+        mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+    }
+
+    fun onScrimDispatched() {
+        mWallpaperDepthUtils?.updateDepthWallpaper()
+        mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+    }
+
+    fun updateDepthWallpaper() {
+        mWallpaperDepthUtils?.updateDepthWallpaper()
+    }
+
+    fun updateDepthWallpaperVisibility() {
+        mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
+    }
+
+    fun hideDepthWallpaper() {
+        mWallpaperDepthUtils?.hideDepthWallpaper()
+    }
+
+    fun getScrimBehindAlphaKeyguard(): Float {
+        return mScrimController?.getScrimBehindAlpha() ?: 0f
+    }
 }
