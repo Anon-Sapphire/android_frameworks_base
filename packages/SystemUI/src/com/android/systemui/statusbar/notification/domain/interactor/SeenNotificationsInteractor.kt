@@ -143,6 +143,7 @@ constructor(
                     Settings.Secure.LOCK_SCREEN_NOTIFICATION_MINIMALISM,
                     AxDynamicBarSettings.KEY_KEYGUARD_ENABLED,
                     AxDynamicBarSettings.KEY_KEYGUARD_COLOROS_STYLE,
+                    Settings.Secure.LOCK_SCREEN_STACKED_NOTIFICATIONS,
                 )
                 // perform a query immediately
                 .onStart { emit(Unit) }
@@ -162,9 +163,17 @@ constructor(
                     if (forceFullSize) {
                         false
                     } else {
+                        // Never set: off while the lock screen stack is on, so the stack works
+                        // without turning compact notifications off first.
+                        val stacked =
+                            secureSettings.getIntForUser(
+                                name = Settings.Secure.LOCK_SCREEN_STACKED_NOTIFICATIONS,
+                                default = 0,
+                                userHandle = UserHandle.USER_CURRENT,
+                            ) != 0
                         secureSettings.getIntForUser(
                             name = Settings.Secure.LOCK_SCREEN_NOTIFICATION_MINIMALISM,
-                            default = 1,
+                            default = if (stacked) 0 else 1,
                             userHandle = UserHandle.USER_CURRENT,
                         ) == 1
                     }
