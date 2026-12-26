@@ -483,6 +483,9 @@ public class NotificationShadeWindowViewController implements Dumpable {
                 }
 
                 mFalsingCollector.onTouchEvent(ev);
+                if (isDown && mStackScrollLayout != null) {
+                    mStackScrollLayout.closeMotoCompactPreviewIfOutsideTouch(ev);
+                }
                 if (mStackScrollLayout != null && !mCancellingForStackDrag
                         && !(isDown && (mPrimaryBouncerInteractor.isBouncerShowing()
                                 || mAlternateBouncerInteractor.isVisibleState()))) {

@@ -246,6 +246,13 @@ constructor(
 
     var visibilityChangedListener: ((Boolean) -> Unit)? = null
 
+    var notificationPreviewVisible = false
+        set(value) {
+            if (field == value) return
+            field = value
+            refreshMediaPosition(reason = "notification preview visibility changed")
+        }
+
     /** single pane media container placed at the top of the notifications list */
     var singlePaneContainer: MediaContainerView? = null
         private set
@@ -338,6 +345,7 @@ constructor(
     }
 
     fun isWithinMediaViewBounds(x: Int, y: Int): Boolean {
+        if (!visible) return false
         if (MediaControlsInComposeFlag.isEnabled) {
             return composeHost.boundsOnScreen.contains(x, y)
         }
@@ -368,7 +376,8 @@ constructor(
                 isBypassNotEnabled &&
                 keyguardOrUserSwitcher &&
                 shouldBeVisibleForSplitShade &&
-                !isDynamicBarMediaAvailable
+                !isDynamicBarMediaAvailable &&
+                !notificationPreviewVisible
         logger.logRefreshMediaPosition(
             reason = reason,
             visible = visible,
@@ -450,6 +459,7 @@ constructor(
             withIncreasedIndent {
                 println("Self", this@KeyguardMediaController)
                 println("visible", visible)
+                println("notificationPreviewVisible", notificationPreviewVisible)
                 println("useSplitShade", useSplitShade)
                 println("bypassController.bypassEnabled", bypassController.bypassEnabled)
                 println("singlePaneContainer", singlePaneContainer)
