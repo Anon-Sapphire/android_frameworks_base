@@ -18,6 +18,7 @@ package com.android.systemui.dagger
 
 import com.android.systemui.CoreStartable
 import com.android.systemui.ax.StartAxPlatformModule
+import com.android.systemui.axion.blurrim.AxBlurRimController
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarChipsRefiner
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarManager
 import com.android.systemui.axsmartpixel.ui.AxSmartPixelManager
@@ -95,6 +96,11 @@ abstract class AxionStartableModule {
     @IntoMap
     @ClassKey(KeyguardOverlayViewManager::class)
     abstract fun bindKeyguardOverlayViewManager(impl: KeyguardOverlayViewManager): CoreStartable
+
+    @Binds
+    @IntoMap
+    @ClassKey(AxBlurRimController::class)
+    abstract fun bindAxBlurRimController(impl: AxBlurRimController): CoreStartable
 
     @Binds
     @IntoMap
