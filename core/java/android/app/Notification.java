@@ -796,6 +796,11 @@ public class Notification implements Parcelable
     @FlaggedApi(Flags.FLAG_API_RICH_ONGOING)
     public static final int FLAG_PROMOTED_ONGOING = 0x00040000;
 
+    /**
+     * @hide
+     */
+    public static final int FLAG_ALWAYS_SHOW_TICKER = 0x01000000;
+
     private static final Set<Class<? extends Style>> PLATFORM_STYLE_CLASSES = Set.of(
             BigTextStyle.class,
             BigPictureStyle.class,
