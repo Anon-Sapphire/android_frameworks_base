@@ -208,7 +208,9 @@ internal class DynamicClockController(private val host: ClockStyle) {
         dozeAmount = next
         applyFrame()
         host.updateClockVisibility()
-        host.requestLayout()
+        if (next == 0f || next == 1f || previous == 0f || previous == 1f || !rendersAodTransition) {
+            host.requestLayout()
+        }
         if (wasLayoutActive != isLayoutActive)
             host.onDynamicClockLayoutChanged?.invoke()
     }
