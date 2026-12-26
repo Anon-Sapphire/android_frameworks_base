@@ -58,6 +58,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -97,6 +99,10 @@ import com.android.systemui.res.R
 internal val MotoPanelWidth = VolumeButtonsSize
 private const val MotoAnimationDuration = 200
 
+// The blur behind the panels is a cross-window blur region, so the graphicsLayer alpha of the
+// panel does not reach it. Pass the open/close progress to the blur surfaces directly.
+private val LocalMotoBlurAlpha = compositionLocalOf { 1f }
+
 @Composable
 fun MotoVolumeDialogContent(
     viewModel: AxionVolumeDialogViewModel,
@@ -112,6 +118,10 @@ fun MotoVolumeDialogContent(
     LaunchedEffect(isVisible, isExpanded) {
         if (!isVisible) {
             visibility.animateTo(0f, tween(MotoAnimationDuration))
+            // Let the frame that hides the blur reach the screen, then let the dialog go now
+            // instead of waiting for the dismiss timeout.
+            withFrameNanos { }
+            viewModel.onDismissAnimationEnd()
         } else {
             if (displayedExpanded != isExpanded) {
                 visibility.animateTo(0f, tween(90))
@@ -156,10 +166,12 @@ fun MotoVolumeDialogContent(
         },
         contentAlignment = Alignment.Center,
     ) {
-        if (displayedExpanded) {
-            MotoExpandedPanel(viewModel, uiState.dialogState, voiceCallStream)
-        } else {
-            MotoCollapsedPanel(viewModel, uiState.dialogState)
+        CompositionLocalProvider(LocalMotoBlurAlpha provides visibility.value) {
+            if (displayedExpanded) {
+                MotoExpandedPanel(viewModel, uiState.dialogState, voiceCallStream)
+            } else {
+                MotoCollapsedPanel(viewModel, uiState.dialogState)
+            }
         }
     }
 }
@@ -189,6 +201,7 @@ private fun MotoCollapsedPanel(
             shape = RoundedCornerShape(MotoPanelWidth / 2),
             cornerRadius = MotoPanelWidth / 2,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+            alpha = LocalMotoBlurAlpha.current,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -238,6 +251,7 @@ private fun MotoCollapsedPanel(
                 shape = CircleShape,
                 cornerRadius = MotoPanelWidth / 2,
                 surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+                alpha = LocalMotoBlurAlpha.current,
             ) {
                 IconButton(
                     onClick = {
@@ -323,6 +337,7 @@ private fun MotoExpandedPanel(
         shape = RoundedCornerShape(cornerRadius),
         cornerRadius = cornerRadius,
         surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+        alpha = LocalMotoBlurAlpha.current,
     ) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
