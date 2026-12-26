@@ -52,6 +52,7 @@ import com.android.systemui.axion.volume.domain.model.AxionVolumeDialogState
 import com.android.systemui.axion.volume.domain.model.VolumeSliderItem
 import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
@@ -68,6 +69,15 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
         animationSpec = tween(LunarisAnimDuration, easing = FastOutSlowInEasing),
         label = "lunaris_visibility"
     )
+
+    // Let the dialog go as soon as the exit fade is on screen, not at the dismiss timeout.
+    LaunchedEffect(isVisible) {
+        if (!isVisible) {
+            snapshotFlow { visibilityProgress }.first { it == 0f }
+            withFrameNanos { }
+            viewModel.onDismissAnimationEnd()
+        }
+    }
 
     val overscrollOffset by viewModel.overscrollOffset.collectAsStateWithLifecycle()
     val animatedOverscroll by animateFloatAsState(
@@ -118,7 +128,7 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
             enter = slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
             exit = slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
         ) {
-            LunarisCollapsedPanel(viewModel)
+            LunarisBlurAlpha(visibilityProgress) { LunarisCollapsedPanel(viewModel) }
         }
 
         AnimatedVisibility(
@@ -126,9 +136,25 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
             enter = slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
             exit = slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
         ) {
-            LunarisExpandedPanel(viewModel)
+            LunarisBlurAlpha(visibilityProgress) { LunarisExpandedPanel(viewModel) }
         }
     }
+}
+
+// The blur behind the panels is a cross-window blur region, so neither the graphicsLayer alpha of
+// the dialog nor the fade of AnimatedVisibility reaches it. Pass both to the blur surfaces.
+private val LocalLunarisBlurAlpha = compositionLocalOf { 1f }
+
+@Composable
+private fun AnimatedVisibilityScope.LunarisBlurAlpha(
+    visibility: Float,
+    content: @Composable () -> Unit,
+) {
+    val shown by transition.animateFloat(
+        transitionSpec = { tween(LunarisAnimDuration) },
+        label = "lunaris_blur_alpha",
+    ) { if (it == EnterExitState.Visible) 1f else 0f }
+    CompositionLocalProvider(LocalLunarisBlurAlpha provides visibility * shown, content = content)
 }
 
 @Composable
@@ -150,6 +176,7 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
             shape = CircleShape,
             cornerRadius = LunarisPanelWidth / 2,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+            alpha = LocalLunarisBlurAlpha.current,
             contentAlignment = Alignment.Center,
         ) {
             LunarisCollapsedRingerButton(
@@ -170,6 +197,7 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
                 shape = RoundedCornerShape(LunarisPanelCornerRadius),
                 cornerRadius = LunarisPanelCornerRadius,
                 surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+                alpha = LocalLunarisBlurAlpha.current,
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
@@ -194,6 +222,7 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
             shape = CircleShape,
             cornerRadius = LunarisPanelWidth / 2,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+            alpha = LocalLunarisBlurAlpha.current,
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -244,6 +273,7 @@ private fun LunarisExpandedPanel(viewModel: AxionVolumeDialogViewModel) {
             shape = RoundedCornerShape(LunarisExpandedCornerRadius),
             cornerRadius = LunarisExpandedCornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+            alpha = LocalLunarisBlurAlpha.current,
             contentAlignment = Alignment.Center,
         ) {
             LunarisRingerControl(
@@ -259,6 +289,7 @@ private fun LunarisExpandedPanel(viewModel: AxionVolumeDialogViewModel) {
             shape = RoundedCornerShape(LunarisExpandedCornerRadius),
             cornerRadius = LunarisExpandedCornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+            alpha = LocalLunarisBlurAlpha.current,
         ) {
             LunarisExpandedSlidersSection(
                 viewModel = viewModel,
@@ -274,6 +305,7 @@ private fun LunarisExpandedPanel(viewModel: AxionVolumeDialogViewModel) {
             shape = RoundedCornerShape(LunarisExpandedCornerRadius),
             cornerRadius = LunarisExpandedCornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
+            alpha = LocalLunarisBlurAlpha.current,
         ) {
             LunarisExpandedHeader(
                 viewModel = viewModel,
