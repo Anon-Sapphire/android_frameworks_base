@@ -29,11 +29,14 @@ import android.graphics.Canvas;
 import android.graphics.CanvasProperty;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Debug;
@@ -195,6 +198,30 @@ public class LockPatternView extends View {
     private Drawable mSelectedDrawable;
     private Drawable mNotSelectedDrawable;
     private boolean mUseLockPatternDrawable;
+
+    // Axion: iOS 26 style liquid glass nodes (off unless SystemUI turns it on).
+    private static final int AX_PATH_COLOR = 0xD9FFFFFF;
+    private static final int AX_ERROR_COLOR = 0xFFFF6B6B;
+    private static final int[] AX_RIM_COLORS = {
+            0xF2FFFFFF, 0x2EFFFFFF, 0x14FFFFFF, 0xBFFFFFFF, 0x1FFFFFFF, 0x14FFFFFF, 0xF2FFFFFF};
+    private static final float[] AX_RIM_STOPS = {0f, 0.22f, 0.38f, 0.52f, 0.70f, 0.86f, 1f};
+    private boolean mAxGlass;
+    private final Paint mAxLensFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mAxLensHighlight = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mAxRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float mAxShaderRadius = -1f;
+    private float mAxGlowRadius;
+    // Values the owner asked for while glass mode is on; given back when it turns off.
+    private int mAxSavedDotSize;
+    private int mAxSavedDotSizeActivated;
+    private int mAxSavedPathWidth;
+    private int mAxSavedRegularColor;
+    private int mAxSavedSuccessColor;
+    private int mAxSavedErrorColor;
+    private int mAxSavedDotColor;
+    private int mAxSavedDotActivatedColor;
+    private boolean mAxSavedKeepDotActivated;
+    private boolean mAxSavedFadePattern;
 
     private LockPatternUtils mLockPatternUtils;
 
@@ -564,6 +591,10 @@ public class LockPatternView extends View {
      * true, each segment of the pattern fades over time.
      */
     public void setFadePattern(boolean fadePattern) {
+        if (mAxGlass) {
+            mAxSavedFadePattern = fadePattern;
+            return;
+        }
         mFadePattern = fadePattern;
     }
 
@@ -1527,6 +1558,12 @@ public class LockPatternView extends View {
      * @param errorColor Color used when authentication fails
      */
     public void setColors(int regularColor, int successColor, int errorColor) {
+        if (mAxGlass) {
+            mAxSavedRegularColor = regularColor;
+            mAxSavedSuccessColor = successColor;
+            mAxSavedErrorColor = errorColor;
+            return;
+        }
         mRegularColor = regularColor;
         mErrorColor = errorColor;
         mSuccessColor = successColor;
@@ -1538,6 +1575,11 @@ public class LockPatternView extends View {
      * Change dot colors
      */
     public void setDotColors(int dotColor, int dotActivatedColor) {
+        if (mAxGlass) {
+            mAxSavedDotColor = dotColor;
+            mAxSavedDotActivatedColor = dotActivatedColor;
+            return;
+        }
         mDotColor = dotColor;
         mDotActivatedColor = dotActivatedColor;
         invalidate();
@@ -1547,6 +1589,10 @@ public class LockPatternView extends View {
      * Keeps dot activated until the next dot gets activated.
      */
     public void setKeepDotActivated(boolean keepDotActivated) {
+        if (mAxGlass) {
+            mAxSavedKeepDotActivated = keepDotActivated;
+            return;
+        }
         mKeepDotActivated = keepDotActivated;
     }
 
@@ -1554,6 +1600,11 @@ public class LockPatternView extends View {
      * Set dot sizes in dp
      */
     public void setDotSizes(int dotSizeDp, int dotSizeActivatedDp) {
+        if (mAxGlass) {
+            mAxSavedDotSize = dotSizeDp;
+            mAxSavedDotSizeActivated = dotSizeActivatedDp;
+            return;
+        }
         mDotSize = dotSizeDp;
         mDotSizeActivated = dotSizeActivatedDp;
     }
@@ -1562,8 +1613,131 @@ public class LockPatternView extends View {
      * Set the stroke width of the pattern line.
      */
     public void setPathWidth(int pathWidthDp) {
+        if (mAxGlass) {
+            mAxSavedPathWidth = pathWidthDp;
+            return;
+        }
         mPathWidth = pathWidthDp;
         mPathPaint.setStrokeWidth(mPathWidth);
+    }
+
+    /**
+     * Axion: draws every node as a small clear glass lens with a bright rim, a white core
+     * that grows and glows when it is hit, and a thin glowing white line (iOS 26 look).
+     * Nothing animates while the view is idle. Turning it off gives back the colours, sizes
+     * and options the owner set before (or set while it was on).
+     *
+     * @param enabled whether to use the glass look
+     * @param lensTint ARGB fill of the lens (for example 6% white)
+     */
+    public void setAxGlassStyle(boolean enabled, int lensTint) {
+        mAxLensFill.setColor(lensTint);
+        if (enabled == mAxGlass) {
+            invalidate();
+            return;
+        }
+        final float density = getResources().getDisplayMetrics().density;
+        if (enabled) {
+            mAxSavedDotSize = mDotSize;
+            mAxSavedDotSizeActivated = mDotSizeActivated;
+            mAxSavedPathWidth = mPathWidth;
+            mAxSavedRegularColor = mRegularColor;
+            mAxSavedSuccessColor = mSuccessColor;
+            mAxSavedErrorColor = mErrorColor;
+            mAxSavedDotColor = mDotColor;
+            mAxSavedDotActivatedColor = mDotActivatedColor;
+            mAxSavedKeepDotActivated = mKeepDotActivated;
+            mAxSavedFadePattern = mFadePattern;
+
+            mDotSize = Math.round(8f * density);
+            mDotSizeActivated = Math.round(16f * density);
+            mPathWidth = Math.max(1, Math.round(3f * density));
+            mRegularColor = AX_PATH_COLOR;
+            mSuccessColor = AX_PATH_COLOR;
+            mErrorColor = AX_ERROR_COLOR;
+            mDotColor = Color.WHITE;
+            mDotActivatedColor = Color.WHITE;
+            mKeepDotActivated = true;
+            mFadePattern = false;
+            mAxGlowRadius = 7f * density;
+            mAxRimPaint.setStyle(Paint.Style.STROKE);
+            mAxRimPaint.setStrokeWidth(1.3f * density);
+            mAxGlass = true;
+        } else {
+            mAxGlass = false;
+            mDotSize = mAxSavedDotSize;
+            mDotSizeActivated = mAxSavedDotSizeActivated;
+            mPathWidth = mAxSavedPathWidth;
+            mRegularColor = mAxSavedRegularColor;
+            mSuccessColor = mAxSavedSuccessColor;
+            mErrorColor = mAxSavedErrorColor;
+            mDotColor = mAxSavedDotColor;
+            mDotActivatedColor = mAxSavedDotActivatedColor;
+            mKeepDotActivated = mAxSavedKeepDotActivated;
+            mFadePattern = mAxSavedFadePattern;
+            mPaint.clearShadowLayer();
+            mPathPaint.clearShadowLayer();
+        }
+        mPathPaint.setStrokeWidth(mPathWidth);
+        mPathPaint.setColor(mRegularColor);
+        resetPatternCellSize();
+        invalidate();
+    }
+
+    /**
+     * Axion: puts every dot back at rest (visible, not moved, base size). The glass style
+     * animates the whole view instead of single dots, so this undoes a stock dot animation.
+     *
+     * @hide
+     */
+    public void resetAxCellStates() {
+        for (int i = 0; i < mCellStates.length; i++) {
+            for (int j = 0; j < mCellStates[i].length; j++) {
+                mCellStates[i][j].alpha = 1f;
+                mCellStates[i][j].translationY = 0f;
+            }
+        }
+        resetPatternCellSize();
+        invalidate();
+    }
+
+    private void ensureAxLensShaders(float radius) {
+        if (radius == mAxShaderRadius) {
+            return;
+        }
+        mAxShaderRadius = radius;
+        // Soft top-left sheen and a conic rim that is bright on two opposite edges.
+        mAxLensHighlight.setShader(new RadialGradient(-0.4f * radius, -radius, 1.5f * radius,
+                new int[] {0x29FFFFFF, 0x00FFFFFF}, new float[] {0f, 0.6f},
+                Shader.TileMode.CLAMP));
+        SweepGradient rim = new SweepGradient(0f, 0f, AX_RIM_COLORS, AX_RIM_STOPS);
+        Matrix m = new Matrix();
+        m.setRotate(110f);
+        rim.setLocalMatrix(m);
+        mAxRimPaint.setShader(rim);
+    }
+
+    private void drawAxLens(Canvas canvas, float centerX, float centerY, float radius,
+            float scale) {
+        ensureAxLensShaders(radius);
+        canvas.save();
+        canvas.translate(centerX, centerY);
+        if (scale != 1f) {
+            canvas.scale(scale, scale);
+        }
+        canvas.drawCircle(0f, 0f, radius, mAxLensFill);
+        canvas.drawCircle(0f, 0f, radius, mAxLensHighlight);
+        canvas.drawCircle(0f, 0f, radius - mAxRimPaint.getStrokeWidth() / 2f, mAxRimPaint);
+        canvas.restore();
+    }
+
+    private float getAxActivation(CellState state) {
+        float base = mDotSize / 2f;
+        float span = mDotSizeActivated / 2f - base;
+        if (mInStealthMode || span <= 0f) {
+            return 0f;
+        }
+        return Math.max(0f, Math.min(1f, (state.radius - base) / span));
     }
 
     private float getCenterXForColumn(int column) {
@@ -1625,6 +1799,24 @@ public class LockPatternView extends View {
         final Path currentPath = mCurrentPath;
         currentPath.rewind();
 
+        // Axion: glass lenses sit under the line and the dots.
+        if (mAxGlass && mVisibleDots && !mUseLockPatternDrawable) {
+            final float density = getResources().getDisplayMetrics().density;
+            final float lensRadius = Math.min(31f * density,
+                    Math.min(mSquareWidth, mSquareHeight) / 2f - 2f * density);
+            if (lensRadius > 0f) {
+                for (int i = 0; i < mPatternSize; i++) {
+                    float centerY = getCenterYForRow(i);
+                    for (int j = 0; j < mPatternSize; j++) {
+                        CellState cellState = mCellStates[i][j];
+                        drawAxLens(canvas, getCenterXForColumn(j),
+                                centerY + cellState.translationY, lensRadius,
+                                1f + 0.14f * getAxActivation(cellState));
+                    }
+                }
+            }
+        }
+
         // TODO: the path should be created and cached every time we hit-detect a cell
         // only the last segment of the path should be computed here
         // draw the path of the pattern (unless we are in stealth mode)
@@ -1634,6 +1826,9 @@ public class LockPatternView extends View {
 
         if (drawPath && !mFadeClear) {
             mPathPaint.setColor(getCurrentColor(true /* partOfPattern */));
+            if (mAxGlass) {
+                mPathPaint.setShadowLayer(mAxGlowRadius * 0.85f, 0f, 0f, mPathPaint.getColor());
+            }
 
             boolean anyCircles = false;
             float lastX = 0f;
@@ -1690,6 +1885,9 @@ public class LockPatternView extends View {
                 mPathPaint.setAlpha((int) (calculateLastSegmentAlpha(
                         mInProgressX, mInProgressY, lastX, lastY) * 255f));
                 canvas.drawPath(currentPath, mPathPaint);
+            }
+            if (mAxGlass) {
+                mPathPaint.clearShadowLayer();
             }
         }
 
@@ -1823,6 +2021,24 @@ public class LockPatternView extends View {
      */
     private void drawCircle(Canvas canvas, float centerX, float centerY, float radius,
             boolean partOfPattern, float alpha, float activationAnimationProgress) {
+        if (mAxGlass) {
+            // White core; red on a wrong pattern; a soft glow while the core is grown.
+            final int color = (mPatternDisplayMode == DisplayMode.Wrong && !mInStealthMode
+                    && partOfPattern) ? mErrorColor : mDotColor;
+            final float baseRadius = mDotSize / 2f;
+            final float drawRadius = mInStealthMode ? baseRadius : radius;
+            final boolean grown = drawRadius > baseRadius + 0.5f;
+            mPaint.setColor(color);
+            mPaint.setAlpha((int) (alpha * 255));
+            if (grown) {
+                mPaint.setShadowLayer(mAxGlowRadius, 0f, 0f, color);
+            }
+            canvas.drawCircle(centerX, centerY, drawRadius, mPaint);
+            if (grown) {
+                mPaint.clearShadowLayer();
+            }
+            return;
+        }
         final boolean drawWrongPath = mPatternDisplayMode == DisplayMode.Wrong && mShowErrorPath;
         if (mFadePattern && !mInStealthMode && !drawWrongPath) {
             int resultColor = ColorUtils.blendARGB(mDotColor, mDotActivatedColor,
