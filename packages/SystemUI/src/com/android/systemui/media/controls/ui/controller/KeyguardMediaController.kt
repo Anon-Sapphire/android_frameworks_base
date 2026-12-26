@@ -43,8 +43,15 @@ import com.android.systemui.media.controls.ui.view.MediaHost
 import com.android.systemui.media.controls.ui.view.MediaHostState
 import com.android.systemui.media.dagger.MediaModule.KEYGUARD
 import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
+import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
+import com.android.systemui.media.remedia.ui.compose.LockscreenMedia
+import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
+import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
+import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.qs.ax.ui.media.AxKeyguardMediaContent
+import com.android.systemui.qs.panels.shared.model.AxMediaSurface
+import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.StatusBarState
@@ -98,6 +105,8 @@ constructor(
     private val keyguardClockRepository: KeyguardClockRepository,
     private val axDynamicBarSettings: AxDynamicBarSettings,
     private val secureSettings: SecureSettings,
+    private val mediaViewModelFactory: MediaViewModel.Factory,
+    private val lockscreenMediaViewModel: AxMediaViewModel,
 ) : Dumpable {
     private var lastUsedStatusBarState = -1
 
@@ -193,8 +202,40 @@ constructor(
         updateResources()
     }
 
-    private fun setComposeContent(composeView: ComposeView) {
-        axMediaContent.setContent(composeView)
+    /**
+     * The Lunaris lock screen media styles (lockscreen_media_player_style) draw the Lunaris
+     * LockscreenMedia cards, the default style keeps Axion's own lock screen media player.
+     */
+    private suspend fun setComposeContent(composeView: ComposeView) {
+        lockscreenMediaViewModel.lockscreenStyle
+            .map { it != LockscreenMediaStyle.DEFAULT }
+            .distinctUntilChanged()
+            .collect { useLunarisStyle ->
+                if (useLunarisStyle) {
+                    setLunarisComposeContent(composeView)
+                } else {
+                    axMediaContent.setContent(composeView)
+                }
+            }
+    }
+
+    private fun setLunarisComposeContent(composeView: ComposeView) {
+        composeView.setContent {
+            LockscreenMedia(
+                viewModelFactory = mediaViewModelFactory,
+                lockscreenViewModel = lockscreenMediaViewModel,
+                behavior =
+                    MediaUiBehavior(
+                        carouselVisibility = MediaCarouselVisibility.WhenAnyCardIsActive,
+                        isCarouselScrollFalseTouch = {
+                            lockscreenMediaViewModel.isSwipeFalseTouch()
+                        },
+                    ),
+                onDismissed = {
+                    lockscreenMediaViewModel.dismissBySwipe(AxMediaSurface.LOCKSCREEN)
+                },
+            )
+        }
     }
 
     @VisibleForTesting

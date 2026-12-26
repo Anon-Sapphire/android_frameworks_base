@@ -48,10 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.axion.blur.AxBlurBackgroundRenderer
 import com.android.axion.blur.AxBlurLifecycle
+import com.android.axion.blur.BlurEngine
 import com.android.axion.blur.LocalAxBlurEnabled
-import com.android.axion.blur.model.AxBackdropBlurSettingsSpec
+import com.android.axion.blur.settings.AxBackdropBlurSettingsSpec
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
@@ -76,7 +76,10 @@ internal fun lockscreenMediaCornerRadius(style: LockscreenMediaStyle): Dp =
 
 private class LockscreenMediaBlurHost(context: Context) : View(context) {
     private val blur =
-        AxBlurBackgroundRenderer(this, AxBackdropBlurSettingsSpec.system(), false)
+        BlurEngine(this).apply {
+            useSettings(AxBackdropBlurSettingsSpec.system())
+            setEnabled(false)
+        }
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var hasAppearance = false
     private var cornerRadiusPx = 0f
@@ -115,7 +118,7 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
         this.surfaceColor = surfaceColor
         this.blurEnabled = enabled
         this.blurFraction = clamped
-        blur.setSurfaceAlpha(alphaInt)
+        blur.setAlpha(alphaInt)
         blur.setEnabled(enabled)
         if (!enabled || alphaInt <= 1) {
             blur.clear()
@@ -130,13 +133,7 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        blur.onAttachedToWindow()
         (parent as? ViewGroup)?.layoutTransition = null
-    }
-
-    override fun onDetachedFromWindow() {
-        blur.onDetachedFromWindow()
-        super.onDetachedFromWindow()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -150,7 +147,7 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
     override fun draw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
         val alphaInt = (blurFraction * 255f).roundToInt()
-        val blurActive = blurEnabled && blur.isCrossWindowBlurActive()
+        val blurActive = blurEnabled && blur.isBlurActive()
         if (!blurActive) {
             onSolidSurfaceChanged(true)
             fallbackPaint.color = surfaceColor
@@ -165,9 +162,9 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
             )
             return
         }
+        blur.setOverlayColor(overlayColor)
         val drewBlur =
-            alphaInt > 1 &&
-                blur.draw(canvas, 0, 0, width, height, cornerRadiusPx, overlayColor, alphaInt)
+            alphaInt > 1 && blur.draw(canvas, 0, 0, width, height, cornerRadiusPx, alphaInt)
         val useSolidSurface = !drewBlur && alphaInt > 1
         onSolidSurfaceChanged(useSolidSurface)
         if (useSolidSurface) {
