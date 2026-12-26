@@ -361,13 +361,7 @@ private fun BlinkingDotIcon(color: Color, isAnimating: Boolean = true) {
 
 @Composable
 private fun AnimatedTrophyIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "trophy")
-    val shimmer by transition.animateFloat(
-        initialValue = 0.6f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "trophy_shimmer",
-    )
+    val shimmer by rememberAxLoop(0.6f, 1f, 1200, FastOutSlowInEasing, RepeatMode.Reverse)
 
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val w = size.width
@@ -431,15 +425,7 @@ private fun MediaPillIcon(event: IslandEvent.Media, animated: Boolean = true, ti
 
 @Composable
 private fun AnimatedHotspotIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "hotspot")
-    val sweep by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 3f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(2000, easing = LinearEasing), RepeatMode.Restart),
-            label = "hotspot_sweep",
-        )
+    val sweep by rememberAxLoop(0f, 3f, 2000, LinearEasing, RepeatMode.Restart)
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val cx = size.width / 2
         val cy = size.height / 2
@@ -492,15 +478,7 @@ private fun AnimatedNowPlayingIcon(color: Color) {
 
 @Composable
 private fun AnimatedBluetoothIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "bt")
-    val alpha by
-        transition.animateFloat(
-            initialValue = 0.5f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "bt_alpha",
-        )
+    val alpha by rememberAxLoop(0.5f, 1f, 1000, FastOutSlowInEasing, RepeatMode.Reverse)
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val cx = size.width / 2
         val w = size.width
@@ -517,15 +495,7 @@ private fun AnimatedBluetoothIcon(color: Color) {
 
 @Composable
 private fun AnimatedShieldIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "shield")
-    val glow by
-        transition.animateFloat(
-            initialValue = 0.5f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "shield_glow",
-        )
+    val glow by rememberAxLoop(0.5f, 1f, 1200, FastOutSlowInEasing, RepeatMode.Reverse)
     val shieldPath = remember { Path() }
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val w = size.width
@@ -549,18 +519,7 @@ private fun AnimatedShieldIcon(color: Color) {
 
 @Composable
 private fun AnimatedClipboardIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "clip")
-    val slideIn by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    axLoopTween(1500, easing = FastOutSlowInEasing),
-                    RepeatMode.Reverse,
-                ),
-            label = "clip_slide",
-        )
+    val slideIn by rememberAxLoop(0f, 1f, 1500, FastOutSlowInEasing, RepeatMode.Reverse)
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val w = size.width
         val h = size.height
@@ -695,18 +654,7 @@ private fun AnimatedHourglassIcon(color: Color, isAnimating: Boolean = true) {
 private fun AnimatedTickIcon(color: Color, isRunning: Boolean) {
     val angle: Float
     if (isRunning) {
-        val transition = rememberInfiniteTransition(label = "tick")
-        val animatedAngle by
-            transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec =
-                    infiniteRepeatable(
-                        axLoopTween(1500, easing = LinearEasing),
-                        RepeatMode.Restart,
-                    ),
-                label = "tick_angle",
-            )
+        val animatedAngle by rememberAxLoop(0f, 360f, 1500, LinearEasing, RepeatMode.Restart)
         angle = animatedAngle
     } else {
         angle = 0f 
@@ -738,23 +686,11 @@ private fun RingerIcon(event: IslandEvent.RingerMode, tint: Color? = null) {
     val vector = style.icon ?: return
     when (event.mode) {
         AudioManager.RINGER_MODE_VIBRATE -> {
-            val transition = rememberInfiniteTransition(label = "ringer_shake")
-            val anim by transition.animateFloat(
-                initialValue = -0.8f,
-                targetValue = 0.8f,
-                animationSpec = infiniteRepeatable(tween(90), RepeatMode.Reverse),
-                label = "ringer_shake_anim",
-            )
+            val anim by rememberAxLoop(-0.8f, 0.8f, 90, FastOutSlowInEasing, RepeatMode.Reverse)
             Icon(vector, null, tint = color, modifier = Modifier.size(SizeBadge).offset(x = anim.dp))
         }
         AudioManager.RINGER_MODE_NORMAL -> {
-            val transition = rememberInfiniteTransition(label = "ringer_normal")
-            val scale by transition.animateFloat(
-                initialValue = 1f,
-                targetValue = 1.12f,
-                animationSpec = infiniteRepeatable(axLoopTween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "ringer_normal_scale",
-            )
+            val scale by rememberAxLoop(1f, 1.12f, 750, FastOutSlowInEasing, RepeatMode.Reverse)
             Icon(
                 vector,
                 null,
@@ -766,13 +702,7 @@ private fun RingerIcon(event: IslandEvent.RingerMode, tint: Color? = null) {
             )
         }
         AudioManager.RINGER_MODE_SILENT -> {
-            val transition = rememberInfiniteTransition(label = "ringer_silent")
-            val alpha by transition.animateFloat(
-                initialValue = 1f,
-                targetValue = AlphaDisabled,
-                animationSpec = infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "ringer_silent_alpha",
-            )
+            val alpha by rememberAxLoop(1f, AlphaDisabled, 1200, FastOutSlowInEasing, RepeatMode.Reverse)
             Icon(
                 vector,
                 null,
@@ -786,15 +716,7 @@ private fun RingerIcon(event: IslandEvent.RingerMode, tint: Color? = null) {
 
 @Composable
 private fun AnimatedOngoingIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "ongoing")
-    val rotate by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(2500, easing = LinearEasing), RepeatMode.Restart),
-            label = "ongoing_rot",
-        )
+    val rotate by rememberAxLoop(0f, 360f, 2500, LinearEasing, RepeatMode.Restart)
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val cx = size.width / 2
         val cy = size.height / 2
@@ -903,16 +825,7 @@ private fun PromotedOngoingPillIcon(event: IslandEvent.PromotedOngoing, tint: Co
 
 @Composable
 private fun AnimatedDownloadIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "download")
-    val bounce by transition.animateFloat(
-        initialValue = -1.5f,
-        targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(
-            axLoopTween(800, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse,
-        ),
-        label = "arrow_bounce",
-    )
+    val bounce by rememberAxLoop(-1.5f, 1.5f, 800, FastOutSlowInEasing, RepeatMode.Reverse)
 
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val cx = size.width / 2f
@@ -1067,12 +980,7 @@ private fun KeyguardIndicationIcon(event: IslandEvent.KeyguardIndication, tint: 
         IslandEvent.KeyguardIndication.IndicationType.BIOMETRIC -> {
             
             val color = tint ?: GreenAccent
-            val transition = rememberInfiniteTransition(label = "kg_bio")
-            val sweep by transition.animateFloat(
-                initialValue = 60f, targetValue = 300f,
-                animationSpec = infiniteRepeatable(axLoopTween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "kg_bio_sweep",
-            )
+            val sweep by rememberAxLoop(60f, 300f, 1200, FastOutSlowInEasing, RepeatMode.Reverse)
             Canvas(modifier = Modifier.size(SizeBadge)) {
                 val inset = 1.dp.toPx()
                 drawArc(
