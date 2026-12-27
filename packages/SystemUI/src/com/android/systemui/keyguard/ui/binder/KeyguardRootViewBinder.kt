@@ -326,7 +326,12 @@ object KeyguardRootViewBinder {
                     launch {
                         viewModel.burnInLayerVisibility.collect { visibility ->
                             childViews[burnInLayerId]?.visibility = visibility
-                            childViews[sliceViewId]?.visibility = visibility
+                            // Custom clock styles draw their own date, so the slice date stays
+                            // hidden for them (set by KeyguardSliceViewSection).
+                            childViews[sliceViewId]?.let { slice ->
+                                slice.visibility =
+                                    if (slice.getTag(sliceViewId) == true) View.GONE else visibility
+                            }
                             childViews[widgetArea]?.let { area ->
                                 if (area.visibility != View.GONE) {
                                     area.visibility = visibility

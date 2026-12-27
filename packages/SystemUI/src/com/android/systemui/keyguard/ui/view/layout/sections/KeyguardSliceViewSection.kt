@@ -143,7 +143,10 @@ constructor(
             }
 
             // Custom clock styles draw their own date, so the slice date would show twice.
-            if (smartspaceController.isCustomClockEnabled) {
+            // KeyguardRootViewBinder reads this tag so its burn-in visibility updates keep it hidden.
+            val hideForCustomClock = smartspaceController.isCustomClockEnabled
+            sliceView.setTag(R.id.keyguard_slice_view, hideForCustomClock)
+            if (hideForCustomClock) {
                 setVisibility(R.id.keyguard_slice_view, View.GONE)
                 setAlpha(R.id.keyguard_slice_view, 0f)
             }
