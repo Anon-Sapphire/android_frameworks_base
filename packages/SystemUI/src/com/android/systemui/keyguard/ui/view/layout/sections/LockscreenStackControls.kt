@@ -18,7 +18,12 @@ package com.android.systemui.keyguard.ui.view.layout.sections
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
@@ -28,10 +33,14 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
+import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
 import com.android.systemui.shared.R as SharedR
+import com.android.systemui.statusbar.notification.row.LunarisNotifEffects
+import com.android.systemui.statusbar.notification.row.NotificationRim
 import com.android.systemui.statusbar.notification.stack.LockscreenStackPresentation
+import com.android.systemui.util.WallpaperDepthUtils
 
 internal class LockscreenStackControls(private val context: Context) {
     private var root: ConstraintLayout? = null
@@ -61,7 +70,13 @@ internal class LockscreenStackControls(private val context: Context) {
                     id = catcherId
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     isSoundEffectsEnabled = false
-                    elevation = CONTROLS_ELEVATION_DP * density
+                    // The pill is above the depth wallpaper subject; its catcher covers it.
+                    elevation =
+                        if (catcherId == R.id.lockscreen_stack_pill_area) {
+                            WallpaperDepthUtils.ABOVE_DEPTH_SUBJECT_Z + 0.5f
+                        } else {
+                            CONTROLS_ELEVATION_DP * density
+                        }
                     outlineProvider = null
                     visibility = View.INVISIBLE
                     setOnClickListener(collapse)
@@ -77,8 +92,8 @@ internal class LockscreenStackControls(private val context: Context) {
                 setTextColor(Color.WHITE)
                 val horizontal = (LABEL_PADDING_DP * density).toInt()
                 setPadding(horizontal, 0, horizontal, 0)
-                background = labelBackground()
-                elevation = CONTROLS_ELEVATION_DP * density
+                background = labelBackground(this)
+                elevation = WallpaperDepthUtils.ABOVE_DEPTH_SUBJECT_Z + 1f
                 outlineProvider = null
                 visibility = View.INVISIBLE
                 setOnClickListener(collapse)
@@ -171,13 +186,50 @@ internal class LockscreenStackControls(private val context: Context) {
         }
     }
 
-    private fun labelBackground(): RippleDrawable {
-        val shape =
+    private fun labelBackground(view: View): RippleDrawable {
+        val mask =
             GradientDrawable().apply {
                 cornerRadius = LABEL_HEIGHT_DP * density / 2f
-                setColor(LABEL_COLOR)
+                setColor(Color.WHITE)
             }
-        return RippleDrawable(ColorStateList.valueOf(LABEL_RIPPLE), shape, null)
+        return RippleDrawable(ColorStateList.valueOf(LABEL_RIPPLE), CardGlass(view), mask).apply {
+            // The view only reports a change, and it is hidden until the stack opens.
+            setVisible(false, false)
+        }
+    }
+
+    /** The glass of the notification cards, in the shape of a pill. */
+    private class CardGlass(private val view: View) : Drawable() {
+        private val stillBlur = KeyguardStaticBlur.Painter(view, /* underScrim= */ false)
+        private val rim = NotificationRim.getInstance(view.context)
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun draw(canvas: Canvas) {
+            val width = bounds.width()
+            val height = bounds.height()
+            val radius = height / 2f
+            val tint = LunarisNotifEffects.overlayColor(view)
+            val blurRadius = LunarisNotifEffects.cardBlurRadius(view.context).toFloat()
+            if (!stillBlur.draw(canvas, width, height, blurRadius, radius, tint)) {
+                fill.color = tint and 0x00FFFFFF or (0xCC shl 24)
+                canvas.drawRoundRect(
+                    0f, 0f, width.toFloat(), height.toFloat(), radius, radius, fill,
+                )
+            }
+            rim.drawPillOutline(canvas, width, height, view.resources.displayMetrics.density)
+        }
+
+        override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+            stillBlur.onVisibilityAggregated(visible)
+            return super.setVisible(visible, restart)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private val density: Float
@@ -198,7 +250,6 @@ internal class LockscreenStackControls(private val context: Context) {
         const val LABEL_FADE_START = 0.35f
         const val INTERACTIVE_FADE = 0.5f
         const val CONTROLS_ELEVATION_DP = 2f
-        const val LABEL_COLOR = 0x40FFFFFF
         const val LABEL_RIPPLE = 0x33FFFFFF
         val SHORTCUT_VIEW_IDS =
             intArrayOf(

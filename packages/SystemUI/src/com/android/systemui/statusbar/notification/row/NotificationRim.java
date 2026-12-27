@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Handler;
@@ -22,6 +23,8 @@ import android.util.ArraySet;
 import android.util.LruCache;
 import android.view.View;
 
+import java.util.Arrays;
+
 /**
  * Glass rim of the notification cards, on if secure/ax_notification_rim is 1.
  *
@@ -31,13 +34,15 @@ import android.view.View;
  *
  * Main thread only.
  */
-final class NotificationRim {
+public final class NotificationRim {
     private static final String KEY = "ax_notification_rim";
     /** Corner radii are rounded to this, the corner itself is then off by less than half a pixel. */
     private static final int RADIUS_STEP_PX = 2;
     /** Keeps the stretched column away from the corners. */
     private static final int CORNER_PADDING_PX = 6;
     private static final int MAX_CACHED_RIMS = 48;
+    private static final float OUTLINE_WIDTH_DP = 0.8f;
+    private static final int OUTLINE_COLOR = 0x66FFFFFF;
 
     private static NotificationRim sInstance;
 
@@ -48,6 +53,11 @@ final class NotificationRim {
     private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Rect mSrc = new Rect();
     private final Rect mDst = new Rect();
+    private final Paint mOutlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path mOutlinePath = new Path();
+    private final RectF mOutlineRect = new RectF();
+    private final float[] mOutlineRadii = new float[8];
+    private final float[] mPillRadii = new float[8];
     private final ContentObserver mObserver =
             new ContentObserver(new Handler(Looper.getMainLooper())) {
                 @Override
@@ -63,7 +73,7 @@ final class NotificationRim {
         mPaint.setColor(Color.WHITE);
     }
 
-    static NotificationRim getInstance(Context context) {
+    public static NotificationRim getInstance(Context context) {
         if (sInstance == null) {
             sInstance = new NotificationRim(context);
         }
@@ -71,7 +81,7 @@ final class NotificationRim {
     }
 
     /** Redraw this view whenever the rim is switched on or off. */
-    void addView(View view) {
+    public void addView(View view) {
         if (mViews.isEmpty()) {
             mResolver.registerContentObserver(Settings.Secure.getUriFor(KEY), false, mObserver,
                     UserHandle.USER_ALL);
@@ -80,7 +90,7 @@ final class NotificationRim {
         mViews.add(view);
     }
 
-    void removeView(View view) {
+    public void removeView(View view) {
         if (mViews.remove(view) && mViews.isEmpty()) {
             mResolver.unregisterContentObserver(mObserver);
         }
@@ -118,6 +128,31 @@ final class NotificationRim {
         final int bottomHeight = Math.min(bottom.corner, bounds.height() - topHeight);
         drawStrip(canvas, bottom, bottom.size - bottomHeight, bounds.left, bounds.right,
                 bounds.bottom - bottomHeight, bottomHeight);
+    }
+
+    /** Thin even line around a card or pill that has the live glass, also on the lock screen. */
+    void drawOutline(Canvas canvas, Rect bounds, float[] radii, float density) {
+        if (!mEnabled || bounds.isEmpty()) return;
+        final float width = OUTLINE_WIDTH_DP * density;
+        final float half = width / 2f;
+        mOutlineRect.set(bounds);
+        mOutlineRect.inset(half, half);
+        for (int i = 0; i < mOutlineRadii.length; i++) {
+            mOutlineRadii[i] = Math.max(0f, radii[i] - half);
+        }
+        mOutlinePaint.setStyle(Paint.Style.STROKE);
+        mOutlinePaint.setStrokeWidth(width);
+        mOutlinePaint.setColor(OUTLINE_COLOR);
+        mOutlinePath.rewind();
+        mOutlinePath.addRoundRect(mOutlineRect, mOutlineRadii, Path.Direction.CW);
+        canvas.drawPath(mOutlinePath, mOutlinePaint);
+    }
+
+    /** {@link #drawOutline(Canvas, Rect, float[], float)} for a pill of this size. */
+    public void drawPillOutline(Canvas canvas, int width, int height, float density) {
+        mDst.set(0, 0, width, height);
+        Arrays.fill(mPillRadii, Math.min(width, height) / 2f);
+        drawOutline(canvas, mDst, mPillRadii, density);
     }
 
     /** Draws the rows from srcTop on: left corner, stretched middle, right corner. */

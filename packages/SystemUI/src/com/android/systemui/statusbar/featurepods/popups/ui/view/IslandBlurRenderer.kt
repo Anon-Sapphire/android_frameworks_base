@@ -39,6 +39,8 @@ class IslandBlurRenderer(private val view: View) {
     private var visible = true
     private var enabled = true
     private var surfaceAlpha = 255
+    private var blurRadiusPx =
+        (BLUR_RADIUS_DP * view.resources.displayMetrics.density).roundToInt()
     /** Alpha passed to the last draw, before the fade of the parents. */
     private var drawAlpha = 255
     private var appliedAlpha = -1
@@ -88,6 +90,10 @@ class IslandBlurRenderer(private val view: View) {
     fun setEnabled(enabled: Boolean) {
         this.enabled = enabled
         if (!enabled) clear()
+    }
+
+    fun setBlurRadius(radiusPx: Int) {
+        blurRadiusPx = radiusPx
     }
 
     fun setSurfaceAlpha(alpha: Int) {
@@ -152,9 +158,7 @@ class IslandBlurRenderer(private val view: View) {
     ): Boolean {
         if (right <= left || bottom <= top || alpha <= 0) return false
         val blur = ensureDrawable() ?: return false
-        blur.setBlurRadius(
-            (BLUR_RADIUS_DP * view.resources.displayMetrics.density).roundToInt()
-        )
+        blur.setBlurRadius(blurRadiusPx)
         blur.setCornerRadius(cornerRadius)
         blur.setColor(overlayColor)
         drawAlpha = alpha.coerceIn(0, 255)

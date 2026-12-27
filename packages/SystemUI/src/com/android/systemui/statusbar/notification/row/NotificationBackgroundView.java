@@ -309,6 +309,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
                     }
                 }
                 drawLunarisRim(canvas, mBackgroundBounds);
+                mRim.drawOutline(canvas, mBackgroundBounds, mCornerRadii,
+                        getResources().getDisplayMetrics().density);
             }
         } finally {
             canvas.restoreToCount(save);

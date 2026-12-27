@@ -97,6 +97,9 @@ constructor(
                 id = chipViewId
                 clipChildren = false
                 clipToPadding = false
+                // Above the depth wallpaper subject, which would cover the pill and its blur.
+                outlineProvider = null
+                elevation = WallpaperDepthUtils.ABOVE_DEPTH_SUBJECT_Z
             }
         constraintLayout.addView(composeView)
         stackControls.addViews(constraintLayout)

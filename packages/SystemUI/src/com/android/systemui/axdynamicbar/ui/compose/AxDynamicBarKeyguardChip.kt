@@ -11,9 +11,10 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.viewinterop.AndroidView
-import com.android.axion.blur.AxBlurColors
 import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur
 import com.android.systemui.statusbar.featurepods.popups.ui.view.IslandBlurRenderer
+import com.android.systemui.statusbar.notification.row.LunarisNotifEffects
+import com.android.systemui.statusbar.notification.row.NotificationRim
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
 import com.android.systemui.animation.Expandable as SystemUiExpandable
@@ -167,10 +168,12 @@ private class MusicPillBlurHost(context: Context) : View(context) {
     private val blur = IslandBlurRenderer(this)
     // Blurred once per wake; the live blur above is only used until the picture is ready.
     private val stillBlur = KeyguardStaticBlur.Painter(this, /* underScrim= */ false)
-    // Same radius as IslandBlurRenderer.
-    private val blurRadiusPx = context.resources.displayMetrics.density * 20f
-    // Axion ax_blur has no surfaceLightTint: same bright surface color at Lunaris's 0.4 alpha.
-    private val overlayColor = AxBlurColors.surfaceBright(context) and 0x00FFFFFF or (0x66 shl 24)
+    // The glass of the notification cards: same radius, tint and rim.
+    private val blurRadiusPx: Float
+        get() = LunarisNotifEffects.cardBlurRadius(context).toFloat()
+    private val overlayColor: Int
+        get() = LunarisNotifEffects.overlayColor(this)
+    private val rim = NotificationRim.getInstance(context)
 
     private val bgDrawable: GradientDrawable = GradientDrawable().also { d ->
         d.setColor(0x00000000)
@@ -180,9 +183,11 @@ private class MusicPillBlurHost(context: Context) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         blur.onAttachedToWindow()
+        rim.addView(this)
     }
 
     override fun onDetachedFromWindow() {
+        rim.removeView(this)
         blur.onDetachedFromWindow()
         super.onDetachedFromWindow()
     }
@@ -205,6 +210,10 @@ private class MusicPillBlurHost(context: Context) : View(context) {
         if (splitProgress == progress) return
         splitProgress = progress
         invalidate()
+    }
+
+    private fun drawRim(canvas: Canvas) {
+        rim.drawPillOutline(canvas, width, height, resources.displayMetrics.density)
     }
 
     private fun drawSplit(canvas: Canvas) {
@@ -260,6 +269,7 @@ private class MusicPillBlurHost(context: Context) : View(context) {
 
     override fun draw(canvas: Canvas) {
         if (width > 0 && height > 0) {
+            blur.setBlurRadius(blurRadiusPx.roundToInt())
             if (splitProgress != 0f) {
                 drawSplit(canvas)
                 return
@@ -267,6 +277,7 @@ private class MusicPillBlurHost(context: Context) : View(context) {
             if (stillBlur.draw(
                     canvas, width, height, blurRadiusPx, bgDrawable.cornerRadius, overlayColor)) {
                 blur.clear()
+                drawRim(canvas)
                 return
             }
             bgDrawable.setBounds(0, 0, width, height)
@@ -275,6 +286,7 @@ private class MusicPillBlurHost(context: Context) : View(context) {
                 bgDrawable.draw(canvas)
                 bgDrawable.setColor(0x00000000)
             }
+            drawRim(canvas)
         }
     }
 }

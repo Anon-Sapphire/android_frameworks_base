@@ -217,7 +217,14 @@ public final class LunarisNotifEffects {
         sTintReady = true;
     }
 
-    static int overlayColor(View v) {
+    /** Blur radius of the cards in px, for other lock screen surfaces that should match them. */
+    public static int cardBlurRadius(Context context) {
+        ensureLoaded(context);
+        return sBlurRadius;
+    }
+
+    /** Tint of the cards over their blur. */
+    public static int overlayColor(View v) {
         if (!sTintReady) updateTint(v.getContext());
         final int night = v.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;
