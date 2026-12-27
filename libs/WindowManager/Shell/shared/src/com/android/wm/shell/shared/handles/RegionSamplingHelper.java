@@ -45,6 +45,9 @@ public class RegionSamplingHelper implements View.OnAttachStateChangeListener,
     private static final float NAVIGATION_LUMINANCE_THRESHOLD = 0.5f;
     // Luminance change threshold that allows applying new value if difference was exceeded
     private static final float NAVIGATION_LUMINANCE_CHANGE_THRESHOLD = 0.05f;
+    // Each sample makes SurfaceFlinger render the region again on the GPU (16-30 ms on low end
+    // GPUs when blur layers sit under the handle), so take at most one sample per this period.
+    private static final long SAMPLE_COOLDOWN_MS = 1000L;
 
     private final Handler mHandler = new Handler();
     private final View mSampledView;
@@ -74,6 +77,11 @@ public class RegionSamplingHelper implements View.OnAttachStateChangeListener,
     private boolean mFirstSamplingAfterStart;
     private boolean mWindowVisible;
     private boolean mWindowHasBlurs;
+    private boolean mCoolingDown;
+    private final Runnable mCooldownEnd = () -> {
+        mCoolingDown = false;
+        updateSamplingListener();
+    };
     private SurfaceControl mRegisteredStopLayer = null;
     // A copy of mRegisteredStopLayer where we own the life cycle and can access from a bg thread.
     private SurfaceControl mWrappedStopLayer = null;
@@ -118,6 +126,11 @@ public class RegionSamplingHelper implements View.OnAttachStateChangeListener,
             public void onSampleCollected(float medianLuma) {
                 if (mSamplingEnabled) {
                     updateMedianLuma(medianLuma);
+                    if (!mCoolingDown) {
+                        mCoolingDown = true;
+                        unregisterSamplingListener();
+                        mHandler.postDelayed(mCooldownEnd, SAMPLE_COOLDOWN_MS);
+                    }
                 }
             }
         };
@@ -150,6 +163,8 @@ public class RegionSamplingHelper implements View.OnAttachStateChangeListener,
         if (initialSamplingBounds != null) {
             mSamplingRequestBounds.set(initialSamplingBounds);
         }
+        mHandler.removeCallbacks(mCooldownEnd);
+        mCoolingDown = false;
         mSamplingEnabled = true;
         // make sure we notify once
         mLastMedianLuma = -1;
@@ -164,6 +179,7 @@ public class RegionSamplingHelper implements View.OnAttachStateChangeListener,
 
     public void stopAndDestroy() {
         stop();
+        mHandler.removeCallbacks(mCooldownEnd);
         mBackgroundExecutor.execute(mSamplingListener::destroy);
         mIsDestroyed = true;
     }
@@ -189,6 +205,7 @@ public class RegionSamplingHelper implements View.OnAttachStateChangeListener,
                 && !mSamplingRequestBounds.isEmpty()
                 && mWindowVisible
                 && !mWindowHasBlurs
+                && !mCoolingDown
                 && (mSampledView.isAttachedToWindow() || mFirstSamplingAfterStart);
         if (isSamplingEnabled) {
             ViewRootImpl viewRootImpl = mSampledView.getViewRootImpl();
