@@ -644,7 +644,9 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
             if (i == 0) {
                 firstTop = rowTop;
             }
-            final float targetY = rowTop - row.getHeight() * 0.5f * (1f - scale);
+            // The row scales around the middle of its drawn height, not of its whole layout.
+            final int drawnHeight = Math.round(MathUtils.lerp(state.height, height, amount));
+            final float targetY = rowTop - drawnHeight / 2 * (1f - scale);
             final float deckAlpha = MathUtils.saturate(VISIBLE_CARDS - depth)
                     * edgeAlpha(rowTop, topLimit);
 
@@ -784,8 +786,9 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
             if (i == 0) {
                 firstTop = rowTop;
             }
-            // Scale pivots on the view centre; this keeps the visible bottom on rowBottom.
-            final float targetY = rowTop - row.getHeight() * 0.5f * (1f - scaleY);
+            // The row scales around the middle of its drawn height, not of its whole layout.
+            final int drawnHeight = Math.round(MathUtils.lerp(state.height, height, amount));
+            final float targetY = rowTop - drawnHeight / 2 * (1f - scaleY);
             final float deckAlpha = MathUtils.saturate(VISIBLE_CARDS - depth)
                     * cardAlpha * edgeAlpha(rowTop, topLimit);
             // Content of a card behind shows only once it has separated from the deck:

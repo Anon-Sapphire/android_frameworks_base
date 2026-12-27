@@ -8625,7 +8625,7 @@ public class NotificationStackScrollLayout
     }
 
     private static float getScaledTop(View view) {
-        return view.getY() + view.getHeight() * 0.5f * (1f - view.getScaleY());
+        return view.getY() + view.getPivotY() * (1f - view.getScaleY());
     }
 
     /** Whether the row or a card in front of it that may cover it is tilted (Fan style). */
