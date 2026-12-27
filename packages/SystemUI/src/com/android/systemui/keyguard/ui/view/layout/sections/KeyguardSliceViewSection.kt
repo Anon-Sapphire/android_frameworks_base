@@ -20,6 +20,7 @@ package com.android.systemui.keyguard.ui.view.layout.sections
 import android.content.Context
 import android.os.Handler
 import android.view.LayoutInflater
+import android.view.View
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
@@ -139,6 +140,12 @@ constructor(
                     0,
                     *intArrayOf(R.id.keyguard_slice_view),
                 )
+            }
+
+            // Custom clock styles draw their own date, so the slice date would show twice.
+            if (smartspaceController.isCustomClockEnabled) {
+                setVisibility(R.id.keyguard_slice_view, View.GONE)
+                setAlpha(R.id.keyguard_slice_view, 0f)
             }
         }
     }
