@@ -51,6 +51,8 @@ import com.android.systemui.axion.volume.domain.model.AxionStreamInfo
 import com.android.systemui.axion.volume.domain.model.AxionVolumeDialogState
 import com.android.systemui.axion.volume.domain.model.VolumeSliderItem
 import com.android.systemui.axion.volume.ui.viewmodel.AxionVolumeDialogViewModel
+import com.android.systemui.volume.LocalVolumeBlurEnabled
+import com.android.systemui.volume.forVolumeBlur
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -324,6 +326,8 @@ private fun LunarisExpandedHeader(
 ) {
     val captionsEnabled = dialogState.captionsEnabled
     val captionsAvailable = dialogState.captionsAvailable
+    val inactiveButtonColor = lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.2f)
+        .forVolumeBlur(LocalVolumeBlurEnabled.current)
 
     val activeAppLabel = dialogState.activeAppPackageName?.let { pkg ->
         dialogState.appVolumes.find { it.packageName == pkg }?.label
@@ -342,7 +346,7 @@ private fun LunarisExpandedHeader(
             onClick = { viewModel.rescheduleTimeout(); viewModel.onSeeMoreClick() },
             modifier = Modifier.size(LunarisBottomButtonSize),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.2f),
+                containerColor = inactiveButtonColor,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
         ) {
@@ -365,7 +369,7 @@ private fun LunarisExpandedHeader(
                 modifier = Modifier.size(LunarisBottomButtonSize),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = if (captionsEnabled) MaterialTheme.colorScheme.primaryContainer
-                                     else lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.2f),
+                                     else inactiveButtonColor,
                     contentColor = if (captionsEnabled) MaterialTheme.colorScheme.onPrimaryContainer
                                      else MaterialTheme.colorScheme.onSurfaceVariant
                 )
