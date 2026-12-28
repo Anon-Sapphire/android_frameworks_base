@@ -26,6 +26,7 @@ import javax.inject.Inject
 
 private const val POCKET_SENSOR = Sensor.TYPE_PROXIMITY
 private const val SENSOR_DELAY = SensorManager.SENSOR_DELAY_NORMAL
+private const val NEAR_THRESHOLD_CM = 4f
 private const val GRAVITY_THRESHOLD = -0.7f
 private const val MIN_INCLINATION = 75
 private const val MAX_INCLINATION = 100
@@ -48,7 +49,7 @@ class MistouchSensorRepository @Inject constructor(
             event ?: return
 
             if (event.sensor.type == POCKET_SENSOR) {
-                updateState(state.copy(proximityNear = event.values[0] < 1.0f))
+                updateState(state.copy(proximityNear = isNear(event)))
             } else if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
                 updateAccelerometerState(event.values[0], event.values[1], event.values[2])
             }
@@ -63,8 +64,12 @@ class MistouchSensorRepository @Inject constructor(
 
         this.onStateChanged = onStateChanged
         proximitySensor?.let { sensorManager?.registerListener(sensorListener, it, SENSOR_DELAY) }
-        accelerometerSensor?.let {
-            sensorManager?.registerListener(sensorListener, it, SENSOR_DELAY)
+        // Tilt alone also matches a phone that is only held upside down, so it is just the
+        // fallback of devices without a proximity sensor.
+        if (proximitySensor == null) {
+            accelerometerSensor?.let {
+                sensorManager?.registerListener(sensorListener, it, SENSOR_DELAY)
+            }
         }
         return true
     }
@@ -75,6 +80,12 @@ class MistouchSensorRepository @Inject constructor(
         onStateChanged = null
         state = MistouchSensorState()
         sensorManager?.unregisterListener(sensorListener)
+    }
+
+    private fun isNear(event: SensorEvent): Boolean {
+        val distance = event.values[0]
+        return distance >= 0f && distance < NEAR_THRESHOLD_CM &&
+            distance < event.sensor.maximumRange
     }
 
     private fun updateAccelerometerState(x: Float, y: Float, z: Float) {

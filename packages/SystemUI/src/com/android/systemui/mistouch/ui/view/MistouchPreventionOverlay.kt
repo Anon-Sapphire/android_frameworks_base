@@ -96,6 +96,8 @@ class MistouchPreventionOverlay @Inject constructor(
             privateFlags = privateFlags or PRIVATE_FLAGS
             layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             fitInsetsTypes = 0
+            // Touches in a pocket must not keep the screen on.
+            inputFeatures = inputFeatures or LayoutParams.INPUT_FEATURE_DISABLE_USER_ACTIVITY
             setTitle(WINDOW_TITLE)
         }
 }

@@ -39,6 +39,9 @@ import kotlinx.coroutines.CoroutineScope
 
 private const val DEFAULT_SUPPRESSION_DURATION_MS = 5000L
 private const val KEYGUARD_INTERACTION_SUPPRESSION_DURATION_MS = 15000L
+// The proximity sensor is served by the ADSP and can take a few hundred ms to answer.
+private const val POCKET_CHECK_DURATION_MS = 1500L
+private const val POCKET_LEFT_DELAY_MS = 300L
 
 @SysUISingleton
 class MistouchPreventionStartable @Inject constructor(
@@ -62,6 +65,9 @@ class MistouchPreventionStartable @Inject constructor(
     private var suppressionDurationMillis = DEFAULT_SUPPRESSION_DURATION_MS
     private var sensorState = MistouchSensorState()
     private var cancelSuppressionExpiration: Runnable? = null
+    private var cancelPocketCheckEnd: Runnable? = null
+    // One check per wake-up: once the phone is known to be out of the pocket the sensor is off.
+    private var pocketCheckDone = false
 
     private val keyguardShowing get() = ScrimUtils.get().isKeyguardShowing()
     private val dozing get() = ScrimUtils.get().isDozing()
@@ -72,6 +78,7 @@ class MistouchPreventionStartable @Inject constructor(
     private val shouldListen
         get() = mistouchPreventionEnabled &&
             displayActive &&
+            !pocketCheckDone &&
             keyguardShowing &&
             !keyguardStateController.isOccluded &&
             !keyguardStateController.isKeyguardGoingAway &&
@@ -143,6 +150,7 @@ class MistouchPreventionStartable @Inject constructor(
     }
 
     private fun updateListening() {
+        if (!displayActive) pocketCheckDone = false
         if (shouldListen) enable() else disable()
     }
 
@@ -150,11 +158,19 @@ class MistouchPreventionStartable @Inject constructor(
         if (!sensorRepository.hasSensors || registered) return
 
         registered = sensorRepository.startListening {
+            val wasNear = sensorState.shouldShowOverlay
             sensorState = it
+            if (it.shouldShowOverlay) {
+                cancelPocketCheckEnd?.run()
+                cancelPocketCheckEnd = null
+            } else if (wasNear) {
+                schedulePocketCheckEnd(POCKET_LEFT_DELAY_MS)
+            }
             updateState()
         }
         if (!registered) return
 
+        schedulePocketCheckEnd(POCKET_CHECK_DURATION_MS)
         preventionOverlay.attach()
         if (overlaySuppressed) scheduleSuppressionExpiration()
     }
@@ -162,6 +178,8 @@ class MistouchPreventionStartable @Inject constructor(
     private fun disable() {
         if (!sensorRepository.hasSensors) return
 
+        cancelPocketCheckEnd?.run()
+        cancelPocketCheckEnd = null
         cancelSuppressionExpiration?.run()
         cancelSuppressionExpiration = null
         preventionOverlay.detach()
@@ -171,6 +189,15 @@ class MistouchPreventionStartable @Inject constructor(
             sensorRepository.stopListening()
             registered = false
         }
+    }
+
+    private fun schedulePocketCheckEnd(delayMillis: Long) {
+        cancelPocketCheckEnd?.run()
+        cancelPocketCheckEnd = mainExecutor.executeDelayed({
+            cancelPocketCheckEnd = null
+            pocketCheckDone = true
+            disable()
+        }, delayMillis)
     }
 
     private fun suppressOverlay(durationMillis: Long = DEFAULT_SUPPRESSION_DURATION_MS) {
@@ -221,6 +248,7 @@ class MistouchPreventionStartable @Inject constructor(
     }
 
     override fun onStartedWakingUp() {
+        pocketCheckDone = false
         updateListening()
     }
 
