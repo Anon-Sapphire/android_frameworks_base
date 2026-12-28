@@ -19,17 +19,21 @@ package com.android.systemui.decor
 import android.view.DisplayCutout
 import com.android.systemui.res.R
 
-class RoundedCornerDecorProviderFactory(
-    private val roundedCornerResDelegate: RoundedCornerResDelegate
+class RoundedCornerDecorProviderFactory
+@JvmOverloads
+constructor(
+    private val roundedCornerResDelegate: RoundedCornerResDelegate,
+    /** False when the glass of the panel rounds the corners, see config_drawSoftwareRoundedCorners */
+    private val drawInSoftware: Boolean = true,
 ) : DecorProviderFactory {
 
     override val hasProviders: Boolean
-        get() = roundedCornerResDelegate.run { hasTop || hasBottom }
+        get() = drawInSoftware && roundedCornerResDelegate.run { hasTop || hasBottom }
 
     override val providers: List<DecorProvider>
         get() {
-            val hasTop = roundedCornerResDelegate.hasTop
-            val hasBottom = roundedCornerResDelegate.hasBottom
+            val hasTop = drawInSoftware && roundedCornerResDelegate.hasTop
+            val hasBottom = drawInSoftware && roundedCornerResDelegate.hasBottom
             return when {
                 hasTop && hasBottom ->
                     listOf(

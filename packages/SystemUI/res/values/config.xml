@@ -925,6 +925,12 @@
     <!-- Flag to enable privacy dot views, it shall be true for normal case -->
     <bool name="config_enablePrivacyDot">true</bool>
 
+    <!-- Whether SystemUI draws the rounded corners of the screen itself. A panel with rounded glass
+         does not need it. When false, the ScreenDecorOverlay windows stay hidden until the privacy
+         dot shows, which saves the display two always visible layers. The corner radius that apps
+         and the framework read is not affected. -->
+    <bool name="config_drawSoftwareRoundedCorners">true</bool>
+
     <!-- Flag to enable privacy chip animation, it shall be true for normal case -->
     <bool name="config_enablePrivacyChipAnimation">true</bool>
 
