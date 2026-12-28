@@ -65,7 +65,9 @@ class MistouchPreventionStartable @Inject constructor(
 
     private val keyguardShowing get() = ScrimUtils.get().isKeyguardShowing()
     private val dozing get() = ScrimUtils.get().isDozing()
-    private val displayActive get() = dozing ||
+    // The device dozes the whole time the screen is off, with and without the always-on display.
+    // Listening then would keep the wake-up proximity sensor on all night, in a pocket too.
+    private val displayActive get() = !dozing &&
         powerInteractor.screenPowerState.value != ScreenPowerState.SCREEN_OFF
     private val shouldListen
         get() = mistouchPreventionEnabled &&
@@ -223,6 +225,6 @@ class MistouchPreventionStartable @Inject constructor(
     }
 
     override fun onScreenTurnedOff() {
-        if (dozing) updateListening() else disable()
+        disable()
     }
 }
