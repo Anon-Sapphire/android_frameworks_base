@@ -297,7 +297,7 @@ constructor(
     }
 
     fun runAction(action: MediaActionModel.Action, onAccepted: () -> Unit = {}) {
-        falsingSystem.runIfNotFalseTap(FalsingManager.MODERATE_PENALTY) {
+        falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
             onAccepted()
             action.onClick?.invoke()
         }

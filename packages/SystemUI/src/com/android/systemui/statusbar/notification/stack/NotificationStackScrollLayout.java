@@ -4853,6 +4853,9 @@ public class NotificationStackScrollLayout
             case ACTION_UP:
                 if (mColorOsOutsideTapPending) {
                     mColorOsOutsideTapPending = false;
+                    if (mController != null && mController.isFalseStackTap()) {
+                        return false;
+                    }
                     if (isLockscreenNotificationStackInteractive()
                             && setLockscreenNotificationStackExpanded(false)) {
                         return true;
@@ -7198,6 +7201,12 @@ public class NotificationStackScrollLayout
             return false;
         }
         return getLockscreenStackScroller().onTouchEvent(event);
+    }
+
+    void recordLockscreenStackDrag() {
+        if (mController != null) {
+            mController.recordLockscreenStackDrag();
+        }
     }
 
     private void publishLockscreenStackPresentation() {
