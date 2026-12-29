@@ -63,8 +63,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.scan
 
 /** Models UI state for the shade header. */
@@ -170,6 +172,21 @@ constructor(
     val animateSystemIconChipBounce: Boolean
         get() =
             dualShadeEducationInteractor.education == DualShadeEducationModel.ForQuickSettingsShade
+
+    val clockEpochMinute: Long by
+        hydrator.hydratedStateOf(
+            traceName = "clockEpochMinute",
+            initialValue = clockInteractor.currentTime.value.time / 60_000L,
+            source = clockInteractor.currentTime.map { it.time / 60_000L }.distinctUntilChanged(),
+        )
+
+    val clockLocaleRevision: Int by
+        hydrator.hydratedStateOf(
+            traceName = "clockLocaleRevision",
+            initialValue = 0,
+            source =
+                clockInteractor.onTimezoneOrLocaleChanged.runningFold(0) { acc, _ -> acc + 1 },
+        )
 
     val longerDateText: String by
         hydrator.hydratedStateOf(
