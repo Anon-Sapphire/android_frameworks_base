@@ -78,6 +78,7 @@ constructor(
     ) {
 
     private lateinit var tileState: QSTileState
+    private var lastModel: WifiTileModel? = null
     private val config = qsTileConfigProvider.getConfig(TILE_SPEC)
 
     init {
@@ -105,7 +106,8 @@ constructor(
     override fun getLongClickIntent(): Intent? = null
 
     override fun handleUpdateState(state: QSTile.State?, arg: Any?) {
-        val model = arg as? WifiTileModel ?: return
+        val model = arg as? WifiTileModel ?: lastModel ?: return
+        lastModel = model
         tileState = tileMapper.map(config, model)
 
         state?.apply {
