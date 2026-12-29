@@ -168,6 +168,7 @@ import com.android.systemui.qs.panels.ui.compose.AxQsCompactFooter
 import com.android.systemui.qs.panels.ui.compose.AxSeparatePanelHeader
 import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.LocalQsTilePagerGestureStart
+import com.android.systemui.qs.panels.ui.compose.LocalQsTilePagerSideSwipe
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
 import com.android.systemui.qs.panels.ui.compose.AxNotificationCenterHeader
 import com.android.systemui.qs.panels.ui.glass.GlassNotificationCenter
@@ -481,6 +482,7 @@ constructor(
                         !viewModel.isInSplitShade &&
                         viewModel.statusBarState == StatusBarState.SHADE && !viewModel.isEditing
                 },
+                isQsFullyExpanded = { viewModel.isQsFullyExpanded },
                 isBrightnessMirrorShowing = { viewModel.showingMirror },
                 // The iOS style panel gathers in its corner instead of being cut off by the
                 // notifications, which are not shown together with it.
@@ -584,11 +586,20 @@ constructor(
                         LocalLunarisFlashlightSliderViewModel provides flashlightSliderViewModel,
                         LocalQsTilePagerGestureStart provides
                             remember {
-                                { canSwipeToNotifications: Boolean ->
+                                { canSwipeToNotifications: Boolean, hasMultiplePages: Boolean ->
                                     containerView
                                         ?.tilePanelSwipeGesture
-                                        ?.onTilePagerDown(canSwipeToNotifications)
+                                        ?.onTilePagerDown(
+                                            canSwipeToNotifications,
+                                            hasMultiplePages,
+                                        )
                                     Unit
+                                }
+                            },
+                        LocalQsTilePagerSideSwipe provides
+                            remember {
+                                {
+                                    axQsViewModel.registerTileSideSwipe()
                                 }
                             },
                         LocalQsScrollGestureStart provides
@@ -2065,6 +2076,7 @@ private class FrameLayoutTouchPassthrough(
     private val isInBottomReservedArea: (Float, Float) -> Boolean,
     private val isInBottomCollapseZone: (Float, Int) -> Boolean,
     private val allowPanelSwipe: () -> Boolean,
+    private val isQsFullyExpanded: () -> Boolean,
     private val isBrightnessMirrorShowing: () -> Boolean,
     private val drawsBelowClip: () -> Boolean,
     private val miuiQsMotionController: MiuiQsMotionController,
@@ -2249,20 +2261,40 @@ private class FrameLayoutTouchPassthrough(
             }
             return handled
         }
-        when (event.actionMasked) {
+        val action = event.actionMasked
+        val allowSwipe =
+            (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) &&
+                allowPanelSwipe()
+        when (action) {
             MotionEvent.ACTION_DOWN -> {
                 miuiQsMotionController.beginInteraction()
                 canScrollQs.reset()
                 startedInBottomCollapseZone = isInBottomCollapseZone(event.y, height)
                 tilePanelSwipeGesture.onDown(event.x, event.y)
             }
-            MotionEvent.ACTION_MOVE -> tilePanelSwipeGesture.onMove(event.x, event.y)
+            MotionEvent.ACTION_MOVE -> tilePanelSwipeGesture.onMove(event.x, event.y, allowSwipe)
             MotionEvent.ACTION_POINTER_DOWN -> tilePanelSwipeGesture.reset()
         }
         val handled = super.dispatchTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_MOVE && allowPanelSwipe()) {
+        if (action == MotionEvent.ACTION_DOWN && handled) {
+            if (
+                !startedInBottomCollapseZone &&
+                    tilePanelSwipeGesture.shouldDisallowInterceptOnDown(allowSwipe)
+            ) {
+                preventingIntercept = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+        } else if (action == MotionEvent.ACTION_MOVE) {
             tilePanelSwipeGesture.disallowParentIntercept?.let { disallowIntercept ->
-                parent?.requestDisallowInterceptTouchEvent(disallowIntercept)
+                if (disallowIntercept) {
+                    if (!preventingIntercept) {
+                        preventingIntercept = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                } else if (allowSwipe) {
+                    preventingIntercept = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
             }
         }
         if (
@@ -2349,6 +2381,9 @@ private class FrameLayoutTouchPassthrough(
                 val canPageUp = !startedInBottomCollapseZone && canScrollQs.forward()
                 val canPageDown = canScrollQs.backward()
                 val collapsing = yDiff < -touchSlop && !canPageUp
+                val expandingFromCollapsed =
+                    yDiff > touchSlop && !canPageDown && tilePanelSwipeGesture.disallowedOnDown &&
+                        !isQsFullyExpanded()
                 val vertical = Math.abs(xDiff) < Math.abs(yDiff)
                 if (
                     vertical && Math.abs(yDiff) > touchSlop &&
@@ -2357,13 +2392,18 @@ private class FrameLayoutTouchPassthrough(
                     preventingIntercept = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                 } else if (
-                    allowPanelSwipe() && Math.abs(xDiff) > touchSlop &&
-                        Math.abs(xDiff) > Math.abs(yDiff) * 1.5f
+                    tilePanelSwipeGesture.disallowParentIntercept != true &&
+                        Math.abs(xDiff) > touchSlop &&
+                        Math.abs(xDiff) > Math.abs(yDiff) * 1.5f &&
+                        allowPanelSwipe()
                 ) {
                     preventingIntercept = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                 }
-                if (collapsing && vertical) {
+                if (
+                    (collapsing || expandingFromCollapsed) &&
+                        vertical && !tilePanelSwipeGesture.isHorizontal
+                ) {
                     preventingIntercept = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     return true
