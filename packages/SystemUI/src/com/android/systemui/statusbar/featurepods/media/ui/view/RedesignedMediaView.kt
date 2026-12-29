@@ -91,6 +91,7 @@ internal class RedesignedMediaView(context: Context) : ViewGroup(context) {
     private var awaitingSeekUntil = 0L
     private var revealMillis = Float.POSITIVE_INFINITY
     private var aggregatedVisible = false
+    private val idleFrame = Runnable { invalidate() }
     private var headerHeight = 0f
     private var seekCenterY = 0f
     private var controlsTop = 0f
@@ -409,8 +410,13 @@ internal class RedesignedMediaView(context: Context) : ViewGroup(context) {
         buttons.forEach { if (it.visibility == VISIBLE) it.drawControl(canvas, now) }
         canvas.restoreToCount(save)
         if (isAttachedToWindow && aggregatedVisible) {
-            if (ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation()
-            else if (state?.playing == true || awaitingSeekUntil != 0L) postInvalidateDelayed(250L)
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                removeCallbacks(idleFrame)
+                if (effects.isIdle(now) && buttons.none { it.isMoving(now) }) {
+                    // The drift is too slow to need more than 30 frames a second.
+                    postDelayed(idleFrame, 33L)
+                } else postInvalidateOnAnimation()
+            } else if (state?.playing == true || awaitingSeekUntil != 0L) postInvalidateDelayed(250L)
         }
     }
 
@@ -450,6 +456,7 @@ internal class RedesignedMediaView(context: Context) : ViewGroup(context) {
 
     override fun onDetachedFromWindow() {
         aggregatedVisible = false
+        removeCallbacks(idleFrame)
         scrubbing = false
         seekGesture = false
         effects.resetFrameClock()
@@ -495,6 +502,8 @@ internal class RedesignedMediaView(context: Context) : ViewGroup(context) {
             }
             super.setPressed(pressed)
         }
+
+        fun isMoving(now: Long) = isPressed || now - releaseAt < 380L
 
         private fun press(now: Long): Float {
             if (!ValueAnimator.areAnimatorsEnabled()) return 0f

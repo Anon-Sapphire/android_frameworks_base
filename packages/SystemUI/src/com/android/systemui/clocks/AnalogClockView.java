@@ -14,6 +14,7 @@ public class AnalogClockView extends View {
     private Paint mPaint;
     private float centerX, centerY, radius;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private int drawnTime = -1;
 
     public AnalogClockView(Context context) {
         super(context);
@@ -36,10 +37,15 @@ public class AnalogClockView extends View {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                invalidate(); // Redraw the view
+                if (currentTime() != drawnTime) invalidate(); // There is no second hand
                 handler.postDelayed(this, 1000); // Update every second
             }
         }, 1000);
+    }
+
+    private static int currentTime() {
+        Calendar calendar = Calendar.getInstance();
+        return calendar.get(Calendar.HOUR) * 60 + calendar.get(Calendar.MINUTE);
     }
 
     @Override
@@ -73,6 +79,7 @@ public class AnalogClockView extends View {
         Calendar calendar = Calendar.getInstance();
         int hour = calendar.get(Calendar.HOUR);
         int minute = calendar.get(Calendar.MINUTE);
+        drawnTime = hour * 60 + minute;
 
         // Draw hour hand
         mPaint.setColor(0xFFFFFFFF); // White color for clock hands

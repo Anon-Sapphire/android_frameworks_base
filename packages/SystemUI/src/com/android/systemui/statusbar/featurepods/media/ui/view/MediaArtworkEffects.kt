@@ -102,6 +102,13 @@ internal class MediaArtworkEffects(private val resources: Resources) {
         lastFrame = 0L
     }
 
+    /** Paused and nothing left to finish: only the slow drift of the background still moves. */
+    fun isIdle(now: Long) =
+        !playing &&
+            now - pauseStart >= 1300L &&
+            now - waveStart >= 1150L &&
+            now - accentStart >= 500L
+
     private fun liveness(now: Long): Float {
         val start = if (playing) liveStart else pauseStart + 700L
         val t = ease(((now - start) / 600f).coerceIn(0f, 1f))

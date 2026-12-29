@@ -16,6 +16,7 @@
 package com.android.systemui.weather
 
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.os.UserHandle
@@ -31,6 +32,7 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 
 class WeatherViewController(
@@ -56,17 +58,24 @@ class WeatherViewController(
         }
     }
 
-    private val weatherSettingsFlow = flow {
-        var previousSettings: WeatherSettings? = null
-        while (true) {
-            val currentSettings = getWeatherSettings()
-            if (currentSettings != previousSettings) {
-                emit(currentSettings)
-                previousSettings = currentSettings
+    private val weatherSettingsFlow = callbackFlow {
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
             }
-            delay(5000)
         }
-    }.stateIn(scope, SharingStarted.Eagerly, getWeatherSettings())
+        val resolver = context.contentResolver
+        for (key in SYSTEM_KEYS) {
+            resolver.registerContentObserver(
+                Settings.System.getUriFor(key), false, observer, UserHandle.USER_ALL)
+        }
+        for (key in SECURE_KEYS) {
+            resolver.registerContentObserver(
+                Settings.Secure.getUriFor(key), false, observer, UserHandle.USER_ALL)
+        }
+        trySend(Unit)
+        awaitClose { resolver.unregisterContentObserver(observer) }
+    }.conflate().map { getWeatherSettings() }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, getWeatherSettings())
 
     fun init() {
         scope.launch {
@@ -222,6 +231,14 @@ class WeatherViewController(
         private const val LOCKSCREEN_WEATHER_HUMIDITY_INFO = "lockscreen_weather_humidity_info"
         const val CUSTOM_CLOCK_WEATHER = "custom_clock_weather"
         const val CUSTOM_CLOCK_WEATHER_CONDITION = "custom_clock_weather_condition"
+        private val SYSTEM_KEYS = listOf(
+            LOCKSCREEN_WEATHER_ENABLED,
+            LOCKSCREEN_WEATHER_LOCATION,
+            LOCKSCREEN_WEATHER_TEXT,
+            LOCKSCREEN_WEATHER_WIND_INFO,
+            LOCKSCREEN_WEATHER_HUMIDITY_INFO,
+        )
+        private val SECURE_KEYS = listOf(CUSTOM_CLOCK_WEATHER, CUSTOM_CLOCK_WEATHER_CONDITION)
 
         private val WEATHER_CONDITIONS = mapOf(
             "clouds" to R.string.weather_condition_clouds,

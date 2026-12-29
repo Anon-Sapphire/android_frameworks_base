@@ -50,7 +50,8 @@ public class WordClockView extends TextView {
         String minuteInWords = convertToWords(Integer.parseInt(minute));
 
         // Set only the hour and minute in words
-        setText(hourInWords + "\n" + minuteInWords);
+        String words = hourInWords + "\n" + minuteInWords;
+        if (!words.contentEquals(getText())) setText(words);
     }
 
     private String convertToWords(int num) {
