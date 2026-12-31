@@ -51,7 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.AlertDialog
+import com.android.axion.compose.dialog.AxAlertDialog
 import com.android.systemui.animation.Expandable as SystemUiExpandable
 import com.android.systemui.common.ui.compose.Icon as TileIconView
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
@@ -135,7 +135,7 @@ internal fun LunarisTileFolderEditor(
     val move: (Int, Int) -> Unit = { from, to ->
         selectedSpecs = selectedSpecs.toMutableList().apply { add(to, removeAt(from)) }
     }
-    AlertDialog(
+    AxAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.lunaris_qs_folder_edit)) },
         text = {

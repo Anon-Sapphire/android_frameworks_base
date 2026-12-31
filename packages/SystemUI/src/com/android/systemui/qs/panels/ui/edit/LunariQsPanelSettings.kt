@@ -116,7 +116,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material3.AlertDialog
+import com.android.axion.compose.dialog.AxAlertDialog
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.qs.composefragment.mist.LocalBlurEnabled
 import com.android.systemui.qs.panels.shared.model.AxQsControl
@@ -1506,7 +1506,7 @@ private fun CarrierLabelSetting(
     }
 
     val input = draft ?: return
-    AlertDialog(
+    AxAlertDialog(
         onDismissRequest = { draft = null },
         title = { Text(title) },
         text = {
@@ -1571,7 +1571,7 @@ private fun SettingsChoice(
         )
     }
     if (showDialog && enabled) {
-        AlertDialog(
+        AxAlertDialog(
             onDismissRequest = { showDialog = false },
             title = { Text(title) },
             text = {
@@ -1689,7 +1689,7 @@ private fun GradientColorPickerDialog(
             )
     }
 
-    AlertDialog(
+    AxAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
