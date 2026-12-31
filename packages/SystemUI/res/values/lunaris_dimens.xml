@@ -14,8 +14,6 @@
     <dimen name="weather_humidity_margin_start">16dp</dimen>
 
     <!-- Udfps fingerprint animation -->
-    <dimen name="udfps_animation_size">280dp</dimen>
-    <dimen name="udfps_animation_offset">0dp</dimen>
 
     <!-- Smartspace -->
     <dimen name="air_quality_chip_corner_radius">7.0dip</dimen>
@@ -58,7 +56,6 @@
     <dimen name="weather_dream_overlay_complication_text_size">45.0dp</dimen>
 
     <!-- Maximum vertical offset of statusbar for burn-in protection -->
-    <dimen name="status_bar_offset_max_y">4dp</dimen>
 
     <!-- FPS Info tile -->
     <dimen name="fps_info_text_padding">4dp</dimen>
@@ -77,10 +74,6 @@
     <dimen name="nowplaying_title_artist_gap">6dp</dimen>
 
     <!-- Network Speed -->
-    <dimen name="network_speed_text_size">8dp</dimen>
-    <dimen name="network_speed_unit_text_size">6dp</dimen>
-    <dimen name="network_speed_view_padding_end">2dp</dimen>
-    <dimen name="network_speed_view_width">22dp</dimen>
     <dimen name="network_speed_single_line_text_size">11dp</dimen>
     <dimen name="network_speed_single_line_unit_text_size">9dp</dimen>
     <dimen name="network_speed_single_line_spacing">2dp</dimen>
@@ -99,7 +92,6 @@
     <dimen name="biometric_indicator_above_margin_bottom">8dp</dimen>
 
     <!-- Extra bottom offset for the Dynamic Bar keyguard chip -->
-    <dimen name="ax_dynamic_bar_keyguard_chip_extra_bottom_margin">0dp</dimen>
     
     <!-- Lyric -->
     <dimen name="lyric_icon_margin_end">4dp</dimen>
