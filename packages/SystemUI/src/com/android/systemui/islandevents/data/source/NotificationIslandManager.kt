@@ -133,7 +133,7 @@ constructor(
 
     private var recorderPackage: String? = null
 
-    private var recorderNotifKey: String? = null
+    @Volatile private var recorderNotifKey: String? = null
 
     private var pauseStartMs: Long = 0L
 
@@ -147,8 +147,6 @@ constructor(
 
     var activeMediaPackageProvider: (() -> String?)? = null
 
-    private var restoring = false
-
     private val seenNotificationKeys = mutableSetOf<String>()
     private val seenMessagingTimestamps = mutableMapOf<String, Long>()
 
@@ -160,9 +158,19 @@ constructor(
     @Volatile private var listening = false
     @Volatile private var timerJob: Job? = null
 
-    private var timerNotificationKey: String? = null
+    @Volatile private var timerNotificationKey: String? = null
     private var timerOriginalDurationMs: Long = 0L
-    private var stopwatchNotificationKey: String? = null
+    @Volatile private var stopwatchNotificationKey: String? = null
+    @Volatile private var alarmNotificationKey: String? = null
+
+    val timerNotifKey: String?
+        get() = timerNotificationKey
+    val stopwatchNotifKey: String?
+        get() = stopwatchNotificationKey
+    val alarmNotifKey: String?
+        get() = alarmNotificationKey
+    val audioRecordingNotifKey: String?
+        get() = recorderNotifKey
 
     private val scrimListener =
         object : ScrimUtils.ScrimEventListener {
@@ -181,6 +189,10 @@ constructor(
                 if (sbn.key == stopwatchNotificationKey) {
                     stopwatchNotificationKey = null
                     _stopwatchEvent.value = null
+                }
+                if (sbn.key == alarmNotificationKey) {
+                    alarmNotificationKey = null
+                    _alarmEvent.value = null
                 }
 
                 if (sbn.key == recorderNotifKey) {
@@ -444,30 +456,10 @@ constructor(
                 if (category == Notification.CATEGORY_SERVICE && !hasProgress) return
                 if (sbn.packageName == activeMediaPackageProvider?.invoke()) return
 
-                val groupKey = if (sbn.isGroup) sbn.groupKey else null
-
-                val title = extras.getString("android.title")
-                val text =
-                    extras.getCharSequence("android.bigText")?.toString()?.takeIf {
-                        it.isNotEmpty()
-                    } ?: extras.getString("android.text")
-
                 val notif = sbn.notification
                 val isMessagingStyle =
                     notif != null && notif.isStyle(Notification.MessagingStyle::class.java)
-                val lastMessage =
-                    if (isMessagingStyle) {
-                        val msgs =
-                            notif?.extras?.getParcelableArray(
-                                Notification.EXTRA_MESSAGES,
-                                Parcelable::class.java,
-                            )
-                        if (msgs != null && msgs.isNotEmpty()) {
-                            Notification.MessagingStyle.Message
-                                .getMessagesFromBundleArray(msgs)
-                                .maxByOrNull { it.timestamp }
-                        } else null
-                    } else null
+                val lastMessage = if (isMessagingStyle) extractLatestMessage(notif) else null
                 val latestMessageTime = lastMessage?.timestamp ?: 0L
 
                 val refreshVisible = updateVisibleNotifications &&
@@ -483,126 +475,168 @@ constructor(
                     if (!seenNotificationKeys.add(sbn.key) && !refreshVisible && !alertsAgain) return
                 }
 
-                val icon =
+                val event = buildNotificationEvent(sbn) ?: return
+                activeNotifications[sbn.key] = sbn
+                onNotificationPosted?.invoke(event)
+                notificationFlow.tryEmit(event)
+            }
+        }
+
+    private fun extractLatestMessage(notif: Notification?): Notification.MessagingStyle.Message? {
+        val msgs =
+            notif?.extras?.getParcelableArray(
+                Notification.EXTRA_MESSAGES,
+                Parcelable::class.java,
+            )
+        return if (msgs != null && msgs.isNotEmpty()) {
+            Notification.MessagingStyle.Message
+                .getMessagesFromBundleArray(msgs)
+                .maxByOrNull { it.timestamp }
+        } else {
+            null
+        }
+    }
+
+    fun buildNotificationEvent(
+        sbn: StatusBarNotification,
+        createdAt: Long = System.currentTimeMillis(),
+    ): IslandEvent.Notification? {
+        val pkg = sbn.packageName ?: return null
+        val notif = sbn.notification ?: return null
+        val extras = notif.extras ?: return null
+
+        val indeterminate = extras.getBoolean("android.progressIndeterminate", false)
+        val progressRaw = extras.getInt("android.progress", -1)
+        val progressMax = extras.getInt("android.progressMax", 0)
+        val hasProgress =
+            indeterminate ||
+                (extras.containsKey("android.progress") &&
+                    progressMax > 0 &&
+                    progressRaw >= 0)
+
+        val groupKey = if (sbn.isGroup) sbn.groupKey else null
+
+        val title = extras.getCharSequence("android.title")?.toString()
+        val text =
+            extras.getCharSequence("android.bigText")?.toString()?.takeIf {
+                it.isNotEmpty()
+            } ?: extras.getCharSequence("android.text")?.toString()
+
+        val isMessagingStyle = notif.isStyle(Notification.MessagingStyle::class.java)
+        val lastMessage = if (isMessagingStyle) extractLatestMessage(notif) else null
+
+        val icon =
+            try {
+                context.packageManager.getApplicationIcon(pkg)
+            } catch (_: Exception) {
+                null
+            }
+        val appName =
+            try {
+                context.packageManager
+                    .getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0))
+                    .toString()
+            } catch (_: Exception) {
+                pkg
+            }
+
+        val allNotifActions = notif.actions ?: emptyArray()
+
+        val actions =
+            allNotifActions
+                .filter { a -> a.remoteInputs.isNullOrEmpty() && a.actionIntent != null }
+                .take(2)
+                .mapNotNull { a ->
+                    a.title?.let { IslandEvent.NotificationAction(label = it, action = a) }
+                }
+
+        val replyAction =
+            allNotifActions
+                .firstOrNull { a ->
+                    !a.remoteInputs.isNullOrEmpty() && a.actionIntent != null
+                }
+                ?.let { a ->
+                    val remoteInput = a.remoteInputs!!.first()
+                    IslandEvent.ReplyAction(
+                        label = a.title ?: remoteInput.label ?: "Reply",
+                        action = a,
+                        remoteInput = remoteInput,
+                    )
+                }
+
+        var senderIcon: Drawable? = null
+        var senderName: String? = null
+        var latestMessageText: String? = null
+        var isConversation = false
+        var isGroupConversation = false
+        var conversationTitle: String? = null
+        if (isMessagingStyle) {
+            isConversation = true
+            isGroupConversation = extras.getBoolean(
+                Notification.EXTRA_IS_GROUP_CONVERSATION, false
+            )
+            conversationTitle = extras.getCharSequence(
+                Notification.EXTRA_CONVERSATION_TITLE
+            )?.toString()?.takeIf { it.isNotEmpty() }
+            if (lastMessage != null) {
+                val sender = lastMessage.senderPerson
+                senderName = sender?.name?.toString()
+                latestMessageText = lastMessage.text?.toString()
+                senderIcon =
                     try {
-                        context.packageManager.getApplicationIcon(pkg)
+                        sender?.icon?.loadDrawable(context)
                     } catch (_: Exception) {
                         null
                     }
-                val appName =
+            }
+
+            if (senderIcon == null) {
+                senderIcon =
                     try {
-                        context.packageManager
-                            .getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0))
-                            .toString()
-                    } catch (_: Exception) {
-                        pkg
-                    }
-
-                val allNotifActions = sbn.notification?.actions ?: emptyArray()
-
-                val actions =
-                    allNotifActions
-                        .filter { a -> a.remoteInputs.isNullOrEmpty() && a.actionIntent != null }
-                        .take(2)
-                        .mapNotNull { a ->
-                            a.title?.let { IslandEvent.NotificationAction(label = it, action = a) }
-                        }
-
-                val replyAction =
-                    allNotifActions
-                        .firstOrNull { a ->
-                            !a.remoteInputs.isNullOrEmpty() && a.actionIntent != null
-                        }
-                        ?.let { a ->
-                            val remoteInput = a.remoteInputs!!.first()
-                            IslandEvent.ReplyAction(
-                                label = a.title ?: remoteInput.label ?: "Reply",
-                                action = a,
-                                remoteInput = remoteInput,
+                        extras
+                            .getParcelable(
+                                Notification.EXTRA_CONVERSATION_ICON,
+                                Icon::class.java,
                             )
-                        }
-
-                var senderIcon: Drawable? = null
-                var senderName: String? = null
-                var latestMessageText: String? = null
-                var isConversation = false
-                var isGroupConversation = false
-                var conversationTitle: String? = null
-                if (
-                    notif != null &&
-                        isMessagingStyle &&
-                        notif.extras != null
-                ) {
-                    isConversation = true
-                    isGroupConversation = notif.extras.getBoolean(
-                        Notification.EXTRA_IS_GROUP_CONVERSATION, false
-                    )
-                    conversationTitle = notif.extras.getCharSequence(
-                        Notification.EXTRA_CONVERSATION_TITLE
-                    )?.toString()?.takeIf { it.isNotEmpty() }
-                    if (lastMessage != null) {
-                        val sender = lastMessage.senderPerson
-                        senderName = sender?.name?.toString()
-                        latestMessageText = lastMessage.text?.toString()
-                        senderIcon =
-                            try {
-                                sender?.icon?.loadDrawable(context)
-                            } catch (_: Exception) {
-                                null
-                            }
+                            ?.loadDrawable(context)
+                    } catch (_: Exception) {
+                        null
                     }
+            }
 
-                    if (senderIcon == null) {
-                        senderIcon =
-                            try {
-                                notif.extras
-                                    .getParcelable(
-                                        Notification.EXTRA_CONVERSATION_ICON,
-                                        Icon::class.java,
-                                    )
-                                    ?.loadDrawable(context)
-                            } catch (_: Exception) {
-                                null
-                            }
+            if (senderIcon == null) {
+                senderIcon =
+                    try {
+                        notif.getLargeIcon()?.loadDrawable(context)
+                    } catch (_: Exception) {
+                        null
                     }
-
-                    if (senderIcon == null) {
-                        senderIcon =
-                            try {
-                                notif.getLargeIcon()?.loadDrawable(context)
-                            } catch (_: Exception) {
-                                null
-                            }
-                    }
-                }
-
-                val notificationImage = extractNotificationImage(extras, sbn)
-
-                val event =
-                    IslandEvent.Notification(
-                        sbn = sbn,
-                        title = title,
-                        text = latestMessageText ?: text,
-                        appIcon = icon,
-                        appName = appName,
-                        progress = if (hasProgress && !indeterminate) progressRaw else -1,
-                        progressMax = progressMax.coerceAtLeast(1),
-                        isProgressIndeterminate = indeterminate,
-                        actions = actions,
-                        replyAction = replyAction,
-                        isConversation = isConversation,
-                        isGroupConversation = isGroupConversation,
-                        conversationTitle = conversationTitle,
-                        senderIcon = senderIcon,
-                        senderName = senderName,
-                        groupKey = groupKey,
-                        notificationImage = notificationImage,
-                    )
-                activeNotifications[sbn.key] = sbn
-                onNotificationPosted?.invoke(event)
-                if (!restoring) notificationFlow.tryEmit(event)
             }
         }
+
+        val notificationImage = extractNotificationImage(extras, sbn)
+
+        return IslandEvent.Notification(
+            sbn = sbn,
+            title = title,
+            text = latestMessageText ?: text,
+            appIcon = icon,
+            appName = appName,
+            progress = if (hasProgress && !indeterminate) progressRaw else -1,
+            progressMax = progressMax.coerceAtLeast(1),
+            isProgressIndeterminate = indeterminate,
+            actions = actions,
+            replyAction = replyAction,
+            isConversation = isConversation,
+            isGroupConversation = isGroupConversation,
+            conversationTitle = conversationTitle,
+            senderIcon = senderIcon,
+            senderName = senderName,
+            groupKey = groupKey,
+            notificationImage = notificationImage,
+            createdAt = createdAt,
+        )
+    }
 
     fun startListening() {
         if (listening) return
@@ -628,6 +662,10 @@ constructor(
         _sportsEvents.value = emptyList()
         _nowPlayingEvent.value = null
         _audioRecordingEvent.value = null
+        timerNotificationKey = null
+        timerOriginalDurationMs = 0L
+        stopwatchNotificationKey = null
+        alarmNotificationKey = null
         recorderPackage = null
         recorderNotifKey = null
         pauseStartMs = 0L
@@ -640,32 +678,6 @@ constructor(
         recorderNotifKey = null
         pauseStartMs = 0L
         accumulatedPauseMs = 0L
-    }
-
-    /**
-     * Adds the events of notifications that are already in the shade but have none: they were
-     * posted before this class started listening or, with [includeDismissed], their event was
-     * dismissed while the notification stayed. Never alerts. Must be called on the main thread.
-     */
-    fun restoreNotifications(sbns: Collection<StatusBarNotification>, includeDismissed: Boolean) {
-        if (!listening) return
-        val shown = _notificationEvents.value.mapTo(HashSet()) { it.sbn.key }
-        val missing = sbns.filter { sbn ->
-            !sbn.isOngoing && sbn.key !in shown &&
-                (includeDismissed || sbn.key !in activeNotifications)
-        }
-        if (missing.isEmpty()) return
-        restoring = true
-        try {
-            missing.sortedBy { it.postTime }.forEach { sbn ->
-                seenNotificationKeys.remove(sbn.key)
-                seenMessagingTimestamps.remove(sbn.key)
-                scrimListener.onNotificationPosted(sbn)
-            }
-        } finally {
-            restoring = false
-        }
-        _notificationEvents.value = _notificationEvents.value.sortedByDescending { it.sbn.postTime }
     }
 
     fun dismissNotification(event: IslandEvent.Notification) {
@@ -690,15 +702,18 @@ constructor(
         listening && activeNotifications[event.sbn.key] === event.sbn
 
     fun clearTimer() {
+        timerNotificationKey = null
         _timerEvent.value = null
         timerOriginalDurationMs = 0L
     }
 
     fun clearStopwatch() {
+        stopwatchNotificationKey = null
         _stopwatchEvent.value = null
     }
 
     fun clearAlarm() {
+        alarmNotificationKey = null
         _alarmEvent.value = null
     }
 
@@ -881,6 +896,7 @@ constructor(
                 isRinging = isRinging,
                 appIcon = icon,
             )
+        alarmNotificationKey = sbn.key
         _alarmEvent.value = event
         onAlarmEvent?.invoke(event)
     }
