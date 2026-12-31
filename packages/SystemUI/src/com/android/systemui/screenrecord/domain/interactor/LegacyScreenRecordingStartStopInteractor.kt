@@ -71,4 +71,15 @@ constructor(private val userContextProvider: UserContextProvider) :
             )
             .send(options)
     }
+
+    override fun setPaused(paused: Boolean) {
+        val userContext = recordingContext ?: userContext
+        PendingIntent.getService(
+                userContext,
+                RecordingService.REQUEST_CODE,
+                RecordingService.getSetPausedIntent(userContext, paused),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            .send(options)
+    }
 }
