@@ -132,6 +132,7 @@ import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.Au
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 /**
@@ -252,6 +253,13 @@ internal fun ContentScope.GlassQsPanel(
             pager.reset()
         }
     }
+    LaunchedEffect(motion, pager, sheets) {
+        snapshotFlow { pager.isBetweenPages || sheets.progress != 0f }
+            .collectLatest { moves ->
+                if (!moves) delay(CONTENT_REST_MS)
+                motion.contentMoves = moves
+            }
+    }
     // Every page but the first starts at the top of the panel, with the date and the buttons.
     LaunchedEffect(pager.page) {
         if (pager.page > 0) scrollState.animateScrollTo(0, spring(1f, SCROLL_STIFFNESS))
@@ -367,6 +375,9 @@ internal fun ContentScope.GlassQsPanel(
                             alpha = (1f - covered * 1.25f).coerceIn(0f, 1f)
                             scaleX = 1f - 0.07f * covered
                             scaleY = 1f - 0.07f * covered
+                            if (sheets.progress != 0f) {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            }
                         }
                         .qsTouchBounds()
                         .thenIf(!edit.active) { Modifier.nestedScroll(motion) }
@@ -1214,3 +1225,5 @@ private val TopButtonSize = 32.dp
 private val PageEndSpace = 31.dp
 private val DoneShape = RoundedCornerShape(20.dp)
 private const val SCROLL_STIFFNESS = 260f
+/** A page or a sheet that stops is moved as a picture for this much longer. */
+private const val CONTENT_REST_MS = 250L

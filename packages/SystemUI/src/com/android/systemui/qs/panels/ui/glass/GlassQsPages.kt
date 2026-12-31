@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -98,6 +99,10 @@ internal class GlassQsPager(private val scope: CoroutineScope) {
 
     var page by mutableIntStateOf(0)
         private set
+
+    /** Whether two pages are seen, on the way from one to the other. */
+    val isBetweenPages: Boolean
+        get() = position != Math.round(position).toFloat()
 
     private var job: Job? = null
 
@@ -258,6 +263,8 @@ internal fun GlassQsPageLayer(
                     val travel = size.height.coerceAtMost(PageTravelMax.toPx()) * PAGE_TRAVEL
                     translationY = offset * travel
                     alpha = 1f - abs(offset)
+                    // Fading through a buffer as large as the screen costs a GPU pass per frame.
+                    if (offset != 0f) compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
             }
             .then(if (shown) Modifier else Modifier.clearAndSetSemantics {})

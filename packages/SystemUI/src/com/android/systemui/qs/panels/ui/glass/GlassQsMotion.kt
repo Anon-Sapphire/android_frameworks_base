@@ -80,9 +80,14 @@ internal class GlassQsMotion(
     private var frame by mutableIntStateOf(0)
     private var rested = true
 
-    /** Whether the elements are on their way or hang on the finger. */
-    var isMoving by mutableStateOf(false)
-        private set
+    private var elementsMove by mutableStateOf(false)
+
+    /** Whether a page or a sheet of the panel moves. Its glass is moved as pictures then, too. */
+    var contentMoves by mutableStateOf(false)
+
+    /** Whether the elements are on their way or hang on the finger, or something else moves them. */
+    val isMoving: Boolean
+        get() = elementsMove || contentMoves
 
     /** How far the panel hangs below its place, in dp. Less than 0 while the spring swings back. */
     var pull by mutableFloatStateOf(0f)
@@ -131,7 +136,7 @@ internal class GlassQsMotion(
             appearance.reset()
             frame++
             rested = true
-            isMoving = false
+            elementsMove = false
             pull = 0f
             pullVelocity = 0f
             scrollPull = 0f
@@ -165,7 +170,7 @@ internal class GlassQsMotion(
         rested = rests
         val pullRests = stepPull(input, steps, delta)
         val moving = !rests || !pullRests
-        isMoving = moving
+        elementsMove = moving
         if (!moving) settledInput = input
         return moving
     }

@@ -386,9 +386,16 @@ public class Clock extends TextView implements
 
         super.setVisibility(visibility);
 
+        // A hidden clock keeps its listeners until it leaves the window: taking them off and putting
+        // them back took 3-4 ms in the middle of the panel animation. Only seconds are not counted
+        // for nothing.
         if (visibility == View.VISIBLE) {
-            registerListeners();
-        } else {
+            if (mListenersRegistered) {
+                updateShowSeconds();
+            } else {
+                registerListeners();
+            }
+        } else if (mShowSeconds) {
             unregisterListeners();
         }
     }
@@ -628,7 +635,7 @@ public class Clock extends TextView implements
     }
 
     private void updateShowSeconds() {
-        if (mShowSeconds) {
+        if (mShowSeconds && getVisibility() == View.VISIBLE) {
             // Wait until we have a display to start trying to show seconds.
             if (mSecondsHandler == null && getDisplay() != null) {
                 mSecondsHandler = new Handler();
