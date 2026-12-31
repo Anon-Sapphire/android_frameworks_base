@@ -6361,4 +6361,7 @@
   <java-symbol type="dimen" format="float" name="presentation_clock_text_size" />
   <java-symbol type="dimen" format="float" name="large_clock_text_size" />
   <java-symbol type="dimen" format="float" name="small_clock_text_size" />
+
+  <!-- Lunaris glass of dialogs and toasts -->
+  <java-symbol type="id" name="ax_dialog_blur_owned" />
 </resources>

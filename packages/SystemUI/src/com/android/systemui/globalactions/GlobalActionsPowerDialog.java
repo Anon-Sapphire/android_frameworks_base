@@ -78,6 +78,7 @@ public class GlobalActionsPowerDialog {
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setDimAmount(0f);
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+        window.getDecorView().setTagInternal(com.android.internal.R.id.ax_dialog_blur_owned, true);
         AxWindowBlurController.applyBlurBehind(window, context);
         dialog.setOnShowListener(
                 dialogInterface -> AxWindowBlurController.applyBlurBehind(window, context));

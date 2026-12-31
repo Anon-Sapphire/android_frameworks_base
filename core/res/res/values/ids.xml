@@ -296,4 +296,7 @@
 
   <!-- View tag associating a view with its id for widget metrics. -->
   <item type="id" name="remoteViewsMetricsId" />
+
+  <!-- Set to true on a window's decor view that draws its own blur. -->
+  <item type="id" name="ax_dialog_blur_owned" />
 </resources>

@@ -643,6 +643,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         mDialog.getWindow().setAttributes(attrs);
         // Don't acquire soft keyboard focus, to avoid destroying state when capturing bugreports
         mDialog.getWindow().addFlags(FLAG_ALT_FOCUSABLE_IM);
+        mDialog.getWindow().getDecorView().setTagInternal(R.id.ax_dialog_blur_owned, true);
         AxWindowBlurController.applyBlurBehind(mDialog.getWindow(), mContext);
 
         DialogTransitionAnimator.Controller controller =
@@ -3431,6 +3432,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         @Override
         protected void start() {
+            getWindow().getDecorView().setTagInternal(R.id.ax_dialog_blur_owned, true);
             AxWindowBlurController.applyBlurBehind(getWindow(), mContext);
             mGlobalActionsLayout.updateList();
             mLightBarController.setGlobalActionsVisible(true);

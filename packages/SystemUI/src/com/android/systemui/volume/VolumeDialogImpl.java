@@ -2560,6 +2560,9 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
     private final class CustomDialog extends Dialog implements DialogInterface {
         public CustomDialog(Context context) {
             super(context, R.style.volume_dialog_theme);
+            // The panel draws its own blur.
+            getWindow().getDecorView().setTagInternal(
+                    com.android.internal.R.id.ax_dialog_blur_owned, true);
         }
 
         /**
