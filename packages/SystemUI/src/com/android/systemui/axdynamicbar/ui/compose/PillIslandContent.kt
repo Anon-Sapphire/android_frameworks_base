@@ -592,15 +592,7 @@ private fun AnimatedClipboardIcon(color: Color) {
 
 @Composable
 private fun AnimatedBoltIcon(color: Color) {
-    val transition = rememberInfiniteTransition(label = "bolt")
-    val glow by
-        transition.animateFloat(
-            initialValue = 0.5f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "bolt_glow",
-        )
+    val glow by rememberAxPulse(from = 0.5f)
     val boltPath = remember { Path() }
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val w = size.width

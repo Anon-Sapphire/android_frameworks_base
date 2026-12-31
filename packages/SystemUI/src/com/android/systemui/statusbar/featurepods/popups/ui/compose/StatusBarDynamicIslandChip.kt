@@ -16,6 +16,10 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import androidx.compose.animation.core.Easing
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
+import com.android.systemui.axdynamicbar.ui.compose.rememberAxPulse
 import android.view.HapticFeedbackConstants
 import com.android.systemui.axdynamicbar.ui.compose.axLoopTween
 import androidx.compose.animation.core.Animatable
@@ -512,22 +516,8 @@ private fun UtilityStatusIslandChip(
 
 @Composable
 private fun ChargingChipGlyph(pulse: Boolean, modifier: Modifier = Modifier) {
-    val alpha =
-        if (pulse) {
-            val transition = rememberInfiniteTransition(label = "charging_chip")
-            val animatedAlpha by
-                transition.animateFloat(
-                    initialValue = 0.4f,
-                    targetValue = 1f,
-                    animationSpec =
-                        infiniteRepeatable(
-                            axLoopTween(800, easing = FastOutSlowInEasing),
-                            RepeatMode.Reverse,
-                        ),
-                    label = "charging_bolt_alpha",
-                )
-            animatedAlpha
-        } else 1f
+    val pulseAlpha by rememberAxPulse(from = 0.4f)
+    val alpha = if (pulse) pulseAlpha else 1f
     Icon(
         icon = IconModel.Resource(R.drawable.dynamic_island_charging, null),
         tint = IslandAccents.Battery,
@@ -623,6 +613,22 @@ private fun islandChipAccentFor(content: PopupContentModel): Color? =
         else -> null
     }
 
+@Composable
+private fun glyphLoop(
+    from: Float,
+    to: Float,
+    durationMillis: Int,
+    mode: RepeatMode,
+    easing: Easing,
+): State<Float> =
+    rememberInfiniteTransition(label = "collapsed_glyph")
+        .animateFloat(
+            initialValue = from,
+            targetValue = to,
+            animationSpec = infiniteRepeatable(axLoopTween(durationMillis, easing = easing), mode),
+            label = "collapsed_glyph_value",
+        )
+
 /**
  * Collapsed-pill leading glyph wrapped in SmartIsland's circular accent badge, carrying the
  * per-feature motion SmartIsland shows in its collapsed island: a pulsing recording indicator, a
@@ -639,39 +645,24 @@ private fun CollapsedGlyphBadge(
     badgeSize: Dp = 20.dp,
     iconSize: Dp = 13.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "collapsed_glyph")
+    // Only the features with a motif run a loop; torch, bluetooth and the rest stay still,
+    // so the island (and the blur under it) can go idle.
     val breathe by
-        transition.animateFloat(
-            initialValue = 0.92f,
-            targetValue = 1.08f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "breathe",
-        )
+        if (content is PopupContentModel.Alarm) {
+            glyphLoop(0.92f, 1.08f, 1000, RepeatMode.Reverse, FastOutSlowInEasing)
+        } else rememberUpdatedState(1f)
     val recScale by
-        transition.animateFloat(
-            initialValue = 0.9f,
-            targetValue = 1.12f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "rec_scale",
-        )
+        if (content is PopupContentModel.ScreenRecord) {
+            glyphLoop(0.9f, 1.12f, 800, RepeatMode.Reverse, FastOutSlowInEasing)
+        } else rememberUpdatedState(1f)
     val recAlpha by
-        transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "rec_alpha",
-        )
+        if (content is PopupContentModel.ScreenRecord) {
+            glyphLoop(0.45f, 1f, 800, RepeatMode.Reverse, FastOutSlowInEasing)
+        } else rememberUpdatedState(1f)
     val spin by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec =
-                infiniteRepeatable(axLoopTween(4000, easing = LinearEasing), RepeatMode.Restart),
-            label = "spin",
-        )
+        if (content is PopupContentModel.Stopwatch) {
+            glyphLoop(0f, 360f, 4000, RepeatMode.Restart, LinearEasing)
+        } else rememberUpdatedState(0f)
 
     Box(
         modifier =

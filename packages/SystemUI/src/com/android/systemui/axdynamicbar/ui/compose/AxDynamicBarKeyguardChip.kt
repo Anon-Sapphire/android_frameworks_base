@@ -1168,16 +1168,7 @@ private fun KeyguardBatteryChip(
 
 @Composable
 private fun AnimatedChargingBoltIcon(color: Color, iconSize: Dp = BatteryIconSize) {
-    val transition = rememberInfiniteTransition(label = "kg_bolt")
-    val glow by transition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            axLoopTween(800, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse,
-        ),
-        label = "kg_bolt_glow",
-    )
+    val glow by rememberAxPulse(from = 0.5f)
     val boltPath = remember { Path() }
     Canvas(modifier = Modifier.size(iconSize)) {
         val w = size.width

@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.os.BatteryManager
 import com.android.systemui.axdynamicbar.ui.compose.axLoopTween
+import com.android.systemui.axdynamicbar.ui.compose.rememberAxPulse
 import android.widget.TextClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -455,7 +456,7 @@ private fun LunarisBarChipContent(
                                 lunarisBarUtilityGlyph(utility.type),
                                 null,
                                 Modifier.size(18.dp * heightScale * scale)
-                                    .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
+                                    .lunarisBarStatusPulse(recording != null, pulseIcon && !mainContentVisible)
                                     .clip(shape),
                                 tint = colors.miniContent,
                             )
@@ -463,7 +464,7 @@ private fun LunarisBarChipContent(
                             Icon(
                                 artwork,
                                 Modifier.size(18.dp * heightScale * scale)
-                                    .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
+                                    .lunarisBarStatusPulse(recording != null, pulseIcon && !mainContentVisible)
                                     .clip(shape),
                                 tint =
                                     if (statusIconTint != null) statusIconTint
@@ -662,7 +663,7 @@ private fun LunarisBarChipContent(
                         artwork,
                         modifier =
                             Modifier.size(iconSize)
-                                .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                .lunarisBarStatusPulse(recording != null, pulseIcon && mainContentVisible)
                                 .clip(shape),
                         tint =
                             if (statusIconTint != null) statusIconTint
@@ -680,7 +681,7 @@ private fun LunarisBarChipContent(
                         artwork,
                         modifier =
                             Modifier.size(iconSize)
-                                .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                .lunarisBarStatusPulse(recording != null, pulseIcon && mainContentVisible)
                                 .graphicsLayer { rotationZ = if (media != null) rotation else 0f }
                                 .clip(shape)
                                 .then(
@@ -765,7 +766,7 @@ private fun LunarisBarChipContent(
                             it,
                             modifier =
                                 Modifier.size(iconSize)
-                                    .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                    .lunarisBarStatusPulse(recording != null, pulseIcon && mainContentVisible)
                                     .clip(rightShape)
                                     .then(
                                         if (ownRight) Modifier.background(rightPalette.first)
@@ -855,8 +856,13 @@ private fun LunarisBarChipContent(
 }
 
 @Composable
-private fun Modifier.lunarisBarStatusPulse(enabled: Boolean): Modifier {
+private fun Modifier.lunarisBarStatusPulse(endless: Boolean, enabled: Boolean): Modifier {
     if (!enabled) return this
+    if (!endless) {
+        // Charging lasts for hours: keep the icon still so the window can go idle.
+        val glow by rememberAxPulse(from = 0.45f)
+        return graphicsLayer { alpha = glow }
+    }
     val transition = rememberInfiniteTransition(label = "lunarisbar_status_icon")
     val pulseAlpha by
         transition.animateFloat(
