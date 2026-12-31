@@ -33,6 +33,8 @@ import androidx.annotation.Nullable;
 import com.android.internal.graphics.ColorUtils;
 import com.android.internal.graphics.cam.Cam;
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
+import com.android.systemui.axion.blurrim.GlassStyle;
+import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur;
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption;
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
 import com.android.systemui.statusbar.notification.collection.EntryAdapter;
@@ -63,6 +65,10 @@ import java.util.Map;
  * notification_row_transparency_lockscreen (default 1). Also the switches of the shade rim
  * (lunaris_notif_rim), the shade row colour (lunaris_shade_row_color) and the heads-up reply fix
  * (headsup_reply_blur_fix), all default 1.
+ *
+ * The System blur page (Settings.Global ax_blur_*, see GlassStyle) can replace radius and tint and
+ * add the lens and rim. With the lens the cards do not fade while they move, and on the lock screen
+ * they are drawn from one picture of the wallpaper.
  *
  * Main thread only.
  */
@@ -108,6 +114,7 @@ public final class LunarisNotifEffects {
     private static int sTintLight;
     private static boolean sTintReady;
     private static WindowManager sWm;
+    @Nullable private static Context sAppContext;
     private static boolean sHighEndGfx;
     private static boolean sRimOn = true;
     private static boolean sRimSettingsOn;
@@ -147,6 +154,11 @@ public final class LunarisNotifEffects {
         sLoaded = true;
         final Context app = context.getApplicationContext() != null
                 ? context.getApplicationContext() : context;
+        sAppContext = app;
+        GlassStyle.addListener(app, () -> {
+            MAIN.removeCallbacks(INVALIDATE_ALL);
+            MAIN.post(INVALIDATE_ALL);
+        });
         sHighEndGfx = ActivityManager.isHighEndGfx();
         sWm = app.getSystemService(WindowManager.class);
         updateTint(context);
@@ -217,10 +229,32 @@ public final class LunarisNotifEffects {
         sTintReady = true;
     }
 
-    /** Blur radius of the cards in px, for other lock screen surfaces that should match them. */
+    /**
+     * Blur radius of the cards in px, for other lock screen surfaces that should match them. The
+     * System blur page can set one radius for every surface.
+     */
     public static int cardBlurRadius(Context context) {
         ensureLoaded(context);
-        return sBlurRadius;
+        return GlassStyle.radius(context, sBlurRadius);
+    }
+
+    /** Whether the edge of the cards bends what is behind them. */
+    private static boolean hasLens() {
+        return sAppContext != null && GlassStyle.hasLens(sAppContext);
+    }
+
+    /** Clear glass has no solid colour it could fade into, so it stays while a card is swiped. */
+    private static boolean smoothSwipe() {
+        return sSmoothSwipeOn && !hasLens();
+    }
+
+    /** Opaque colour for the moments without blur, or 0 to keep the fill of the card. */
+    static int glassFill(View v) {
+        if (!GlassStyle.hasTint(v.getContext())) return 0;
+        final int tint = overlayColor(v);
+        final boolean night = (v.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return ColorUtils.compositeColors(tint, 0xFF000000 | (night ? sTintDark : sTintLight));
     }
 
     /** Tint of the cards over their blur. */
@@ -228,7 +262,14 @@ public final class LunarisNotifEffects {
         if (!sTintReady) updateTint(v.getContext());
         final int night = v.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;
-        return night == Configuration.UI_MODE_NIGHT_YES ? sTintDark : sTintLight;
+        return GlassStyle.tint(v.getContext(),
+                night == Configuration.UI_MODE_NIGHT_YES ? sTintDark : sTintLight);
+    }
+
+    /** Colour for a part of such a surface that has no blur; a clear tint alone would not do. */
+    public static int solidColor(View v) {
+        final int fill = glassFill(v);
+        return fill != 0 ? fill : overlayColor(v);
     }
 
     static boolean isBlurOn() {
@@ -328,10 +369,6 @@ public final class LunarisNotifEffects {
                 && !isColorized(row);
     }
 
-    static int blurRadius() {
-        return sBlurRadius;
-    }
-
     static void onAttached(View nbv) {
         ensureLoaded(nbv.getContext());
         updateTint(nbv.getContext());
@@ -403,7 +440,8 @@ public final class LunarisNotifEffects {
 
     /** AxBlurSupport.supportsCrossWindowBlur + blur radius > 0 (isCrossWindowBlurActive). */
     static boolean isCrossWindowBlurActive() {
-        if (sBlurRadius <= 0 || !sHighEndGfx || sWm == null) return false;
+        if (!sHighEndGfx || sWm == null || sAppContext == null) return false;
+        if (GlassStyle.radius(sAppContext, sBlurRadius) <= 0 && !hasLens()) return false;
         return sWm.isCrossWindowBlurEnabled();
     }
 
@@ -425,7 +463,7 @@ public final class LunarisNotifEffects {
      * fade.
      */
     static void markMoving() {
-        if (!sSmoothSwipeOn || BLURS.isEmpty()) return;
+        if (!smoothSwipe() || BLURS.isEmpty()) return;
         final long now = SystemClock.uptimeMillis();
         sLastMoveMs = now;
         if (sTicking) return;
@@ -438,11 +476,12 @@ public final class LunarisNotifEffects {
         final long now = SystemClock.uptimeMillis();
         final long dt = Math.max(0L, Math.min(50L, now - sLastFrameMs));
         sLastFrameMs = now;
-        final boolean busy = sSmoothSwipeOn
+        final boolean smooth = smoothSwipe();
+        final boolean busy = smooth
                 && (now - sLastMoveMs < GLOBAL_MOVE_HOLD_MS
                         || (sStackAnimating && now - sLastMoveMs < GLOBAL_SWIPE_AFTER_MS));
         if (busy) sQuietSinceMs = now;
-        final boolean wantBlur = !sSmoothSwipeOn
+        final boolean wantBlur = !smooth
                 || (!busy && now - sQuietSinceMs >= GLOBAL_SETTLE_MS);
         float g = sGlobal;
         if (wantBlur) {
@@ -471,7 +510,7 @@ public final class LunarisNotifEffects {
      * swipe. Quantized to 1/16 steps.
      */
     static float swipeFraction(ExpandableNotificationRow row, View nbv) {
-        if (!sSmoothSwipeOn || row == null) return 1f;
+        if (!smoothSwipe() || row == null) return 1f;
         // Removal counts only right after a user swipe (not app updates / group changes).
         if (SystemClock.uptimeMillis() - sLastMoveMs < GLOBAL_SWIPE_AFTER_MS
                 && (row.isRemoved() || row.inRemovalAnimation()
@@ -521,6 +560,7 @@ public final class LunarisNotifEffects {
         private final float[] mPathRadii = new float[8];
         private boolean mPathValid;
         private BackgroundBlurDrawable mDrawable;
+        @Nullable private KeyguardStaticBlur.Painter mStill;
         private ViewTreeObserver mObserver;
         private int mRequestedAlpha;
         int lastCrossWindowAlpha;
@@ -541,9 +581,14 @@ public final class LunarisNotifEffects {
 
         /** AxViewBackdropBlur.drawInternalWithoutRim + drawCrossWindowBlur. */
         boolean draw(Canvas canvas, int left, int top, int right, int bottom, float[] radii,
-                int color, int alpha) {
+                int color, int alpha, boolean onKeyguard) {
             final View view = mView.get();
             if (view == null) return false;
+            if (drawStill(view, canvas, left, top, right, bottom, radii, color, alpha,
+                    onKeyguard)) {
+                clearDrawable();
+                return true;
+            }
             final int requested = Math.max(0, Math.min(255, alpha));
             mRequestedAlpha = requested;
             final int crossWindowAlpha = resolvedAlpha(view, requested, mTmp);
@@ -552,8 +597,9 @@ public final class LunarisNotifEffects {
                 clearDrawable();
                 return true;
             }
-            final int radius = sBlurRadius;
-            if (radius <= 0 || !canvas.isHardwareAccelerated() || left >= right || top >= bottom) {
+            final Context context = view.getContext();
+            final int radius = GlassStyle.radius(context, sBlurRadius);
+            if ((radius <= 0 && !GlassStyle.hasLens(context)) || !canvas.isHardwareAccelerated() || left >= right || top >= bottom) {
                 clearDrawable();
                 return false;
             }
@@ -580,6 +626,7 @@ public final class LunarisNotifEffects {
                 d.setBlurRadius(radius);
                 mAppliedRadius = radius;
             }
+            GlassStyle.applyLens(context, d, view.getResources().getDisplayMetrics().density);
             if (mAppliedAlpha != crossWindowAlpha) {
                 d.setAlpha(crossWindowAlpha);
                 mAppliedAlpha = crossWindowAlpha;
@@ -623,6 +670,39 @@ public final class LunarisNotifEffects {
                 canvas.restoreToCount(save);
             }
             return true;
+        }
+
+        /**
+         * The same glass from one picture of the lock screen wallpaper. A live region makes
+         * SurfaceFlinger draw the whole lock screen on the GPU for every frame. Over the home
+         * screen or an app the backdrop moves, there the region stays live.
+         */
+        private boolean drawStill(View view, Canvas canvas, int left, int top, int right,
+                int bottom, float[] radii, int color, int alpha, boolean onKeyguard) {
+            if (!onKeyguard || !hasLens()) {
+                releaseStill();
+                return false;
+            }
+            if (mStill == null) {
+                mStill = new KeyguardStaticBlur.Painter(view, /* underScrim= */ false);
+                mStill.onViewAttachedToWindow(view);
+                mStill.onVisibilityAggregated(true);
+            }
+            return mStill.drawLens(canvas, left, top, right, bottom, radii,
+                    GlassStyle.radius(view.getContext(), sBlurRadius), color, alpha);
+        }
+
+        private void releaseStill() {
+            if (mStill == null) return;
+            mStill.release();
+            mStill = null;
+        }
+
+        /** The row is not drawn with this blur any more. */
+        void release() {
+            clear();
+            unobserve();
+            releaseStill();
         }
 
         void observe(View view) {

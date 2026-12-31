@@ -211,7 +211,7 @@ internal class LockscreenStackControls(private val context: Context) {
             val tint = LunarisNotifEffects.overlayColor(view)
             val blurRadius = LunarisNotifEffects.cardBlurRadius(view.context).toFloat()
             if (!stillBlur.draw(canvas, width, height, blurRadius, radius, tint)) {
-                fill.color = tint and 0x00FFFFFF or (0xCC shl 24)
+                fill.color = LunarisNotifEffects.solidColor(view) and 0x00FFFFFF or (0xCC shl 24)
                 canvas.drawRoundRect(
                     0f, 0f, width.toFloat(), height.toFloat(), radius, radius, fill,
                 )

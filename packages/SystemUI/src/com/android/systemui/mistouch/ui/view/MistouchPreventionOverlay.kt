@@ -21,6 +21,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur
 import javax.inject.Inject
 
 private const val WINDOW_TITLE = "MistouchPreve"
@@ -75,12 +76,15 @@ class MistouchPreventionOverlay @Inject constructor(
 
     fun show() {
         attach()
+        // This window must not get into the wallpaper picture of the lock screen glass.
+        KeyguardStaticBlur.setCovered(true)
         view.addCallback(volumeKeyCallback)
         view.visibility = View.VISIBLE
         view.requestFocus()
     }
 
     fun hide() {
+        KeyguardStaticBlur.setCovered(false)
         view.visibility = View.INVISIBLE
         view.removeCallback(volumeKeyCallback)
     }

@@ -26,9 +26,12 @@ import android.util.AttributeSet
 import com.android.axion.blur.AxBlurConfig
 import com.android.axion.blur.BlurEngine
 import com.android.internal.R as AndroidR
+import com.android.internal.graphics.drawable.AxBlurRimPainter
 import com.android.systemui.animation.view.LaunchableImageView
+import com.android.systemui.axion.blurrim.GlassStyle
 import com.android.systemui.common.shared.colors.SurfaceEffectColors
 import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur
+import kotlin.math.roundToInt
 
 class KeyguardQuickAffordanceButton @JvmOverloads constructor(
     context: Context,
@@ -39,6 +42,9 @@ class KeyguardQuickAffordanceButton @JvmOverloads constructor(
     // Blurred once per wake; the live blur above is only used until the picture is ready.
     private val stillBlur = KeyguardStaticBlur.Painter(this, /* underScrim= */ true)
     private var overlayColor = SurfaceEffectColors.surfaceEffect1(context)
+    private val rim by lazy { AxBlurRimPainter() }
+    private val rimRadii by lazy { FloatArray(8) }
+    private val onGlassChanged = Runnable { updateThemeColors() }
 
     init {
         blur.setEnabled(true)
@@ -47,7 +53,13 @@ class KeyguardQuickAffordanceButton @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        GlassStyle.addListener(context, onGlassChanged)
         updateThemeColors()
+    }
+
+    override fun onDetachedFromWindow() {
+        GlassStyle.removeListener(onGlassChanged)
+        super.onDetachedFromWindow()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -100,7 +112,7 @@ class KeyguardQuickAffordanceButton @JvmOverloads constructor(
         if (usesActivatedBackground()) {
             return context.getColor(AndroidR.color.materialColorPrimaryFixed)
         }
-        return SurfaceEffectColors.surfaceEffect1(context)
+        return GlassStyle.tint(context, SurfaceEffectColors.surfaceEffect1(context))
     }
 
     private fun usesActivatedBackground(): Boolean = !isSelected && isActivated
@@ -124,14 +136,25 @@ class KeyguardQuickAffordanceButton @JvmOverloads constructor(
     private fun drawStillBlur(canvas: Canvas): Boolean {
         val shape = background as? GradientDrawable ?: return false
         if (shape.cornerRadii != null) return false
-        return stillBlur.draw(
-            canvas,
-            width,
-            height,
-            AxBlurConfig.getSystemBlurRadiusPx(context),
-            shape.cornerRadius,
-            overlayColor,
-        )
+        val drawn =
+            stillBlur.draw(
+                canvas,
+                width,
+                height,
+                GlassStyle.radius(context, AxBlurConfig.getSystemBlurRadiusPx(context).roundToInt())
+                    .toFloat(),
+                shape.cornerRadius,
+                overlayColor,
+            )
+        // The live blur gets its rim from the blur library.
+        if (drawn && !usesActivatedBackground() && GlassStyle.hasRim(context)) {
+            rimRadii.fill(shape.cornerRadius.coerceAtMost(minOf(width, height) / 2f))
+            GlassStyle.drawRim(
+                context, rim, canvas, resources.displayMetrics.density,
+                0f, 0f, width.toFloat(), height.toFloat(), rimRadii, 255,
+            )
+        }
+        return drawn
     }
 
     private fun textColorPrimary(): ColorStateList? {

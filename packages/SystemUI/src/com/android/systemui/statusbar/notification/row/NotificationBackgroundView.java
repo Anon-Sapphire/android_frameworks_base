@@ -40,8 +40,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.android.axion.blur.BlurEngine;
+import com.android.internal.graphics.drawable.AxBlurRimPainter;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
+import com.android.systemui.axion.blurrim.GlassStyle;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings;
 import com.android.systemui.qs.panels.ui.compose.LunarisQsRimPainter;
@@ -105,6 +107,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private boolean mAxBlurEnabled;
     /** Lunaris per-row blur, non-null while this row is drawn by {@link #drawLunaris}. */
     @Nullable private LunarisNotifEffects.RowBlur mLunarisBlur;
+    /** Rim of the System blur page, drawn instead of the other rims while it is on. */
+    @Nullable private AxBlurRimPainter mGlassRim;
+    @Nullable private Paint mGlassFillPaint;
+    @Nullable private Path mGlassFillPath;
     @Nullable private LunarisQsRimPainter mLunarisRim;
     private int mLunarisRimGeneration = -1;
     private final float[] mLunarisRimRadii = new float[8];
@@ -302,20 +308,47 @@ public class NotificationBackgroundView extends View implements Dumpable,
                     final int fallbackAlpha =
                             Math.round(savedAlpha * (1f - transientFraction) * 0.72f);
                     if (fallbackAlpha > 0) {
-                        drawable.setBounds(left, 0, right, bottom);
-                        drawable.setAlpha(fallbackAlpha);
-                        drawable.draw(canvas);
-                        drawable.setAlpha(savedAlpha);
+                        final int fill = LunarisNotifEffects.glassFill(this);
+                        if (fill != 0) {
+                            drawGlassFill(canvas, mBackgroundBounds, fill, fallbackAlpha);
+                        } else {
+                            drawable.setBounds(left, 0, right, bottom);
+                            drawable.setAlpha(fallbackAlpha);
+                            drawable.draw(canvas);
+                            drawable.setAlpha(savedAlpha);
+                        }
                     }
                 }
-                drawLunarisRim(canvas, mBackgroundBounds);
-                mRim.drawOutline(canvas, mBackgroundBounds, mCornerRadii,
-                        getResources().getDisplayMetrics().density);
+                final float density = getResources().getDisplayMetrics().density;
+                if (GlassStyle.hasRim(getContext())) {
+                    if (mGlassRim == null) mGlassRim = new AxBlurRimPainter();
+                    GlassStyle.drawRim(getContext(), mGlassRim, canvas, density,
+                            mBackgroundBounds.left, mBackgroundBounds.top,
+                            mBackgroundBounds.right, mBackgroundBounds.bottom, mCornerRadii,
+                            drawable.getAlpha());
+                } else {
+                    drawLunarisRim(canvas, mBackgroundBounds);
+                    mRim.drawOutline(canvas, mBackgroundBounds, mCornerRadii, density);
+                }
             }
         } finally {
             canvas.restoreToCount(save);
         }
         return true;
+    }
+
+    /** The colour of the glass while the blur is faded out. */
+    private void drawGlassFill(Canvas canvas, Rect bounds, int color, int alpha) {
+        if (mGlassFillPaint == null) {
+            mGlassFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mGlassFillPath = new Path();
+        }
+        mGlassFillPath.rewind();
+        mGlassFillPath.addRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom,
+                mCornerRadii, Path.Direction.CW);
+        mGlassFillPaint.setColor(color);
+        mGlassFillPaint.setAlpha(alpha);
+        canvas.drawPath(mGlassFillPath, mGlassFillPaint);
     }
 
     /** Lunaris NotificationBackgroundView.drawAxBlurBackground. */
@@ -336,7 +369,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
             return false;
         }
         return blur.draw(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom,
-                mCornerRadii, LunarisNotifEffects.overlayColor(this), effectiveAlpha);
+                mCornerRadii, LunarisNotifEffects.overlayColor(this), effectiveAlpha,
+                getParent() instanceof ExpandableNotificationRow row && row.isOnKeyguard());
     }
 
     /** Gives the row back to the Axion blur. */
@@ -347,8 +381,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mLunarisBlur = null;
         LunarisNotifEffects.onBlurReleased(this);
-        blur.clear();
-        blur.unobserve();
+        blur.release();
         if (blur.takenOver) {
             invalidate();
         }

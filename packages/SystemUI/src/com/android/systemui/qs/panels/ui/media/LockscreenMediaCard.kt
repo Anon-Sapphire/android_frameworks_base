@@ -48,14 +48,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.axion.blur.AxBlurConfig
 import com.android.axion.blur.AxBlurLifecycle
 import com.android.axion.blur.BlurEngine
 import com.android.axion.blur.LocalAxBlurEnabled
 import com.android.axion.blur.settings.AxBackdropBlurSettingsSpec
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
+import com.android.internal.graphics.drawable.AxBlurRimPainter
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+import com.android.systemui.axion.blurrim.GlassStyle
 import com.android.systemui.keyguard.shared.model.KeyguardState
+import com.android.systemui.keyguard.ui.blur.KeyguardStaticBlur
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
@@ -80,6 +84,11 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
             useSettings(AxBackdropBlurSettingsSpec.system())
             setEnabled(false)
         }
+    // The glass of the notification cards, from the same picture of the wallpaper.
+    private val stillBlur = KeyguardStaticBlur.Painter(this, /* underScrim= */ false)
+    private val rim by lazy { AxBlurRimPainter() }
+    private val rimRadii by lazy { FloatArray(8) }
+    private val onGlassChanged = Runnable { invalidate() }
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var hasAppearance = false
     private var cornerRadiusPx = 0f
@@ -134,11 +143,43 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         (parent as? ViewGroup)?.layoutTransition = null
+        GlassStyle.addListener(context, onGlassChanged)
+    }
+
+    override fun onDetachedFromWindow() {
+        GlassStyle.removeListener(onGlassChanged)
+        super.onDetachedFromWindow()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         blur.onVisibilityAggregated(isVisible)
+        stillBlur.onVisibilityAggregated(isVisible)
+    }
+
+    /** Only at rest: while the card fades, blur and solid colour are mixed below. */
+    private fun drawGlass(canvas: Canvas): Boolean {
+        if (!blurEnabled || blurFraction < 1f || !GlassStyle.hasLens(context)) return false
+        val radius = cornerRadiusPx.coerceAtMost(minOf(width, height) / 2f)
+        if (
+            !stillBlur.draw(
+                canvas,
+                width,
+                height,
+                GlassStyle.radius(context, AxBlurConfig.getSystemBlurRadiusPx(context).roundToInt())
+                    .toFloat(),
+                radius,
+                GlassStyle.tintUnderLightText(context, overlayColor),
+            )
+        ) {
+            return false
+        }
+        rimRadii.fill(radius)
+        GlassStyle.drawRim(
+            context, rim, canvas, resources.displayMetrics.density,
+            0f, 0f, width.toFloat(), height.toFloat(), rimRadii, 255,
+        )
+        return true
     }
 
     override fun verifyDrawable(who: Drawable): Boolean =
@@ -146,6 +187,11 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
 
     override fun draw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
+        if (drawGlass(canvas)) {
+            blur.clear()
+            onSolidSurfaceChanged(false)
+            return
+        }
         val alphaInt = (blurFraction * 255f).roundToInt()
         val blurActive = blurEnabled && blur.isBlurActive()
         if (!blurActive) {
@@ -162,7 +208,7 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
             )
             return
         }
-        blur.setOverlayColor(overlayColor)
+        blur.setOverlayColor(GlassStyle.tintUnderLightText(context, overlayColor))
         val drewBlur =
             alphaInt > 1 && blur.draw(canvas, 0, 0, width, height, cornerRadiusPx, alphaInt)
         val useSolidSurface = !drewBlur && alphaInt > 1

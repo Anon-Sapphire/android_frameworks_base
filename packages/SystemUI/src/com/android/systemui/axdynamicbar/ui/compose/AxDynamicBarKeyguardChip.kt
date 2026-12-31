@@ -165,7 +165,7 @@ private const val PILL_REVEAL_FADE_END = 0.22f
 private const val PILL_REVEAL_TIMEOUT_MS = 360L
 
 private class MusicPillBlurHost(context: Context) : View(context) {
-    private val blur = IslandBlurRenderer(this)
+    private val blur = IslandBlurRenderer(this, ownStyle = true)
     // Blurred once per wake; the live blur above is only used until the picture is ready.
     private val stillBlur = KeyguardStaticBlur.Painter(this, /* underScrim= */ false)
     // The glass of the notification cards: same radius, tint and rim.
@@ -228,7 +228,7 @@ private class MusicPillBlurHost(context: Context) : View(context) {
         val bodyLeft = if (forward) 0f else w - bodyWidth
         val blobLeft = if (forward) w - blobWidth else 0f
         val radius = minOf(h, bodyWidth) / 2f
-        val fill = overlayColor and 0x00FFFFFF or (PILL_BLOB_ALPHA shl 24)
+        val fill = LunarisNotifEffects.solidColor(this) and 0x00FFFFFF or (PILL_BLOB_ALPHA shl 24)
         bodyPath.rewind()
         bodyPath.addRoundRect(
             bodyLeft, 0f, bodyLeft + bodyWidth, h, radius, radius, AndroidPath.Direction.CW,
@@ -282,7 +282,9 @@ private class MusicPillBlurHost(context: Context) : View(context) {
             }
             bgDrawable.setBounds(0, 0, width, height)
             if (!blur.draw(canvas, 0, 0, width, height, bgDrawable.cornerRadius, overlayColor)) {
-                bgDrawable.setColor(overlayColor and 0x00FFFFFF or (0xCC shl 24))
+                bgDrawable.setColor(
+                    LunarisNotifEffects.solidColor(this) and 0x00FFFFFF or (0xCC shl 24)
+                )
                 bgDrawable.draw(canvas)
                 bgDrawable.setColor(0x00000000)
             }

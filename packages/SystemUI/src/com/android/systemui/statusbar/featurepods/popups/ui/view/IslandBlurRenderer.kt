@@ -22,7 +22,9 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.WindowManager
+import com.android.internal.graphics.drawable.AxBlurRimPainter
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import com.android.systemui.axion.blurrim.GlassStyle
 import kotlin.math.roundToInt
 
 /**
@@ -32,8 +34,15 @@ import kotlin.math.roundToInt
  * Axion's ax_blur does not have. This renderer keeps the same call surface but uses the platform
  * [BackgroundBlurDrawable] of the hosting window. When cross-window blur is unavailable the draw
  * calls return false so callers paint their solid fallback, like Lunaris does.
+ *
+ * Tint, radius, lens and rim follow the System blur page, see [GlassStyle]. A caller that already
+ * has the tint of the page and draws the rim itself passes [ownStyle].
  */
-class IslandBlurRenderer(private val view: View) {
+class IslandBlurRenderer(private val view: View, private val ownStyle: Boolean = false) {
+    private val rim by lazy { AxBlurRimPainter() }
+    private val rimRadii by lazy { FloatArray(8) }
+    private val onStyleChanged = Runnable { view.invalidate() }
+
     private var drawable: BackgroundBlurDrawable? = null
     private var attached = false
     private var visible = true
@@ -72,11 +81,13 @@ class IslandBlurRenderer(private val view: View) {
     fun onAttachedToWindow() {
         attached = true
         view.viewTreeObserver.addOnPreDrawListener(fadeListener)
+        GlassStyle.addListener(view.context, onStyleChanged)
     }
 
     fun onDetachedFromWindow() {
         attached = false
         view.viewTreeObserver.removeOnPreDrawListener(fadeListener)
+        GlassStyle.removeListener(onStyleChanged)
         clear()
         drawable?.callback = null
         drawable = null
@@ -158,14 +169,25 @@ class IslandBlurRenderer(private val view: View) {
     ): Boolean {
         if (right <= left || bottom <= top || alpha <= 0) return false
         val blur = ensureDrawable() ?: return false
-        blur.setBlurRadius(blurRadiusPx)
+        val context = view.context
+        val density = view.resources.displayMetrics.density
+        blur.setBlurRadius(GlassStyle.radius(context, blurRadiusPx))
         blur.setCornerRadius(cornerRadius)
-        blur.setColor(overlayColor)
+        blur.setColor(if (ownStyle) overlayColor else GlassStyle.tintLike(context, overlayColor))
+        GlassStyle.applyLens(context, blur, density)
         drawAlpha = alpha.coerceIn(0, 255)
         appliedAlpha = (drawAlpha * parentsAlpha()).roundToInt().coerceIn(0, 255)
         blur.alpha = appliedAlpha
         blur.setBounds(left, top, right, bottom)
         blur.draw(canvas)
+        if (!ownStyle && GlassStyle.hasRim(context)) {
+            rimRadii.fill(cornerRadius.coerceAtMost(minOf(right - left, bottom - top) / 2f))
+            GlassStyle.drawRim(
+                context, rim, canvas, density,
+                left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(),
+                rimRadii, drawAlpha,
+            )
+        }
         return true
     }
 

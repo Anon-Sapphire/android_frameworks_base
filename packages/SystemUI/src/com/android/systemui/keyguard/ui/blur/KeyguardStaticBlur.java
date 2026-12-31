@@ -18,6 +18,8 @@ import android.graphics.Color;
 import android.graphics.ColorSpace;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.hardware.HardwareBuffer;
 import android.os.Handler;
@@ -39,12 +41,14 @@ import android.window.ScreenCaptureInternal;
 
 import com.android.internal.graphics.ColorUtils;
 import com.android.internal.os.BackgroundThread;
+import com.android.systemui.axion.blurrim.GlassStyle;
 import com.android.systemui.res.R;
 import com.android.systemui.scrim.ScrimView;
 import com.android.systemui.statusbar.LightRevealScrim;
 
 import java.nio.IntBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 
 /**
  * One blurred picture of the lockscreen wallpaper, shared by the small frosted surfaces on it.
@@ -64,6 +68,9 @@ public final class KeyguardStaticBlur {
     private static final String KEY_ENABLED = "ax_keyguard_static_blur";
 
     private static final float CAPTURE_SCALE = 0.2f;
+    /** For clear glass, which shows the wallpaper with little or no blur. */
+    private static final float SHARP_CAPTURE_SCALE = 0.5f;
+    private static final int SHARP_BELOW_RADIUS_PX = 24;
     /** Same radius to sigma factor as the blur filters of RenderEngine. */
     private static final float RADIUS_TO_SIGMA = 0.57735f;
     /** Lets the wake animation finish before the capture. */
@@ -74,6 +81,9 @@ public final class KeyguardStaticBlur {
     private static final long RETRY_MS = 3000;
 
     private static KeyguardStaticBlur sInstance;
+    private static boolean sCovered;
+    /** The shader does not work on this device: do not try again. */
+    private static boolean sLensFailed;
 
     private final Context mContext;
     private final Handler mMain = new Handler(Looper.getMainLooper());
@@ -88,6 +98,22 @@ public final class KeyguardStaticBlur {
     private int mGeneration;
     private boolean mCapturePending;
     private long mRetryAfter;
+    private boolean mSharp;
+
+    /**
+     * True while a window that is not the wallpaper lies between it and the shade window, for
+     * example the pocket warning. It would end up in the picture.
+     */
+    public static void setCovered(boolean covered) {
+        if (sCovered == covered) return;
+        sCovered = covered;
+        if (sInstance == null) return;
+        if (covered) {
+            sInstance.cancelCapture();
+        } else {
+            sInstance.requestCapture(WAKE_DELAY_MS);
+        }
+    }
 
     private static KeyguardStaticBlur get(Context context) {
         if (sInstance == null) {
@@ -114,6 +140,24 @@ public final class KeyguardStaticBlur {
                 onBroadcast(intent.getAction());
             }
         }, filter, null, mMain, Context.RECEIVER_NOT_EXPORTED);
+        mSharp = GlassStyle.hasLens(context);
+        GlassStyle.addListener(context, this::onGlassChanged);
+    }
+
+    /** Another blur radius, tint or lens. */
+    private void onGlassChanged() {
+        if (mBackdrop != null) {
+            // Only the radii that are still in use are made again.
+            mBackdrop.mBlurred.clear();
+            mBackdrop.mRequested.clear();
+        }
+        final boolean sharp = GlassStyle.hasLens(mContext);
+        if (mSharp != sharp) {
+            mSharp = sharp;
+            setBackdrop(null);
+            requestCapture(FIRST_DELAY_MS);
+        }
+        invalidatePainters();
     }
 
     private void onBroadcast(String action) {
@@ -189,7 +233,7 @@ public final class KeyguardStaticBlur {
 
     private void capture() {
         mCapturePending = false;
-        if (mVisiblePainters.isEmpty() || !mPowerManager.isInteractive()) return;
+        if (sCovered || mVisiblePainters.isEmpty() || !mPowerManager.isInteractive()) return;
         View host = mVisiblePainters.get(0).mView;
         ViewRootImpl viewRoot = host.getViewRootImpl();
         SurfaceControl surface = viewRoot == null ? null : viewRoot.getSurfaceControl();
@@ -207,12 +251,13 @@ public final class KeyguardStaticBlur {
                 radii.put(mBackdrop.mRequested.keyAt(i), true);
             }
         }
+        float scale = mSharp ? SHARP_CAPTURE_SCALE : CAPTURE_SCALE;
         BackgroundThread.getExecutor().execute(
-                () -> sendCapture(shade, displayId, width, height, radii, generation));
+                () -> sendCapture(shade, displayId, width, height, scale, radii, generation));
     }
 
     private void sendCapture(SurfaceControl shade, int displayId, int width, int height,
-            SparseArray<Boolean> radii, int generation) {
+            float scale, SparseArray<Boolean> radii, int generation) {
         boolean enabled = Settings.Secure.getIntForUser(mContext.getContentResolver(),
                 KEY_ENABLED, 1, UserHandle.USER_CURRENT) != 0;
         if (!enabled || isLiveWallpaper()) {
@@ -231,7 +276,7 @@ public final class KeyguardStaticBlur {
         }
         ScreenCaptureInternal.CaptureArgs.Builder<?> builder =
                 new ScreenCaptureInternal.CaptureArgs.Builder<>();
-        builder.setFrameScale(CAPTURE_SCALE);
+        builder.setFrameScale(scale);
         builder.setExcludeLayers(new SurfaceControl[] {shade});
         ScreenCaptureInternal.CaptureArgs args = builder.build();
         ScreenCaptureInternal.ScreenCaptureListener listener =
@@ -323,6 +368,12 @@ public final class KeyguardStaticBlur {
 
         /** Three box blurs in each direction, close to a gaussian. */
         Bitmap blur(int radiusPx) {
+            if (radiusPx <= 0) {
+                Bitmap sharp = Bitmap.createBitmap(
+                        mWidth, mHeight, Bitmap.Config.ARGB_8888, true, mColorSpace);
+                sharp.copyPixelsFromBuffer(IntBuffer.wrap(mPixels));
+                return sharp;
+            }
             float sigma = radiusPx * RADIUS_TO_SIGMA * mWidth / mDisplayWidth;
             int[] source = mPixels.clone();
             int[] target = new int[source.length];
@@ -390,6 +441,15 @@ public final class KeyguardStaticBlur {
         private LightRevealScrim mRevealScrim;
         private Bitmap mShaderBitmap;
         private BitmapShader mShader;
+        private RuntimeShader mLens;
+        private Bitmap mLensBitmap;
+        private BitmapShader mLensPicture;
+        private Paint mLensPaint;
+        private float[] mRadii;
+        private Path mPath;
+        private final Matrix mToWindow = new Matrix();
+        private final Matrix mDrawnToWindow = new Matrix();
+        private boolean mDrawnLens;
         private boolean mVisible;
         private boolean mDrawn;
         private int mDrawnScrimColor;
@@ -403,6 +463,13 @@ public final class KeyguardStaticBlur {
             mView = view;
             mUnderScrim = underScrim;
             view.addOnAttachStateChangeListener(this);
+        }
+
+        /** For a painter that is made and dropped while the view stays attached. */
+        public void release() {
+            mView.removeOnAttachStateChangeListener(this);
+            mVisible = false;
+            onViewDetachedFromWindow(mView);
         }
 
         /** Call from {@link View#onVisibilityAggregated}. */
@@ -431,6 +498,10 @@ public final class KeyguardStaticBlur {
             mShaderBitmap = null;
             mShader = null;
             mBitmapPaint.setShader(null);
+            mLensBitmap = null;
+            mLensPicture = null;
+            mLens = null;
+            mLensPaint = null;
             updateRegistration();
         }
 
@@ -442,6 +513,13 @@ public final class KeyguardStaticBlur {
         @Override
         public boolean onPreDraw() {
             if (!mDrawn || !mVisible) return true;
+            if (mDrawnLens) {
+                toWindow(mToWindow);
+                if (!mToWindow.equals(mDrawnToWindow) || darkness() != mDrawnDarkness) {
+                    mView.invalidate();
+                }
+                return true;
+            }
             mView.getLocationInWindow(mLocation);
             if (mLocation[0] != mDrawnLocation[0] || mLocation[1] != mDrawnLocation[1]
                     || scrimColor() != mDrawnScrimColor || darkness() != mDrawnDarkness) {
@@ -488,9 +566,86 @@ public final class KeyguardStaticBlur {
             return Math.round(Math.max(0f, Math.min(1f, hidden)) * 255);
         }
 
+        private void toWindow(Matrix matrix) {
+            matrix.reset();
+            mView.transformMatrixToGlobal(matrix);
+        }
+
+        /**
+         * Like {@link #draw} for a view on the lock screen while the glass has a lens: the picture
+         * is bent at the edge of the shape. Takes the place of the scrim, as a live blur region
+         * does. Returns false, and draws nothing, if the caller has to use its live blur.
+         */
+        public boolean drawLens(Canvas canvas, float left, float top, float right, float bottom,
+                float[] radii, float blurRadiusPx, int overlayColor, int alpha) {
+            mDrawn = false;
+            if (sLensFailed || mScrim == null || right <= left || bottom <= top || alpha <= 0
+                    || !canvas.isHardwareAccelerated()) {
+                return false;
+            }
+            KeyguardStaticBlur shared = get(mView.getContext());
+            if (!shared.mWindowManager.isCrossWindowBlurEnabled()) return false;
+            Bitmap bitmap = shared.getBitmap(mView, Math.max(0, Math.round(blurRadiusPx)));
+            if (bitmap == null) return false;
+            try {
+                if (mLens == null) {
+                    mLens = GlassStyle.createLens();
+                    mLensPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+                    mPath = new Path();
+                }
+                if (bitmap != mLensBitmap) {
+                    mLensBitmap = bitmap;
+                    // Mirrored, so that the lens at the edge of the screen has something to bend.
+                    mLensPicture = new BitmapShader(
+                            bitmap, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);
+                    mLensPicture.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+                }
+                toWindow(mToWindow);
+                if (!mToWindow.invert(mMatrix)) return false;
+                View root = mView.getRootView();
+                mMatrix.preScale((float) root.getWidth() / bitmap.getWidth(),
+                        (float) root.getHeight() / bitmap.getHeight());
+                mLensPicture.setLocalMatrix(mMatrix);
+                mLens.setInputShader("uContent", mLensPicture);
+                GlassStyle.setLens(mView.getContext(), mLens,
+                        mView.getResources().getDisplayMetrics().density,
+                        left, top, right, bottom, radii);
+                mLensPaint.setShader(mLens);
+            } catch (RuntimeException e) {
+                Log.e(TAG, "No lens, the live glass stays", e);
+                sLensFailed = true;
+                return false;
+            }
+            mLensPaint.setAlpha(Math.min(255, alpha));
+            mPath.rewind();
+            mPath.addRoundRect(left, top, right, bottom, radii, Path.Direction.CW);
+            canvas.drawPath(mPath, mLensPaint);
+            mDrawnDarkness = darkness();
+            fillPath(canvas, Color.argb(mDrawnDarkness, 0, 0, 0), alpha);
+            fillPath(canvas, overlayColor, alpha);
+            mDrawnToWindow.set(mToWindow);
+            mDrawnLens = true;
+            mDrawn = true;
+            return true;
+        }
+
+        private void fillPath(Canvas canvas, int color, int alpha) {
+            int a = Color.alpha(color) * Math.min(255, alpha) / 255;
+            if (a == 0) return;
+            mColorPaint.setColor(ColorUtils.setAlphaComponent(color, a));
+            canvas.drawPath(mPath, mColorPaint);
+        }
+
         /** Returns false, and draws nothing, if the caller has to use its live blur. */
         public boolean draw(Canvas canvas, int width, int height, float blurRadiusPx,
                 float cornerRadius, int overlayColor) {
+            if (GlassStyle.hasLens(mView.getContext())) {
+                if (mRadii == null) mRadii = new float[8];
+                Arrays.fill(mRadii, Math.min(cornerRadius, Math.min(width, height) / 2f));
+                return drawLens(canvas, 0, 0, width, height, mRadii, blurRadiusPx, overlayColor,
+                        255);
+            }
+            mDrawnLens = false;
             mDrawn = false;
             if (mScrim == null || width <= 0 || height <= 0 || blurRadiusPx < 1f) return false;
             KeyguardStaticBlur shared = get(mView.getContext());

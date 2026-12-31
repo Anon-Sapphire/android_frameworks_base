@@ -25,6 +25,9 @@ import android.view.View;
 
 import java.util.Arrays;
 
+import com.android.internal.graphics.drawable.AxBlurRimPainter;
+import com.android.systemui.axion.blurrim.GlassStyle;
+
 /**
  * Glass rim of the notification cards, on if secure/ax_notification_rim is 1.
  *
@@ -46,10 +49,12 @@ public final class NotificationRim {
 
     private static NotificationRim sInstance;
 
+    private final Context mContext;
     private final ContentResolver mResolver;
     private final ArraySet<View> mViews = new ArraySet<>();
     private final LruCache<Integer, Rim> mRims = new LruCache<>(MAX_CACHED_RIMS);
     private final NotificationRimPainter mPainter = new NotificationRimPainter();
+    private final AxBlurRimPainter mGlassRim = new AxBlurRimPainter();
     private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Rect mSrc = new Rect();
     private final Rect mDst = new Rect();
@@ -69,6 +74,7 @@ public final class NotificationRim {
     private float mDensity;
 
     private NotificationRim(Context context) {
+        mContext = context.getApplicationContext();
         mResolver = context.getContentResolver();
         mPaint.setColor(Color.WHITE);
     }
@@ -148,10 +154,18 @@ public final class NotificationRim {
         canvas.drawPath(mOutlinePath, mOutlinePaint);
     }
 
-    /** {@link #drawOutline(Canvas, Rect, float[], float)} for a pill of this size. */
+    /**
+     * {@link #drawOutline(Canvas, Rect, float[], float)} for a pill of this size, or the rim of the
+     * System blur page while that is on.
+     */
     public void drawPillOutline(Canvas canvas, int width, int height, float density) {
         mDst.set(0, 0, width, height);
         Arrays.fill(mPillRadii, Math.min(width, height) / 2f);
+        if (GlassStyle.hasRim(mContext)) {
+            GlassStyle.drawRim(mContext, mGlassRim, canvas, density, 0, 0, width, height,
+                    mPillRadii, 255);
+            return;
+        }
         drawOutline(canvas, mDst, mPillRadii, density);
     }
 
