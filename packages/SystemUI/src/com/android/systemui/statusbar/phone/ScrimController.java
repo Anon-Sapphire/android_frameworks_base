@@ -186,6 +186,15 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     private float mBouncerHiddenFraction = KeyguardBouncerConstants.EXPANSION_HIDDEN;
 
     private float getDefaultScrimAlpha(boolean ignoreCurrentState) {
+        if (!ignoreCurrentState && !isShadeBlurCurrentlySupported()
+                && (mState == ScrimState.UNLOCKED || mState == ScrimState.SHADE_LOCKED
+                        || (mState == ScrimState.KEYGUARD && mQsExpansion > 0))) {
+            return BUSY_SCRIM_ALPHA;
+        }
+        if (!Float.isNaN(mShadeScrimAlpha)
+                && (mState == ScrimState.UNLOCKED || mState == ScrimState.SHADE_LOCKED)) {
+            return mShadeScrimAlpha;
+        }
         if (Flags.bouncerUiRevamp() && isBlurCurrentlySupported()) {
             // Hack to not make the shade transparent when shade blur is not enabled.
             if (!Flags.notificationShadeBlur() && !ignoreCurrentState) {
@@ -247,6 +256,9 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
 
     /** Void Lab / Lunaris "keyguard_scrim_transparent", cached: applyState runs per frame. */
     private boolean mKeyguardScrimTransparent = true;
+    // Darkness of the shade chosen by the user, NaN: not chosen.
+    private float mShadeScrimAlpha = Float.NaN;
+    private float mNotifShadeScrimAlpha = Float.NaN;
     private final ScreenOffAnimationController mScreenOffAnimationController;
     private final KeyguardUnlockAnimationController mKeyguardUnlockAnimationController;
     private final StatusBarKeyguardViewManager mStatusBarKeyguardViewManager;
@@ -470,6 +482,44 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 Settings.Secure.getUriFor(Settings.Secure.KEYGUARD_SCRIM_TRANSPARENT),
                 false, keyguardScrimObserver, UserHandle.USER_ALL);
         updateKeyguardScrimTransparent();
+
+        final ContentObserver shadeLookObserver = new ContentObserver(mHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                updateShadeScrimAlphas();
+                if (mScrimBehind != null) {
+                    updateThemeColors();
+                    applyAndDispatchState();
+                }
+            }
+        };
+        for (String key : ShadeColors.CUSTOM_COLOR_KEYS) {
+            mContext.getContentResolver().registerContentObserver(
+                    Settings.System.getUriFor(key), false, shadeLookObserver, UserHandle.USER_ALL);
+        }
+        mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SHADE_SCRIM_ALPHA),
+                false, shadeLookObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.NOTIFICATION_SCRIM_ALPHA),
+                false, shadeLookObserver, UserHandle.USER_ALL);
+        updateShadeScrimAlphas();
+    }
+
+    private void updateShadeScrimAlphas() {
+        mShadeScrimAlpha = readScrimAlpha(Settings.System.SHADE_SCRIM_ALPHA);
+        mNotifShadeScrimAlpha = readScrimAlpha(Settings.System.NOTIFICATION_SCRIM_ALPHA);
+    }
+
+    private float readScrimAlpha(String key) {
+        final int percent = Settings.System.getIntForUser(
+                mContext.getContentResolver(), key, -1, UserHandle.USER_CURRENT);
+        return percent < 0 || percent > 100 ? Float.NaN : percent / 100f;
+    }
+
+    private float getNotifShadeAlpha() {
+        return Float.isNaN(mNotifShadeScrimAlpha) || !isShadeBlurCurrentlySupported()
+                ? mState.getNotifAlpha() : mNotifShadeScrimAlpha;
     }
 
     private void updateKeyguardScrimTransparent() {
@@ -591,6 +641,17 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                     mWindowRootViewBlurInteractor.get().isBlurCurrentlySupported(),
                     this::handleBlurSupportedChanged);
         }
+        if (Flags.notificationShadeBlur()) {
+            collectFlow(behindScrim,
+                    mWindowRootViewBlurInteractor.get().isShadeBlurCurrentlySupported(),
+                    supported -> handleBlurSupportedChanged(isBlurCurrentlySupported()));
+        }
+    }
+
+    private boolean isShadeBlurCurrentlySupported() {
+        return mWindowRootViewBlurInteractor.get()
+                .isShadeBlurCurrentlySupported()
+                .getValue();
     }
 
     private boolean isBlurCurrentlySupported() {
@@ -1108,12 +1169,14 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                     mBehindAlpha = 1;
                     mNotificationsAlpha = behindFraction * getDefaultScrimAlpha();
                 } else {
-                    if (Flags.notificationShadeBlur() && isBlurCurrentlySupported()) {
+                    if (Flags.notificationShadeBlur() && isShadeBlurCurrentlySupported()) {
                         // TODO (b/390730594): match any spec for controlling alpha based on shade
                         //  expansion fraction.
-                        mBehindAlpha = mState.getBehindAlpha() * mPanelExpansionFraction;
+                        mBehindAlpha = (Float.isNaN(mShadeScrimAlpha)
+                                ? mState.getBehindAlpha() : mShadeScrimAlpha)
+                                * mPanelExpansionFraction;
                         mBehindTint = mState.getBehindTint();
-                        mNotificationsAlpha = mState.getNotifAlpha() * mPanelExpansionFraction;
+                        mNotificationsAlpha = getNotifShadeAlpha() * mPanelExpansionFraction;
                         mNotificationsTint = mState.getNotifTint();
                     } else {
                         mBehindAlpha = mLargeScreenShadeInterpolator.getBehindScrimAlpha(
@@ -1170,7 +1233,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 mNotificationsAlpha = behindAlpha;
                 mNotificationsTint = behindTint;
                 mBehindAlpha = 1;
-                mBehindTint = Color.BLACK;
+                mBehindTint = Color.TRANSPARENT;
             } else {
                 mBehindAlpha = behindAlpha;
                 if (mState == ScrimState.KEYGUARD && mTransitionToFullShadeProgress > 0.0f) {
@@ -1179,7 +1242,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 } else if (mState == ScrimState.SHADE_LOCKED) {
                     // going from KEYGUARD to SHADE_LOCKED state
                     if (Flags.notificationShadeBlur()) {
-                        mNotificationsAlpha = mState.getNotifAlpha() * getInterpolatedFraction();
+                        mNotificationsAlpha = getNotifShadeAlpha() * getInterpolatedFraction();
                     } else {
                         mNotificationsAlpha = getInterpolatedFraction();
                     }
@@ -1192,6 +1255,10 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                     mNotificationsAlpha = 0;
                 } else {
                     mNotificationsAlpha = Math.max(1.0f - getInterpolatedFraction(), mQsExpansion);
+                    if (Flags.notificationShadeBlur() && !Float.isNaN(mNotifShadeScrimAlpha)
+                            && isShadeBlurCurrentlySupported()) {
+                        mNotificationsAlpha *= mNotifShadeScrimAlpha;
+                    }
                 }
                 mNotificationsTint = mState.getNotifTint();
                 mBehindTint = behindTint;
@@ -1736,11 +1803,11 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     }
 
     private int getNotificationsScrimColor() {
-        return ShadeColors.notificationScrim(mContext, isBlurCurrentlySupported());
+        return ShadeColors.notificationScrim(mContext, isShadeBlurCurrentlySupported(), true);
     }
 
     private int getShadePanelColor() {
-        return ShadeColors.shadePanel(mContext, isBlurCurrentlySupported(), true);
+        return ShadeColors.shadePanel(mContext, isShadeBlurCurrentlySupported(), true, true);
     }
 
     private void onThemeChanged() {
@@ -1855,6 +1922,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         @Override
         public void onUserSwitchComplete(int userId) {
             updateKeyguardScrimTransparent();
+            updateShadeScrimAlphas();
             if (mScrimBehind != null) {
                 applyAndDispatchState();
             }

@@ -177,6 +177,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 Settings.Secure.getUriFor("system_blur_radius_pct"), false, mObserver);
         context.getContentResolver().registerContentObserver(
                 Settings.Global.getUriFor("disable_window_blurs"), false, mObserver);
+        context.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.QS_BLUR_ENABLED), false, mObserver);
         mHelper.setListener(new ScreenshotDrawableHelper.Listener() {
             @Override
             public void onDrawable(ScreenshotDrawable drawable) {
@@ -508,6 +510,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
      * (default on; the watchdog sets it to 0 after repeated SystemUI crashes).
      */
     private boolean readEnabled() {
+        if (Settings.System.getInt(mContext.getContentResolver(),
+                Settings.System.QS_BLUR_ENABLED, 1) == 0) return false;
         final ContentResolver cr = mContext.getContentResolver();
         final boolean romDefaultOn = SystemProperties.getBoolean("ro.custom.blur.enable", true);
         final boolean romBlurOn = Settings.Global.getInt(cr, "disable_window_blurs", romDefaultOn ? 0 : 1) == 0

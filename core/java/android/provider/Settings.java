@@ -7546,6 +7546,44 @@ public final class Settings {
          * @hide
          */
         public static final String NOWPLAYING_CUSTOM_COLOR = "nowplaying_custom_color";
+
+        /**
+         * Customizable qs shade scrim alpha (0-100).
+         * @hide
+         */
+        public static final String SHADE_SCRIM_ALPHA = "shade_scrim_alpha";
+
+        /**
+         * Customizable notification shade scrim alpha (0-100).
+         * @hide
+         */
+        public static final String NOTIFICATION_SCRIM_ALPHA = "notification_scrim_alpha";
+
+        /**
+         * @hide
+         */
+        public static final String CUSTOM_SHADE_COLOR_ENABLED = "custom_shade_color_enabled";
+
+        /**
+         * @hide
+         */
+        public static final String CUSTOM_SHADE_COLOR = "custom_shade_color";
+
+        /**
+         * @hide
+         */
+        public static final String CUSTOM_NOTIF_SCRIM_COLOR_ENABLED = "custom_notif_scrim_color_enabled";
+
+        /**
+         * @hide
+         */
+        public static final String CUSTOM_NOTIF_SCRIM_COLOR = "custom_notif_scrim_color";
+
+        /**
+         * Whether blur is enabled for Quick Settings and the notification shade.
+         * @hide
+         */
+        public static final String QS_BLUR_ENABLED = "qs_blur_enabled";
     }
 
     /**
