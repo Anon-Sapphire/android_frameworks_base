@@ -73,7 +73,7 @@ internal fun rememberQsMiuiEntranceOverflowState(): State<Dp> {
     val density = LocalDensity.current
     return remember(motion, density) {
         derivedStateOf {
-            if (motion?.animationsRunning == true) {
+            if (motion?.keepsEntranceRoom == true) {
                 val viewport = motion.viewportSize()
                 val bounds = motion.bounds
                 with(density) {

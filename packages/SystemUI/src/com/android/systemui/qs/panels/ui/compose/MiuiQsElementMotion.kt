@@ -5,18 +5,15 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -39,14 +35,8 @@ import androidx.compose.ui.unit.IntSize
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.systemui.qs.MiuiQsMotion
 import com.android.systemui.util.InteractionBoost
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 
 private const val MIUI_QS_BOOST_DURATION_MS = 750
 private const val MIUI_QS_BOOST_REFRESH_MS = 500L
@@ -111,35 +101,31 @@ internal class MiuiQsPanelMotion(
     var showing by mutableStateOf(visible() && expansion() >= 1f)
     var fromLeft by mutableStateOf(gestureFromLeft())
     private var interactionResetSequence by mutableStateOf<Int?>(null)
-    var interactionCount by mutableIntStateOf(0)
-        private set
     val interacting: Boolean
         get() = interactionResetSequence == resetSequence()
     private val grids = mutableMapOf<MiuiQsGridGeometry, Pair<Int, Float>>()
-    private val animations = mutableStateMapOf<Any, ItemAnimation>()
+
+    /** Moves the tiles and header buttons of this panel. */
+    val elements = MiuiQsSharedMotion(this)
     val animationsRunning by derivedStateOf {
-        visible() && expansion() > 0f && !swiping() &&
-            animations.values.any { it.running() }
+        elements.running && !swiping() && visible() && expansion() > 0f
+    }
+
+    /**
+     * Whether the elements need room around them for their way to the corner. The room also stays
+     * while the panel is closed, so the pages are not measured again when it starts to open.
+     */
+    val keepsEntranceRoom by derivedStateOf {
+        !swiping() && (elements.shut || (elements.running && visible() && expansion() > 0f))
     }
 
     fun beginInteraction() {
         if (interacting || !visible() || expansion() <= 0f || swiping()) return
         interactionResetSequence = resetSequence()
-        interactionCount++
-        animations.values.forEach { it.pause() }
     }
 
     fun endInteraction() {
         interactionResetSequence = null
-    }
-
-    fun registerAnimation(token: Any, running: () -> Boolean, pause: () -> Unit) {
-        animations[token] = ItemAnimation(running, pause)
-        if (interacting) pause()
-    }
-
-    fun removeAnimation(token: Any) {
-        animations.remove(token)
     }
 
     fun updateBounds(value: Rect) {
@@ -165,18 +151,16 @@ internal class MiuiQsPanelMotion(
     private fun updateHeader() {
         headerY = grids.values.minByOrNull { it.first }?.second ?: bounds.top
     }
-
-    private class ItemAnimation(val running: () -> Boolean, val pause: () -> Unit)
-}
-
-private class MiuiQsAnimationJobs {
-    var animation: Job? = null
 }
 
 internal class MiuiQsGridGeometry {
     var origin by mutableStateOf(Offset.Zero)
     var placed by mutableStateOf(false)
     var itemBounds by mutableStateOf<Map<String, Rect>>(emptyMap())
+
+    /** Changes when the elements of this grid have to be placed again. */
+    var motionFrame by mutableIntStateOf(0)
+    var motionChanged = false
 }
 
 private data class MiuiQsHeaderGeometryElement(
@@ -344,48 +328,6 @@ internal fun rememberMiuiQsPanelMotion(
     return motion
 }
 
-private data class MiuiQsItemPlacement(
-    val ready: Boolean,
-    val withinViewport: Boolean,
-    val center: Offset,
-    val panel: Rect,
-) {
-    fun cornerX(fromLeft: Boolean): Float = if (fromLeft) panel.left else panel.right
-
-    fun distance(motion: MiuiQsPanelMotion, originY: Float, fromLeft: Boolean): Float {
-        if (!ready) return 0f
-        val viewport = motion.viewportSize()
-        return MiuiQsMotion.distance(
-            center.x, center.y, cornerX(fromLeft), originY,
-            if (viewport.width > 0f) viewport.width else panel.width,
-            if (viewport.height > 0f) viewport.height else panel.height,
-        )
-    }
-}
-
-private fun miuiQsItemPlacement(
-    motion: MiuiQsPanelMotion,
-    geometry: MiuiQsGridGeometry,
-    itemId: String,
-): MiuiQsItemPlacement {
-    val itemBounds = geometry.itemBounds[itemId]
-    val origin = geometry.origin
-    val panel = motion.bounds
-    return MiuiQsItemPlacement(
-        ready =
-            geometry.placed && itemBounds != null && itemBounds.width > 0f &&
-                itemBounds.height > 0f && panel.width > 0f && panel.height > 0f,
-        withinViewport =
-            itemBounds != null &&
-                origin.x + itemBounds.left < panel.right &&
-                origin.x + itemBounds.right > panel.left &&
-                origin.y + itemBounds.top < panel.bottom &&
-                origin.y + itemBounds.bottom > panel.top,
-        center = origin + (itemBounds?.center ?: Offset.Zero),
-        panel = panel,
-    )
-}
-
 @Composable
 internal fun Modifier.miuiQsElementMotion(
     motion: MiuiQsPanelMotion,
@@ -396,175 +338,14 @@ internal fun Modifier.miuiQsElementMotion(
     rowTranslationY: () -> Float = { 0f },
     originY: () -> Float = { motion.headerY },
 ): Modifier {
-    val resetSequence = motion.resetSequence()
-    return miuiQsElementMotionLayer(
-        motion, geometry, itemId, canAnimate, rowTranslationX, rowTranslationY, originY, resetSequence
-    )
-}
-
-@Composable
-private fun Modifier.miuiQsElementMotionLayer(
-    motion: MiuiQsPanelMotion,
-    geometry: MiuiQsGridGeometry,
-    itemId: String,
-    canAnimate: () -> Boolean,
-    rowTranslationX: () -> Float,
-    rowTranslationY: () -> Float,
-    originY: () -> Float,
-    resetSequence: Int,
-): Modifier {
-    var lastResetSequence by remember(motion) { mutableIntStateOf(resetSequence) }
-    // Not read during composition: the grid moves while the panel opens and scrolls, and reading
-    // its position here would recompose every tile each time.
-    val currentOriginY by rememberUpdatedState(originY)
-    val placement =
+    val item =
         remember(motion, geometry, itemId) {
-            derivedStateOf { miuiQsItemPlacement(motion, geometry, itemId) }
-        }
-    val ready by remember(placement) { derivedStateOf { placement.value.ready } }
-    val currentCanAnimate by rememberUpdatedState(canAnimate)
-    val active by remember(motion, placement) {
-        derivedStateOf {
-            currentCanAnimate() && placement.value.let { !it.ready || it.withinViewport }
-        }
-    }
-    val initial = remember(motion) {
-        when {
-            motion.expansion() <= 0f -> 0f
-            motion.interacting || motion.swiping() || !currentCanAnimate() -> 1f
-            motion.expansion() >= 1f -> 1f
-            else -> 0f
-        }
-    }
-    val appearanceProgress =
-        remember(motion) { Animatable(initial, MiuiQsMotion.VISIBILITY_THRESHOLD) }
-    val horizontal = remember(motion) { Animatable(initial, MiuiQsMotion.VISIBILITY_THRESHOLD) }
-    val vertical = remember(motion) { Animatable(initial, MiuiQsMotion.VISIBILITY_THRESHOLD) }
-    val swiping by remember(motion) { derivedStateOf { motion.swiping() } }
-    val closed by remember(motion) { derivedStateOf { motion.expansion() <= 0f } }
-    val fullyExpanded by remember(motion) { derivedStateOf { motion.expansion() >= 1f } }
-    val target by remember(motion, placement) {
-        derivedStateOf {
-            MiuiQsMotion.itemTarget(
-                closed, fullyExpanded, motion.showing, active, currentCanAnimate(), swiping
+            motion.elements.Item(
+                geometry, itemId, canAnimate, rowTranslationX, rowTranslationY, originY
             )
         }
-    }
-    val resetNow by remember(motion, placement) {
-        derivedStateOf { closed || swiping || !active }
-    }
-    val jobs = remember(motion) { MiuiQsAnimationJobs() }
-    var delaying by remember(motion) { mutableStateOf(false) }
-    val snapProgress: suspend (Float) -> Unit = remember(motion) {
-        { value ->
-            coroutineScope {
-                launch(start = CoroutineStart.UNDISPATCHED) { appearanceProgress.snapTo(value) }
-                launch(start = CoroutineStart.UNDISPATCHED) { horizontal.snapTo(value) }
-                launch(start = CoroutineStart.UNDISPATCHED) { vertical.snapTo(value) }
-            }
-        }
-    }
-    val running = remember(motion, placement) {
-        derivedStateOf {
-            active && placement.value.ready &&
-                (delaying || appearanceProgress.isRunning || horizontal.isRunning ||
-                    vertical.isRunning || appearanceProgress.value != target ||
-                    horizontal.value != target || vertical.value != target)
-        }
-    }
-    DisposableEffect(motion, running) {
-        val token = Any()
-        motion.registerAnimation(
-            token,
-            running = { running.value },
-            pause = {
-                jobs.animation?.cancel()
-                delaying = false
-            },
-        )
-        onDispose { motion.removeAnimation(token) }
-    }
-
-    LaunchedEffect(
-        motion, resetSequence, ready, target, resetNow, motion.interacting, motion.interactionCount,
-    ) {
-        jobs.animation = currentCoroutineContext().job
-        val cycleChanged = lastResetSequence != resetSequence
-        val distance =
-            placement.value.distance(
-                motion, currentOriginY(),
-                fromLeft = if (cycleChanged) motion.gestureFromLeft() else motion.fromLeft,
-            )
-        if (cycleChanged) {
-            lastResetSequence = resetSequence
-            if (!motion.interacting && !swiping && currentCanAnimate()) {
-                snapProgress(0f)
-            }
-        }
-        if (motion.interacting && !resetNow) return@LaunchedEffect
-        if (resetNow) {
-            snapProgress(target)
-        } else if (ready &&
-            (appearanceProgress.value != target || horizontal.value != target ||
-            vertical.value != target || appearanceProgress.isRunning ||
-            horizontal.isRunning || vertical.isRunning)
-        ) {
-            delaying = true
-            try {
-                val revealing = target == 1f
-                if (revealing && appearanceProgress.value == 0f &&
-                    horizontal.value == 0f && vertical.value == 0f
-                ) delay(MiuiQsMotion.showDelayMillis(distance))
-                val appearance = MiuiQsMotion.appearanceSpring(distance, revealing).spec()
-                coroutineScope {
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        appearanceProgress.animateTo(target, appearance)
-                    }
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        horizontal.animateTo(target, MiuiQsMotion.horizontalSpring(distance).spec())
-                    }
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        vertical.animateTo(target, MiuiQsMotion.verticalSpring(distance).spec())
-                    }
-                }
-            } finally {
-                delaying = false
-            }
-        }
-    }
-    return graphicsLayer {
-        val item = placement.value
-        val fromLeft =
-            if (lastResetSequence != resetSequence) motion.gestureFromLeft() else motion.fromLeft
-        val holdExpanded = motion.swiping() || !active
-        val currentAppearance = appearanceProgress.value
-        val currentHorizontal = horizontal.value
-        val currentVertical = vertical.value
-        val pendingReset =
-            lastResetSequence != resetSequence &&
-                !motion.interacting &&
-                !holdExpanded &&
-                currentCanAnimate()
-        val aValue = if (pendingReset) 0f else currentAppearance
-        val hValue = if (pendingReset) 0f else currentHorizontal
-        val vValue = if (pendingReset) 0f else currentVertical
-        alpha =
-            if (item.ready && !item.withinViewport && motion.animationsRunning) 0f
-            else if (holdExpanded) 1f
-            else if (item.ready || initial == 1f) MiuiQsMotion.clamp(aValue)
-            else 0f
-        scaleX = if (holdExpanded) 1f else MiuiQsMotion.scale(aValue)
-        scaleY = scaleX
-        transformOrigin = TransformOrigin.Center
-        translationX =
-            (if (holdExpanded) 0f
-            else MiuiQsMotion.translation(item.center.x, item.cornerX(fromLeft), hValue)) +
-                rowTranslationX()
-        translationY =
-            (if (holdExpanded) 0f
-            else MiuiQsMotion.translation(item.center.y, currentOriginY(), vValue)) +
-                rowTranslationY()
-    }
+    SideEffect { item.update(canAnimate, rowTranslationX, rowTranslationY, originY) }
+    return graphicsLayer(item.layerBlock)
 }
 
 @Composable
@@ -586,10 +367,3 @@ internal fun Modifier.miuiQsHeaderMotion(
             )
         )
 }
-
-private fun MiuiQsMotion.SpringParameters.spec(): SpringSpec<Float> =
-    spring(
-        dampingRatio = dampingRatio,
-        stiffness = stiffness,
-        visibilityThreshold = MiuiQsMotion.VISIBILITY_THRESHOLD,
-    )

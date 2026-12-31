@@ -616,7 +616,7 @@ fun <T> AxQsTileGrid(
                     spacing = spacing,
                     modifier = Modifier.fillMaxSize().drawWithContent {
                         if (
-                            (!panelSwiping && miuiMotion?.animationsRunning != true) ||
+                            (!panelSwiping && miuiMotion?.keepsEntranceRoom != true) ||
                                 page == pagerState.currentPage
                         ) {
                             drawContent()
