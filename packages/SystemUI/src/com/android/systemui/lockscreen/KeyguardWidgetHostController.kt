@@ -66,6 +66,7 @@ import com.android.systemui.util.ScrimUtils
 import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
+import org.lunaris.lockscreenwidgets.WidgetContract
 
 data class WidgetEntry(
     val appWidgetId: Int,
@@ -333,6 +334,14 @@ class KeyguardWidgetHostController(
             settingsObserver,
             UserHandle.USER_CURRENT,
         )
+        for (key in listOf(WidgetContract.ENABLED, WidgetContract.CONFIG)) {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(key),
+                false,
+                settingsObserver,
+                UserHandle.USER_ALL,
+            )
+        }
         listening = true
     }
 
@@ -374,6 +383,25 @@ class KeyguardWidgetHostController(
         hostListening = false
     }
 
+    /** Only one widget set is shown: the Void Lab one wins while it is on and has widgets. */
+    private fun lunarisWidgetsActive(): Boolean {
+        val enabled =
+            Settings.Secure.getIntForUser(
+                contentResolver,
+                WidgetContract.ENABLED,
+                0,
+                UserHandle.USER_CURRENT,
+            ) != 0
+        if (!enabled) return false
+        val config =
+            Settings.Secure.getStringForUser(
+                contentResolver,
+                WidgetContract.CONFIG,
+                UserHandle.USER_CURRENT,
+            )
+        return org.lunaris.lockscreenwidgets.WidgetEntry.decode(config).isNotEmpty()
+    }
+
     private fun loadConfig() {
         if (!userManager.isUserUnlocked) return
 
@@ -392,7 +420,7 @@ class KeyguardWidgetHostController(
                 UserHandle.USER_CURRENT,
             ) ?: ""
 
-        val nowEnabled = isEnabled && configJson.isNotEmpty()
+        val nowEnabled = isEnabled && configJson.isNotEmpty() && !lunarisWidgetsActive()
         _enabled.value = nowEnabled
 
         if (!nowEnabled) {

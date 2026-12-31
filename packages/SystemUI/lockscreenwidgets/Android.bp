@@ -8,5 +8,6 @@ android_library {
     resource_dirs: ["res"],
     manifest: "AndroidManifest.xml",
     platform_apis: true,
+    static_libs: ["LunarisWidgetBlur"],
     kotlincflags: ["-Xjvm-default=all"],
 }
