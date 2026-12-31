@@ -58,6 +58,7 @@ fun IslandEvent.hasAssociatedLockscreenNotification(): Boolean = when (this) {
     is IslandEvent.Vpn,
     is IslandEvent.Clipboard,
     is IslandEvent.RingerMode,
+    is IslandEvent.DoNotDisturb,
     is IslandEvent.Charging,
     is IslandEvent.BiometricUnlock,
     is IslandEvent.AppSwitch,
@@ -126,8 +127,9 @@ constructor(
         combine(
             interactor.uiState.map { it.shouldShow }.distinctUntilChanged(),
             hasRevealableEvents,
-        ) { shouldShow, hasEvents ->
-            shouldShow && hasEvents
+            interactor.isDreaming,
+        ) { shouldShow, hasEvents, dreaming ->
+            shouldShow && hasEvents && !dreaming
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)

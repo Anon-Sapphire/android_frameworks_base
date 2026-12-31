@@ -59,23 +59,18 @@ constructor(
                 ).apply { addRule(RelativeLayout.CENTER_IN_PARENT) }
             setPadding(0, resources.getDimensionPixelSize(R.dimen.status_bar_padding_top), 0, 0)
             setViewCompositionStrategy(ViewCompositionStrategy.Default)
-            visibility = View.GONE
             setContent {
                 val onLockscreen by remember {
                     keyguardTransitionInteractor.isFinishedIn(KeyguardState.LOCKSCREEN)
                 }.collectAsState(initial = false)
                 val isDozing by keyguardInteractor.isDozing.collectAsState(initial = false)
-                val islandEnabled by remember {
-                    observeDynamicIslandEnabled(view.context)
-                }.collectAsState(initial = false)
 
-                if (onLockscreen && !isDozing && islandEnabled) {
+                if (onLockscreen && !isDozing) {
                     val viewModel = remember {
                         viewModelStore.forDisplay(view.context.displayId)
                     }
                     DisposableEffect(viewModel) {
                         onDispose {
-                            visibility = View.GONE
                             viewModel.lockscreenPopupChips
                                 .firstOrNull { it.isPopupShown }?.hidePopup?.invoke()
                             mediaHierarchyManager.isMediaControlPopupShowing = false

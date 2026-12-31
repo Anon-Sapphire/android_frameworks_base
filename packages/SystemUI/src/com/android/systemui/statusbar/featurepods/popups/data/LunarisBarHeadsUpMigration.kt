@@ -27,7 +27,10 @@ constructor(
         if (Settings.Global.getInt(resolver, KEY_MIGRATED, 0) != 0) return
 
         val barOwnedHeadsUp =
-            DynamicIslandFeatureSettings.readDynamicIslandEnabled(context) &&
+            resolver.readDynamicIslandFeatureEnabled(
+                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND,
+                defaultValue = false,
+            ) &&
                 resolver.readDynamicIslandFeatureEnabled(
                     DynamicIslandFeatureSettings.NOTIFICATIONS,
                     defaultValue = false,

@@ -197,7 +197,7 @@ constructor(
         isInitialized = true
         context.contentResolver.registerContentObserver(
             Settings.System.getUriFor(
-                "status_bar_show_dynamic_island"),
+                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND),
             false,
             dynamicIslandObserver,
             UserHandle.USER_ALL
@@ -211,20 +211,33 @@ constructor(
         isDynamicIslandEnabled.value =
             Settings.System.getIntForUser(
                 context.contentResolver,
-                "status_bar_show_dynamic_island",
+                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND,
                 0,
                 UserHandle.USER_CURRENT
             ) != 0
     }
 
+    private fun canShowLyrics(): Boolean =
+        with(context.contentResolver) {
+            readDynamicIslandFeatureEnabled(
+                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND,
+                defaultValue = false,
+            ) &&
+                readDynamicIslandFeatureEnabled(MEDIA_CONTROLS) &&
+                readDynamicIslandFeatureEnabled(SHOW_LYRICS, defaultValue = false)
+        }
+
     private fun setupLyricsWorker() {
         backgroundScope.launch {
             combine(
                 mediaControlState,
-                observeDynamicIslandFeatureEnabled(context, SHOW_LYRICS, false)
-            ) { state, lyricsEnabled ->
-                Pair(state.model, lyricsEnabled)
-            }.collect { (model, lyricsEnabled) ->
+                isDynamicIslandEnabled,
+                observeDynamicIslandFeatureEnabled(context, MEDIA_CONTROLS),
+                observeDynamicIslandFeatureEnabled(context, SHOW_LYRICS, false),
+            ) { state, _, _, _ ->
+                state.model
+            }.collect { model ->
+                val lyricsEnabled = canShowLyrics()
                 if (model != null && lyricsEnabled) {
                     val song = model.songName?.toString()
                     val artist = model.artistName?.toString()
@@ -243,10 +256,8 @@ constructor(
                         currentSyncedLyrics.value = null
                     }
                 } else {
-                    if (model == null) {
-                        lastFetchedSong = null
-                        lastFetchedArtist = null
-                    }
+                    lastFetchedSong = null
+                    lastFetchedArtist = null
                     currentLyrics.value = null
                     currentSyncedLyrics.value = null
                 }

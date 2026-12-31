@@ -20,7 +20,6 @@
     <string name="lunaris_qs_slider_rotate_horizontal">Make slider horizontal</string>
     <string name="lunaris_qs_slider_rotate_vertical">Make slider vertical</string>
 
-    <string name="lunaris_qs_media_not_playing">No media playing</string>
     <string name="lunaris_qs_slider_manual_brightness">Switch to manual brightness</string>
     <string name="lunaris_qs_slider_auto_brightness">Switch to automatic brightness</string>
     <string name="lunaris_qs_slider_ringer_mode">Change ringer mode</string>
@@ -199,6 +198,17 @@
     <string name="quick_settings_memory_cleaned_toast">Memory cleaned</string>
     <string name="dynamic_island_event_sound">Sound mode</string>
     <string name="dynamic_island_open_call">Open call</string>
+    <string name="dynamic_island_weather_alert">Weather alert</string>
+    <string name="dynamic_island_weather_notice_source">Based on the forecast, not an official warning</string>
+    <string name="dynamic_island_weather_feels_like">Feels like <xliff:g id="temperature" example="36">%1$s</xliff:g></string>
+    <string name="dynamic_island_weather_low">L <xliff:g id="temperature" example="25">%1$s</xliff:g></string>
+    <string name="dynamic_island_weather_high">H <xliff:g id="temperature" example="35">%1$s</xliff:g></string>
+    <string name="dynamic_island_calendar_no_events">No upcoming events</string>
+    <string name="dynamic_island_steps">Steps</string>
+    <string name="dynamic_island_steps_count"><xliff:g id="count" example="8,921">%1$s</xliff:g> steps</string>
+    <string name="dynamic_island_recent_apps">Recent apps</string>
+    <string name="dynamic_island_recent_apps_count"><xliff:g id="count" example="3">%1$d</xliff:g> running</string>
+    <string name="dynamic_island_recent_apps_close">Close <xliff:g id="app_name" example="Calculator">%1$s</xliff:g></string>
     <string name="lockscreen_app_shortcut_start">Lock screen app 1</string>
     <string name="lockscreen_app_shortcut_end">Lock screen app 2</string>
     <string name="lockscreen_app_open">Open <xliff:g id="app_name" example="Calculator">%1$s</xliff:g></string>

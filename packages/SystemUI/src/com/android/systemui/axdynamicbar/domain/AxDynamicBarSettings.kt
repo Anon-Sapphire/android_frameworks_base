@@ -35,12 +35,14 @@ class AxDynamicBarSettings @Inject constructor(
     companion object {
         const val KEY_ENABLED = "ax_dynamic_bar_enabled"
         const val KEY_EVENTS = "ax_dynamic_bar_events"
-        // Axion: keep the existing keyguard key and the single shared events list.
+        // Axion: keep the existing keyguard key.
         const val KEY_KEYGUARD_ENABLED = "ax_dynamic_bar_keyguard_enabled"
-        const val KEY_KEYGUARD_EVENTS = KEY_EVENTS
+        const val KEY_KEYGUARD_EVENTS = "ax_dynamic_bar_lockscreen_events"
         const val KEY_KEYGUARD_MUSIC_PILL_ENABLED = "ax_dynamic_bar_keyguard_music_pill"
         const val KEY_KEYGUARD_COLOROS_STYLE = "ax_dynamic_bar_keyguard_coloros_style"
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
+        const val KEY_KEYGUARD_SHOW_ON_AOD = "ax_dynamic_bar_keyguard_show_on_aod"
+        const val KEY_KEYGUARD_LARGE_CHIPS = "ax_dynamic_bar_keyguard_large_chips"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
         // Axion: existing hide-media-player option used by KeyguardMediaController.
@@ -67,6 +69,13 @@ class AxDynamicBarSettings @Inject constructor(
 
     private val _keyguardBatteryChipMode = MutableStateFlow(1)
     val keyguardBatteryChipMode: StateFlow<Int> = _keyguardBatteryChipMode.asStateFlow()
+
+    private val _isKeyguardShownOnAod = MutableStateFlow(true)
+    val isKeyguardShownOnAod: StateFlow<Boolean> = _isKeyguardShownOnAod.asStateFlow()
+
+    private val _isKeyguardLargeChipsEnabled = MutableStateFlow(false)
+    val isKeyguardLargeChipsEnabled: StateFlow<Boolean> =
+        _isKeyguardLargeChipsEnabled.asStateFlow()
 
     private val _seekBarStyle = MutableStateFlow(MediaSeekBarStyle.DEFAULT)
     val seekBarStyle: StateFlow<MediaSeekBarStyle> = _seekBarStyle.asStateFlow()
@@ -135,6 +144,12 @@ class AxDynamicBarSettings @Inject constructor(
             UserHandle.USER_ALL,
         )
         secureSettings.registerContentObserverForUserSync(
+            KEY_KEYGUARD_EVENTS,
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
             KEY_KEYGUARD_MUSIC_PILL_ENABLED,
             false,
             settingsObserver,
@@ -148,6 +163,18 @@ class AxDynamicBarSettings @Inject constructor(
         )
         secureSettings.registerContentObserverForUserSync(
             KEY_KEYGUARD_BATTERY_CHIP_MODE,
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
+            KEY_KEYGUARD_SHOW_ON_AOD,
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
+            KEY_KEYGUARD_LARGE_CHIPS,
             false,
             settingsObserver,
             UserHandle.USER_ALL,
@@ -200,6 +227,10 @@ class AxDynamicBarSettings @Inject constructor(
             secureSettings.getIntForUser(KEY_KEYGUARD_MUSIC_PILL_ENABLED, 0, UserHandle.USER_CURRENT) == 1
         _isKeyguardColorOsStyleEnabled.value =
             secureSettings.getIntForUser(KEY_KEYGUARD_COLOROS_STYLE, 0, UserHandle.USER_CURRENT) == 1
+        _isKeyguardShownOnAod.value =
+            secureSettings.getIntForUser(KEY_KEYGUARD_SHOW_ON_AOD, 1, UserHandle.USER_CURRENT) == 1
+        _isKeyguardLargeChipsEnabled.value =
+            secureSettings.getIntForUser(KEY_KEYGUARD_LARGE_CHIPS, 0, UserHandle.USER_CURRENT) == 1
         _chipStyle.value =
             secureSettings.getIntForUser(KEY_CHIP_STYLE, 0, UserHandle.USER_CURRENT)
         _seekBarStyle.value = MediaSeekBarStyle.read(context, userTracker.userId)
@@ -209,7 +240,11 @@ class AxDynamicBarSettings @Inject constructor(
             globalSettings.getInt(Global.HEADS_UP_NOTIFICATIONS_ENABLED, 1) == 1
 
         _disabledEventTypes.value = readDisabledEvents(KEY_EVENTS)
-        _keyguardDisabledEventTypes.value = readDisabledEvents(KEY_KEYGUARD_EVENTS)
+        // Until the lock screen gets its own list it follows the status bar one.
+        _keyguardDisabledEventTypes.value =
+            if (secureSettings.getStringForUser(KEY_KEYGUARD_EVENTS, UserHandle.USER_CURRENT) == null)
+                _disabledEventTypes.value
+            else readDisabledEvents(KEY_KEYGUARD_EVENTS)
     }
 
     private fun readDisabledEvents(key: String): Set<String> {

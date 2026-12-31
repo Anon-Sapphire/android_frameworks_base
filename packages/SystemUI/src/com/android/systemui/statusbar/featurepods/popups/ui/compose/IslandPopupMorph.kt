@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
+import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
@@ -161,13 +164,25 @@ internal fun IslandPopupMorph(
     fastEnter: Boolean = false,
     useRedesignedMediaBackground: Boolean = false,
     allowOutsideInteraction: Boolean = false,
+    popupContent: PopupContentModel? = null,
+    chipId: PopupChipId? = null,
     secondaryContent: @Composable () -> Unit = {},
     swipe: NotificationPopupSwipe? = null,
+    cardSwipe: ExpandedCardSwipeDismiss? = null,
     content: @Composable () -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
-    val blurNotification = swipe != null && settings.enabled("capsule_blur", false)
-    val popupShape = lunarisBarExpandedShape(settings)
+    val blurNotification = swipe != null && settings.isCapsuleBlur
+    val popupShape =
+        remember(
+            settings.isCustomRadius,
+            settings.expandedShape,
+            settings.cornerRadius,
+            popupContent,
+            chipId,
+        ) {
+            lunarisBarExpandedShape(settings, popupContent, chipId)
+        }
     val density = LocalDensity.current
     val view = LocalView.current
     val margin = with(density) { 12.dp.roundToPx() }
@@ -220,7 +235,8 @@ internal fun IslandPopupMorph(
 
     LaunchedEffect(ready) { if (ready && motion == null) motion = IslandPopupGeometry(origin) }
 
-    LaunchedEffect(motion, isVisible, origin, destination, fastEnter) {
+    LaunchedEffect(motion, isVisible, origin, destination, fastEnter, cardSwipe?.isDismissed) {
+        if (cardSwipe?.isActive == true) return@LaunchedEffect
         val geometry = motion ?: return@LaunchedEffect
         coroutineScope {
             launch {
@@ -266,7 +282,8 @@ internal fun IslandPopupMorph(
         }
     }
 
-    LaunchedEffect(motion, isVisible, origin, restDiameter) {
+    LaunchedEffect(motion, isVisible, origin, restDiameter, cardSwipe?.isDismissed) {
+        if (cardSwipe?.isActive == true) return@LaunchedEffect
         val geometry = motion ?: return@LaunchedEffect
         val restingSize =
             (restDiameter ?: (origin.height * 0.45f)).coerceAtMost(
@@ -290,7 +307,11 @@ internal fun IslandPopupMorph(
         }
     }
 
-    LaunchedEffect(isVisible, motion, screenOffset != null, fastEnter) {
+    LaunchedEffect(isVisible, motion, screenOffset != null, fastEnter, cardSwipe?.isDismissed) {
+        if (cardSwipe?.isActive == true) {
+            if (!isVisible && cardSwipe.isDismissed) currentOnHidden()
+            return@LaunchedEffect
+        }
         val geometry = motion
         if (geometry == null) {
             if (!isVisible && screenOffset != null && !ready) currentOnHidden()
@@ -450,6 +471,16 @@ internal fun IslandPopupMorph(
                     view.getLocationOnScreen(screenLocation)
                     screenOffset = Offset(screenLocation[0].toFloat(), screenLocation[1].toFloat())
                 }
+                .lunarisBarDepth(
+                    radius = lunarisBarExpandedRadiusDp(settings, popupContent, chipId),
+                    alpha = {
+                        if (geometry != null) {
+                            surfaceFade.value * expansion * (cardSwipe?.alpha ?: 1f)
+                        } else 0f
+                    },
+                ) {
+                    frame.applyCardSwipe(cardSwipe)
+                }
                 .drawBehind {
                     if (geometry != null) {
                         val pillBottom = origin.center.y + geometry.pillHeight.value / 2f
@@ -473,15 +504,23 @@ internal fun IslandPopupMorph(
                                     spread,
                                 )
                         ) {
-                            drawPath(neck, Color.Black, alpha = surfaceFade.value)
+                            drawPath(
+                                neck,
+                                Color.Black,
+                                alpha = surfaceFade.value * (cardSwipe?.alpha ?: 1f),
+                            )
                         }
                     }
                 }
-                .pointerInput(allowOutsideInteraction) {
+                .pointerInput(allowOutsideInteraction, cardSwipe) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             event.changes.forEach { change ->
+                                if (cardSwipe?.isActive == true) {
+                                    change.consume()
+                                    return@forEach
+                                }
                                 if (
                                     !allowOutsideInteraction &&
                                         change.changedToDownIgnoreConsumed() &&
@@ -496,7 +535,13 @@ internal fun IslandPopupMorph(
                         }
                     }
                 }
-                .notificationPopupSwipe(swipe, isVisible, frame),
+                .notificationPopupSwipe(swipe, isVisible, frame)
+                .expandedCardSwipeDismiss(
+                    cardSwipe,
+                    isVisible && geometry != null,
+                    frame,
+                    rootSize.width.toFloat(),
+                ),
         content = {
             Box(
                 Modifier.drawWithContent {
@@ -515,7 +560,12 @@ internal fun IslandPopupMorph(
                     CompositionLocalProvider(LocalIslandPopupRevealMillis provides 260f) {
                         LunarisBarSurface(
                             shape = popupShape,
-                            blurAlpha = if (swipe != null) surfaceFade.value else 1f,
+                            blurAlpha =
+                                when {
+                                    swipe != null -> surfaceFade.value
+                                    settings.isCapsuleBlur -> cardSwipe?.alpha ?: 1f
+                                    else -> 1f
+                                },
                             background =
                                 if (useRedesignedMediaBackground) {
                                     { RedesignedMediaPopupBackground(popupShape) }
@@ -587,12 +637,48 @@ internal fun IslandPopupMorph(
         val secondaryHeight = if (secondary.height > 0) secondary.height + gap.roundToInt() else 0
         val windowHeight = constraints.constrainHeight(top + card.height + secondaryHeight + margin)
         rootSize = IntSize(constraints.maxWidth, windowHeight)
-        layout(rootSize.width, windowHeight) {
+        val depthHeight =
+            if (settings.isExpandedDepth) {
+                (LunarisBarDepthExtent.roundToPx() - margin).coerceAtLeast(0)
+            } else 0
+        layout(rootSize.width, constraints.constrainHeight(windowHeight + depthHeight)) {
             background.placeWithLayer(frame.left.roundToInt(), frame.top.roundToInt()) {
-                alpha = surfaceFade.value
+                val swipeAlpha = cardSwipe?.alpha ?: 1f
+                val swipeScale = cardSwipe?.scale ?: 1f
+                transformOrigin = TransformOrigin.Center
+                translationX = cardSwipe?.translationX ?: 0f
+                scaleX = swipeScale
+                scaleY = swipeScale
+                alpha = surfaceFade.value * swipeAlpha
             }
-            card.place((frame.center.x - card.width / 2f).roundToInt(), frame.top.roundToInt())
-            secondary.place(secondaryLeft.roundToInt(), (frame.bottom + gap).roundToInt())
+            if (cardSwipe != null) {
+                card.placeWithLayer(
+                    (frame.center.x - card.width / 2f).roundToInt(),
+                    frame.top.roundToInt(),
+                ) {
+                    val swipeScale = cardSwipe.scale
+                    transformOrigin =
+                        TransformOrigin(0.5f, (frame.height / 2f) / card.height.coerceAtLeast(1))
+                    translationX = cardSwipe.translationX
+                    scaleX = swipeScale
+                    scaleY = swipeScale
+                    alpha = cardSwipe.alpha
+                }
+                secondary.placeWithLayer(
+                    secondaryLeft.roundToInt(),
+                    (frame.bottom + gap).roundToInt(),
+                ) {
+                    val swipeScale = cardSwipe.scale
+                    transformOrigin = TransformOrigin.Center
+                    translationX = cardSwipe.translationX
+                    scaleX = swipeScale
+                    scaleY = swipeScale
+                    alpha = cardSwipe.alpha
+                }
+            } else {
+                card.place((frame.center.x - card.width / 2f).roundToInt(), frame.top.roundToInt())
+                secondary.place(secondaryLeft.roundToInt(), (frame.bottom + gap).roundToInt())
+            }
         }
     }
 }

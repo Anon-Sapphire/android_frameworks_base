@@ -1,6 +1,8 @@
 package com.android.systemui.islandevents.data.source
 
+import android.app.ActivityOptions
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import com.android.systemui.res.R
@@ -8,7 +10,12 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.media.MediaRecorder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Parcelable
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
@@ -17,10 +24,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Chronometer
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.islandevents.shared.CallNotificationInfo
+import com.android.systemui.islandevents.shared.LiveActivityType
 import com.android.systemui.islandevents.shared.isSportsNotification
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.util.ScrimUtils
@@ -43,6 +52,7 @@ constructor(
 ) {
     companion object {
         private const val TAG = "NotificationIslandManager"
+        private const val PENDING_STOP_TIMER_TIMEOUT_MS = 2_000L
 
         private val CLOCK_PACKAGES = setOf("com.google.android.deskclock", "com.android.deskclock")
         private val ALARM_PACKAGES = setOf("com.google.android.deskclock", "com.android.deskclock")
@@ -58,13 +68,34 @@ constructor(
         private val RECORDER_PACKAGES =
             setOf("com.google.android.apps.recorder", "com.android.soundrecorder")
 
+        private val RECORDER_CHANNELS = mapOf("com.google.android.apps.recorder" to "Record")
+
+        private val RECORDER_AUDIO_SOURCES =
+            setOf(
+                MediaRecorder.AudioSource.DEFAULT,
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.UNPROCESSED,
+                MediaRecorder.AudioSource.VOICE_PERFORMANCE,
+            )
+
         private val SUPPRESSED_PACKAGES: Set<String> = buildSet {
             addAll(CLOCK_PACKAGES)
             addAll(ALARM_PACKAGES)
             addAll(RECORDER_PACKAGES)
         }
 
+        fun needsHeadsUp(sbn: StatusBarNotification): Boolean =
+            sbn.notification.fullScreenIntent != null ||
+                sbn.notification.flags and Notification.FLAG_FSI_REQUESTED_BUT_DENIED != 0 ||
+                CallNotificationInfo.from(sbn) != null
+
+        private fun isRecorderChannel(sbn: StatusBarNotification): Boolean {
+            val channel = RECORDER_CHANNELS[sbn.packageName] ?: return false
+            return sbn.notification?.channelId == channel
+        }
+
         fun isMediaNotification(sbn: StatusBarNotification): Boolean {
+            if (isRecorderChannel(sbn)) return false
             val notification = sbn.notification ?: return false
             if (notification.category == Notification.CATEGORY_TRANSPORT) return true
             val extras = notification.extras ?: return false
@@ -74,17 +105,12 @@ constructor(
                 template == Notification.DecoratedMediaCustomViewStyle::class.java.name
         }
 
-        fun needsHeadsUp(sbn: StatusBarNotification): Boolean =
-            sbn.notification.fullScreenIntent != null ||
-                sbn.notification.flags and Notification.FLAG_FSI_REQUESTED_BUT_DENIED != 0 ||
-                CallNotificationInfo.from(sbn) != null
-
         fun isPresentedAsAlert(sbn: StatusBarNotification): Boolean {
             if (sbn.isOngoing || sbn.packageName in SUPPRESSED_PACKAGES) return false
             if (needsHeadsUp(sbn)) return false
+            if (isMediaNotification(sbn)) return false
             val extras = sbn.notification.extras
             return when (sbn.notification.category) {
-                Notification.CATEGORY_TRANSPORT -> false
                 Notification.CATEGORY_SERVICE ->
                     extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false) ||
                         extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
@@ -128,6 +154,8 @@ constructor(
     var acceptNotification: (StatusBarNotification) -> Boolean = { true }
     /** FeaturePods keeps already-visible cards current without treating updates as new alerts. */
     var updateVisibleNotifications: Boolean = false
+    var detectLiveActivities: Boolean = false
+    var canAlert: (StatusBarNotification) -> Boolean = { true }
 
     @Volatile var disabledTypes: Set<String> = emptySet()
 
@@ -135,9 +163,26 @@ constructor(
 
     @Volatile private var recorderNotifKey: String? = null
 
-    private var pauseStartMs: Long = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private var recordingUids: Set<Int> = emptySet()
+    private val foregroundServiceNotifications = mutableMapOf<String, StatusBarNotification>()
 
-    private var accumulatedPauseMs: Long = 0L
+    private val audioRecordingCallback =
+        object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                if (!listening) return
+                val previous = recordingUids
+                recordingUids =
+                    configs
+                        .filter { it.clientAudioSource in RECORDER_AUDIO_SOURCES }
+                        .mapTo(mutableSetOf()) { it.clientUid }
+                if (previous == recordingUids || "audio_recording" in disabledTypes) return
+                foregroundServiceNotifications.values
+                    .filter { (it.uid in previous) != (it.uid in recordingUids) }
+                    .forEach(scrimListener::onNotificationPosted)
+            }
+        }
 
     val notificationFlow = MutableSharedFlow<IslandEvent.Notification>(
         extraBufferCapacity = 16,
@@ -159,6 +204,8 @@ constructor(
     @Volatile private var timerJob: Job? = null
 
     @Volatile private var timerNotificationKey: String? = null
+    @Volatile private var pendingStopTimerKey: String? = null
+    @Volatile private var pendingStopTimerUntilMs: Long = 0L
     private var timerOriginalDurationMs: Long = 0L
     @Volatile private var stopwatchNotificationKey: String? = null
     @Volatile private var alarmNotificationKey: String? = null
@@ -176,15 +223,19 @@ constructor(
         object : ScrimUtils.ScrimEventListener {
             override fun onNotificationRemoved(sbn: StatusBarNotification) {
                 if (!listening) return
+                foregroundServiceNotifications.remove(sbn.key)
                 activeNotifications.remove(sbn.key)
                 seenNotificationKeys.remove(sbn.key)
                 seenMessagingTimestamps.remove(sbn.key)
 
                 if (sbn.key == timerNotificationKey) {
                     timerNotificationKey = null
+                    clearPendingTimerStop()
                     timerJob?.cancel()
                     timerJob = null
                     _timerEvent.value = null
+                } else if (sbn.key == pendingStopTimerKey) {
+                    clearPendingTimerStop()
                 }
                 if (sbn.key == stopwatchNotificationKey) {
                     stopwatchNotificationKey = null
@@ -197,13 +248,8 @@ constructor(
 
                 if (sbn.key == recorderNotifKey) {
                     recorderNotifKey = null
-                    val currentState = _audioRecordingEvent.value?.state
-                    if (currentState == RecordingState.SAVED) {
-                        recorderPackage = null
-                        _audioRecordingEvent.value = null
-                        pauseStartMs = 0L
-                        accumulatedPauseMs = 0L
-                    }
+                    recorderPackage = null
+                    _audioRecordingEvent.value = null
                 }
 
                 _callEvents.value =
@@ -230,6 +276,10 @@ constructor(
                 if (!acceptNotification(sbn)) return
                 val pkg = sbn.packageName ?: return
                 val extras = sbn.notification?.extras ?: return
+                val isForegroundService =
+                    sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+                if (isForegroundService) foregroundServiceNotifications[sbn.key] = sbn
+                else foregroundServiceNotifications.remove(sbn.key)
 
                 if (sbn.isOngoing) {
                     activeNotifications.remove(sbn.key)
@@ -260,6 +310,10 @@ constructor(
                         it == DeskClockActions.START_TIMER ||
                             it == DeskClockActions.PAUSE_TIMER ||
                             it == DeskClockActions.RESET_TIMER ||
+                            it == DeskClockActions.RESET_EXPIRED_TIMERS ||
+                            it == DeskClockActions.RESET_UNEXPIRED_TIMERS ||
+                            it == DeskClockActions.RESET_MISSED_TIMERS ||
+                            it == DeskClockActions.DELETE_TIMER ||
                             it == DeskClockActions.ADD_MINUTE_TIMER ||
                             it == DeskClockActions.SHOW_TIMER
                     }
@@ -299,7 +353,20 @@ constructor(
                 }
                 clearCall(sbn.key)
 
-                if (isMediaNotification(sbn)) {
+                val hasRecorderChannel = pkg in RECORDER_CHANNELS
+                val isKnownRecorder =
+                    isRecorderChannel(sbn) || (!hasRecorderChannel && pkg in RECORDER_PACKAGES)
+                val isRecorder =
+                    "audio_recording" !in disabledTypes &&
+                        ((isKnownRecorder && (sbn.isOngoing || isForegroundService)) ||
+                            (isForegroundService &&
+                                pkg != context.packageName &&
+                                callInfo == null &&
+                                sbn.notification.category != Notification.CATEGORY_CALL &&
+                                sbn.notification.category != Notification.CATEGORY_NAVIGATION &&
+                                (sbn.uid in recordingUids || isPausedRecording(sbn))))
+                if (!isRecorder && isMediaNotification(sbn)) {
+                    clearStaleRecording(sbn)
                     activeNotifications.remove(sbn.key)
                     seenNotificationKeys.remove(sbn.key)
                     seenMessagingTimestamps.remove(sbn.key)
@@ -311,61 +378,136 @@ constructor(
                     return
                 }
                 val allActions = sbn.notification?.actions ?: emptyArray()
-                if (sbn.isOngoing && "audio_recording" !in disabledTypes) {
-                    val actionIntentMap = allActions.associateWith { actionIntentString(it) }
-                    val iconResMap = allActions.associateWith { actionIconResName(it, pkg)?.lowercase() }
-                    val recActions = allActions.filter { a ->
-                        val intent = actionIntentMap[a]
-                        val icon = iconResMap[a] ?: ""
-                        when {
-                            intent == "STOP" || intent == "PAUSE" || intent == "RESUME" -> true
-                            icon.matchesMaterial(MaterialIconSet.Stop) -> true
-                            icon.matchesMaterial(MaterialIconSet.Pause) -> true
-                            icon.matchesMaterial(MaterialIconSet.Play) -> true
-                            else -> {
-                                val lbl = a.title?.toString()?.lowercase() ?: ""
-                                lbl.contains("stop") || lbl.contains("pause") || lbl.contains("resume")
-                            }
+                val liveType =
+                    if (
+                        detectLiveActivities &&
+                            sbn.isOngoing &&
+                            pkg !in SUPPRESSED_PACKAGES
+                    )
+                        LiveActivityExtractor.classify(sbn, isPromotable(sbn, extras))
+                    else null
+                if (
+                    (sbn.isOngoing || isRecorder) &&
+                        liveType == null &&
+                        pkg != context.packageName &&
+                        "audio_recording" !in disabledTypes
+                ) {
+                    val customView = if (isRecorder) inflateCustomView(sbn) else null
+                    val candidateActions =
+                        allActions.toList() +
+                            customView?.let { extractCustomViewActions(it) }.orEmpty()
+                    val actionIntentMap =
+                        candidateActions.associateWith {
+                            actionIntentString(it)?.lowercase().orEmpty()
                         }
+                    val iconResMap =
+                        candidateActions.associateWith {
+                            actionIconResName(it, pkg)?.lowercase().orEmpty()
+                        }
+                    val recActions = candidateActions.filter { a ->
+                        val intent = actionIntentMap[a].orEmpty()
+                        val icon = iconResMap[a].orEmpty()
+                        val lbl = a.title?.toString()?.lowercase().orEmpty()
+                        intent.contains("stop") ||
+                            intent.contains("pause") ||
+                            intent.contains("resume") ||
+                            intent.contains("save") ||
+                            intent.contains("finish") ||
+                            intent.contains("done") ||
+                            icon.matchesMaterial(MaterialIconSet.Stop) ||
+                            icon.matchesMaterial(MaterialIconSet.Pause) ||
+                            icon.matchesMaterial(MaterialIconSet.Play) ||
+                            lbl.contains("stop") ||
+                            lbl.contains("pause") ||
+                            lbl.contains("resume") ||
+                            lbl.contains("save") ||
+                            lbl.contains("finish") ||
+                            lbl.contains("done")
                     }
                     val hasStop = recActions.any { a ->
-                        actionIntentMap[a] == "STOP" ||
-                            (iconResMap[a] ?: "").matchesMaterial(MaterialIconSet.Stop) ||
-                            (a.title?.toString()?.lowercase() ?: "").contains("stop")
+                        val intent = actionIntentMap[a].orEmpty()
+                        val lbl = a.title?.toString()?.lowercase().orEmpty()
+                        intent.contains("stop") ||
+                            intent.contains("save") ||
+                            intent.contains("finish") ||
+                            intent.contains("done") ||
+                            iconResMap[a].orEmpty().matchesMaterial(MaterialIconSet.Stop) ||
+                            lbl.contains("stop") ||
+                            lbl.contains("save") ||
+                            lbl.contains("finish") ||
+                            lbl.contains("done")
                     }
-                    if (hasStop && recActions.size >= 2) {
-                        val hasResumeAction = recActions.any { actionIntentMap[it] == "RESUME" }
-                        val hasPauseAction = recActions.any { actionIntentMap[it] == "PAUSE" }
+                    if (isRecorder || (hasStop && recActions.size >= 2)) {
+                        clearPromotedOngoing(sbn.key)
+                        if (!sbn.isOngoing) {
+                            seenNotificationKeys.add(sbn.key)
+                            _notificationEvents.value =
+                                _notificationEvents.value.filter { it.sbn.key != sbn.key }
+                        }
+                        val hasResumeAction = recActions.any {
+                            actionIntentMap[it].orEmpty().contains("resume")
+                        }
+                        val hasPauseAction = recActions.any {
+                            actionIntentMap[it].orEmpty().contains("pause")
+                        }
                         val isPaused = when {
+                            hasResumeAction && hasPauseAction -> sbn.uid !in recordingUids
                             hasResumeAction -> true
                             hasPauseAction -> false
                             else -> recActions.any { a ->
-                                (iconResMap[a] ?: "").matchesMaterial(MaterialIconSet.Play) ||
-                                    (a.title?.toString()?.lowercase() ?: "").contains("resume")
+                                iconResMap[a].orEmpty().matchesMaterial(MaterialIconSet.Play) ||
+                                    a.title?.toString()?.lowercase().orEmpty().contains("resume")
                             }
                         }
+                        val selectedActions =
+                            if (recActions.isEmpty() && isKnownRecorder) candidateActions
+                            else recActions
                         val notifActions =
-                            recActions.mapNotNull { a ->
+                            selectedActions.mapNotNull { a ->
                                 a.title?.let {
-                                    IslandEvent.NotificationAction(label = it, action = a)
+                                    IslandEvent.NotificationAction(
+                                        label = it,
+                                        action = a,
+                                        recordingControl =
+                                            recordingControl(
+                                                intent = actionIntentMap[a].orEmpty(),
+                                                icon = iconResMap[a].orEmpty(),
+                                                label = it.toString().lowercase(),
+                                            ),
+                                    )
                                 }
                             }
                         val appName = resolveAppName(pkg)
-                        val existing = _audioRecordingEvent.value
+                        val existing =
+                            _audioRecordingEvent.value?.takeIf {
+                                it.state != RecordingState.SAVED && recorderNotifKey == sbn.key
+                            }
                         val now = System.currentTimeMillis()
+                        val chronometerElapsedMs = customView?.let { visibleChronometerElapsedMs(it) }
                         val parsedElapsedMs = parseRecorderElapsedMs(extras)
+                        val reportedElapsedMs = chronometerElapsedMs ?: parsedElapsedMs
 
                         val startTime = when {
-                            parsedElapsedMs != null -> now - parsedElapsedMs
-                            existing != null && existing.state != RecordingState.SAVED &&
-                                recorderNotifKey == sbn.key -> existing.startTimeMs
-                            sbn.notification?.extras?.getBoolean("android.showChronometer") == true ->
-                                sbn.notification.`when`
+                            reportedElapsedMs != null -> now - reportedElapsedMs
+                            existing != null -> existing.startTimeMs
+                            sbn.notification?.extras?.getBoolean("android.showChronometer") == true &&
+                                sbn.notification.`when` > 0L -> sbn.notification.`when`
                             else -> now
                         }
-
-                        accumulatedPauseMs = 0L
-                        pauseStartMs = 0L
+                        val pausedAt = when {
+                            !isPaused -> null
+                            chronometerElapsedMs != null ->
+                                sbn.postTime.coerceIn(startTime, now)
+                            reportedElapsedMs != null -> now
+                            else -> existing?.pausedAtMs ?: now
+                        }
+                        val previousPausedAt = existing?.pausedAtMs
+                        val pausedDuration = when {
+                            reportedElapsedMs != null || existing == null -> 0L
+                            !isPaused && previousPausedAt != null ->
+                                existing.pausedDurationMs + (now - previousPausedAt)
+                            else -> existing.pausedDurationMs
+                        }
 
                         recorderPackage = pkg
                         recorderNotifKey = sbn.key
@@ -378,14 +520,20 @@ constructor(
                                     else RecordingState.RECORDING,
                                 startTimeMs = startTime,
                                 actions = notifActions,
-                                pausedDurationMs = 0L,
+                                appIcon = loadNotificationIcon(sbn, pkg),
+                                pausedDurationMs = pausedDuration,
+                                pausedAtMs = pausedAt,
                             )
                         return
                     }
                 }
+                clearStaleRecording(sbn)
 
                 if (
-                    pkg == recorderPackage && _audioRecordingEvent.value != null && !sbn.isOngoing
+                    pkg == recorderPackage &&
+                        _audioRecordingEvent.value != null &&
+                        !sbn.isOngoing &&
+                        (!hasRecorderChannel || sbn.key == recorderNotifKey)
                 ) {
                     val notifActions =
                         allActions.mapNotNull { a ->
@@ -426,10 +574,12 @@ constructor(
 
                 if (
                     sbn.isOngoing &&
-                        (sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
+                        (liveType != null ||
+                            sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
                             isPromotable(sbn, extras))
                 ) {
-                    if ("promoted_ongoing" !in disabledTypes) handlePromotedOngoing(sbn, extras, pkg)
+                    if ("promoted_ongoing" !in disabledTypes)
+                        handlePromotedOngoing(sbn, extras, pkg, liveType)
                     return
                 }
 
@@ -464,6 +614,7 @@ constructor(
 
                 val refreshVisible = updateVisibleNotifications &&
                     _notificationEvents.value.any { it.sbn.key == sbn.key }
+                if (!refreshVisible && !canAlert(sbn)) return
                 if (isMessagingStyle && latestMessageTime > 0L) {
                     val previous = seenMessagingTimestamps.put(sbn.key, latestMessageTime)
                     if (previous != null && previous == latestMessageTime && !refreshVisible) return
@@ -642,12 +793,21 @@ constructor(
         if (listening) return
         listening = true
         ScrimUtils.get().addListener(scrimListener)
+        audioManager.registerAudioRecordingCallback(audioRecordingCallback, mainHandler)
+        mainHandler.post {
+            audioRecordingCallback.onRecordingConfigChanged(
+                audioManager.activeRecordingConfigurations
+            )
+        }
     }
 
     fun stopListening() {
         if (!listening) return
         listening = false
         ScrimUtils.get().removeListener(scrimListener)
+        audioManager.unregisterAudioRecordingCallback(audioRecordingCallback)
+        recordingUids = emptySet()
+        foregroundServiceNotifications.clear()
         activeNotifications.clear()
         seenNotificationKeys.clear()
         seenMessagingTimestamps.clear()
@@ -663,31 +823,36 @@ constructor(
         _nowPlayingEvent.value = null
         _audioRecordingEvent.value = null
         timerNotificationKey = null
+        clearPendingTimerStop()
         timerOriginalDurationMs = 0L
         stopwatchNotificationKey = null
         alarmNotificationKey = null
         recorderPackage = null
         recorderNotifKey = null
-        pauseStartMs = 0L
-        accumulatedPauseMs = 0L
+    }
+
+    private fun isPausedRecording(sbn: StatusBarNotification): Boolean =
+        sbn.key == recorderNotifKey &&
+            _audioRecordingEvent.value?.state != RecordingState.SAVED &&
+            sbn.notification.actions.orEmpty().any {
+                actionIntentString(it)?.contains("resume", ignoreCase = true) == true ||
+                    it.title?.contains("resume", ignoreCase = true) == true
+            }
+
+    private fun clearStaleRecording(sbn: StatusBarNotification) {
+        val isLive =
+            sbn.isOngoing || sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+        if (isLive && sbn.key == recorderNotifKey) clearAudioRecording()
     }
 
     fun clearAudioRecording() {
         _audioRecordingEvent.value = null
         recorderPackage = null
         recorderNotifKey = null
-        pauseStartMs = 0L
-        accumulatedPauseMs = 0L
     }
 
     fun dismissNotification(event: IslandEvent.Notification) {
         _notificationEvents.value = _notificationEvents.value.filter { it.id != event.id }
-    }
-
-    /** Lets a later update alert, for a notification that was turned down and never shown. */
-    fun forgetNotification(event: IslandEvent.Notification) {
-        seenNotificationKeys.remove(event.sbn.key)
-        seenMessagingTimestamps.remove(event.sbn.key)
     }
 
     fun coalesceNotification(event: IslandEvent.Notification) {
@@ -703,8 +868,51 @@ constructor(
 
     fun clearTimer() {
         timerNotificationKey = null
+        clearPendingTimerStop()
         _timerEvent.value = null
         timerOriginalDurationMs = 0L
+    }
+
+    fun stopTimer() {
+        val event = _timerEvent.value ?: return
+        val stopAction =
+            event.actions.firstOrNull { it.timerControl == IslandEvent.TimerControl.STOP }
+        if (stopAction != null) {
+            clearPendingTimerStop()
+            sendTimerAction(stopAction.action)
+            return
+        }
+        val pauseAction =
+            event.actions.firstOrNull { it.timerControl == IslandEvent.TimerControl.PAUSE }
+        val key = timerNotificationKey
+        if (pauseAction != null && key != null) {
+            pendingStopTimerKey = key
+            pendingStopTimerUntilMs = SystemClock.elapsedRealtime() + PENDING_STOP_TIMER_TIMEOUT_MS
+            if (!sendTimerAction(pauseAction.action)) {
+                clearPendingTimerStop()
+            }
+        }
+    }
+
+    private fun clearPendingTimerStop() {
+        pendingStopTimerKey = null
+        pendingStopTimerUntilMs = 0L
+    }
+
+    private fun sendTimerAction(action: Notification.Action): Boolean {
+        val pi = action.actionIntent ?: return false
+        return try {
+            val options =
+                ActivityOptions.makeBasic().apply {
+                    pendingIntentBackgroundActivityStartMode =
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                }
+            pi.send(context, 0, null, null, null, null, options.toBundle())
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to send timer action", e)
+            false
+        }
     }
 
     fun clearStopwatch() {
@@ -727,6 +935,24 @@ constructor(
         actionLabels: List<String> = emptyList(),
         actionIntents: List<String> = emptyList(),
     ) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val actions = extractTimerActions(sbn)
+        val pendingKey = pendingStopTimerKey
+        if (pendingKey != null) {
+            if (nowElapsed > pendingStopTimerUntilMs || pendingKey != sbn.key) {
+                clearPendingTimerStop()
+            } else {
+                val stopAction =
+                    actions.firstOrNull { it.timerControl == IslandEvent.TimerControl.STOP }
+                if (stopAction != null) {
+                    clearPendingTimerStop()
+                    if (sendTimerAction(stopAction.action)) return
+                } else if (actions.any { it.timerControl == IslandEvent.TimerControl.RESUME }) {
+                    clearPendingTimerStop()
+                }
+            }
+        }
+
         val label = extras.getString("android.title") ?: context.getString(R.string.ax_dynamic_bar_timer)
         val icon =
             try {
@@ -750,7 +976,6 @@ constructor(
             }
         }
 
-        val nowElapsed = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
         val chronoBase = extractChronometerBase(sbn)
         val previous = _timerEvent.value.takeIf { timerNotificationKey == sbn.key }
@@ -761,7 +986,6 @@ constructor(
             else endElapsed?.let { (it - nowElapsed).coerceAtLeast(0L) }
         val endTimeMs = endElapsed?.let { nowWall + it - nowElapsed } ?: 0L
 
-        val actions = extractNotificationActions(sbn)
         val isNewTimer = timerNotificationKey != sbn.key
         if (isNewTimer && endTimeMs > 0L) {
             timerOriginalDurationMs = (endTimeMs - System.currentTimeMillis()).coerceAtLeast(1000L)
@@ -866,6 +1090,143 @@ constructor(
         }
         return null
     }
+
+    private fun inflateCustomView(sbn: StatusBarNotification): View? {
+        val notification = sbn.notification ?: return null
+        val remoteViews = notification.bigContentView ?: notification.contentView ?: return null
+        return runCatching {
+                val packageContext =
+                    context.createPackageContext(sbn.packageName, Context.CONTEXT_RESTRICTED)
+                remoteViews.apply(packageContext, FrameLayout(packageContext))
+            }
+            .getOrNull()
+    }
+
+    private fun visibleChronometerElapsedMs(view: View): Long? =
+        findChronometer(view)
+            ?.takeIf { it.visibility == View.VISIBLE }
+            ?.let { SystemClock.elapsedRealtime() - it.base }
+            ?.takeIf { it >= 0L }
+
+    private fun extractCustomViewActions(view: View): List<Notification.Action> {
+        if (view.visibility != View.VISIBLE) return emptyList()
+        val intent =
+            view.getTag(com.android.internal.R.id.pending_intent_tag) as? PendingIntent
+        val label = view.contentDescription ?: (view as? TextView)?.text
+        val own =
+            if (intent != null && !label.isNullOrBlank()) {
+                listOf(Notification.Action.Builder(null as Icon?, label, intent).build())
+            } else {
+                emptyList()
+            }
+        val children =
+            (view as? ViewGroup)?.let { group ->
+                (0 until group.childCount).flatMap { extractCustomViewActions(group.getChildAt(it)) }
+            }
+        return own + children.orEmpty()
+    }
+
+    private fun recordingControl(
+        intent: String,
+        icon: String,
+        label: String,
+    ): IslandEvent.RecordingControl? =
+        when {
+            intent.contains("pause") -> IslandEvent.RecordingControl.PAUSE
+            intent.contains("resume") -> IslandEvent.RecordingControl.RESUME
+            intent.isStopKeyword() -> IslandEvent.RecordingControl.STOP
+            icon.matchesMaterial(MaterialIconSet.Pause) -> IslandEvent.RecordingControl.PAUSE
+            icon.matchesMaterial(MaterialIconSet.Stop) -> IslandEvent.RecordingControl.STOP
+            icon.matchesMaterial(MaterialIconSet.Play) -> IslandEvent.RecordingControl.RESUME
+            label.contains("pause") -> IslandEvent.RecordingControl.PAUSE
+            label.contains("resume") -> IslandEvent.RecordingControl.RESUME
+            label.isStopKeyword() -> IslandEvent.RecordingControl.STOP
+            else -> null
+        }
+
+    private fun String.isStopKeyword(): Boolean =
+        contains("stop") || contains("save") || contains("finish") || contains("done")
+
+    private fun extractTimerActions(
+        sbn: StatusBarNotification
+    ): List<IslandEvent.NotificationAction> {
+        val pkg = sbn.packageName.orEmpty()
+        return sbn.notification
+            ?.actions
+            ?.filter { a -> a.remoteInputs.isNullOrEmpty() && a.actionIntent != null }
+            ?.take(3)
+            ?.mapNotNull { a ->
+                val title = a.title ?: return@mapNotNull null
+                val intent = actionIntentString(a).orEmpty()
+                val control =
+                    timerControlFromIntent(intent)
+                        ?: timerControlFromIcon(actionIconResName(a, pkg)?.lowercase().orEmpty())
+                        ?: timerControlFromLabel(title.toString().lowercase())
+                IslandEvent.NotificationAction(
+                    label = title,
+                    action = a,
+                    timerControl = control,
+                )
+            } ?: emptyList()
+    }
+
+    private fun timerControlFromIntent(intent: String): IslandEvent.TimerControl? =
+        when {
+            intent == DeskClockActions.PAUSE_TIMER -> IslandEvent.TimerControl.PAUSE
+            intent == DeskClockActions.START_TIMER -> IslandEvent.TimerControl.RESUME
+            intent == DeskClockActions.ADD_MINUTE_TIMER -> IslandEvent.TimerControl.ADD_MINUTE
+            intent == DeskClockActions.RESET_TIMER ||
+                intent == DeskClockActions.RESET_EXPIRED_TIMERS ||
+                intent == DeskClockActions.RESET_UNEXPIRED_TIMERS ||
+                intent == DeskClockActions.RESET_MISSED_TIMERS ||
+                intent == DeskClockActions.DELETE_TIMER -> IslandEvent.TimerControl.STOP
+            intent.contains("add_minute", ignoreCase = true) -> IslandEvent.TimerControl.ADD_MINUTE
+            intent.contains("reset", ignoreCase = true) ||
+                intent.contains("stop", ignoreCase = true) ||
+                intent.contains("delete", ignoreCase = true) ||
+                intent.contains("cancel", ignoreCase = true) ||
+                intent.contains("dismiss", ignoreCase = true) -> IslandEvent.TimerControl.STOP
+            intent.contains("pause", ignoreCase = true) -> IslandEvent.TimerControl.PAUSE
+            intent.contains("resume", ignoreCase = true) ||
+                (intent.contains("start", ignoreCase = true) &&
+                    !intent.contains("restart", ignoreCase = true)) -> IslandEvent.TimerControl.RESUME
+            else -> null
+        }
+
+    private fun timerControlFromIcon(icon: String): IslandEvent.TimerControl? =
+        when {
+            icon.isEmpty() -> null
+            icon.contains("more_time") ||
+                icon.contains("plus") ||
+                icon.contains("ic_add") ||
+                icon.contains("add_") -> IslandEvent.TimerControl.ADD_MINUTE
+            icon.matchesMaterial(MaterialIconSet.Pause) -> IslandEvent.TimerControl.PAUSE
+            icon.matchesMaterial(MaterialIconSet.Play) -> IslandEvent.TimerControl.RESUME
+            icon.matchesMaterial(MaterialIconSet.Stop) ||
+                icon.contains("reset") ||
+                icon.contains("delete") ||
+                icon.contains("close") -> IslandEvent.TimerControl.STOP
+            else -> null
+        }
+
+    private fun timerControlFromLabel(label: String): IslandEvent.TimerControl? =
+        when {
+            label.contains("+1") ||
+                label.contains("add 1") ||
+                label.contains("add min") ||
+                label.contains("1 min") -> IslandEvent.TimerControl.ADD_MINUTE
+            label.contains("pause") -> IslandEvent.TimerControl.PAUSE
+            label.contains("resume") ||
+                label.contains("play") ||
+                (label.contains("start") && !label.contains("restart")) ->
+                IslandEvent.TimerControl.RESUME
+            label.contains("stop") ||
+                label.contains("reset") ||
+                label.contains("delete") ||
+                label.contains("cancel") ||
+                label.contains("dismiss") -> IslandEvent.TimerControl.STOP
+            else -> null
+        }
 
     private fun extractNotificationActions(
         sbn: StatusBarNotification
@@ -1017,6 +1378,10 @@ constructor(
         const val START_TIMER = PREFIX + "START_TIMER"
         const val PAUSE_TIMER = PREFIX + "PAUSE_TIMER"
         const val RESET_TIMER = PREFIX + "RESET_TIMER"
+        const val RESET_EXPIRED_TIMERS = PREFIX + "RESET_EXPIRED_TIMERS"
+        const val RESET_UNEXPIRED_TIMERS = PREFIX + "RESET_UNEXPIRED_TIMERS"
+        const val RESET_MISSED_TIMERS = PREFIX + "RESET_MISSED_TIMERS"
+        const val DELETE_TIMER = PREFIX + "DELETE_TIMER"
         const val ADD_MINUTE_TIMER = PREFIX + "ADD_MINUTE_TIMER"
         const val SHOW_TIMER = PREFIX + "SHOW_TIMER"
         const val START_STOPWATCH = PREFIX + "START_STOPWATCH"
@@ -1039,7 +1404,12 @@ constructor(
         return notification.hasPromotableCharacteristics()
     }
 
-    private fun handlePromotedOngoing(sbn: StatusBarNotification, extras: Bundle, pkg: String) {
+    private fun handlePromotedOngoing(
+        sbn: StatusBarNotification,
+        extras: Bundle,
+        pkg: String,
+        liveType: LiveActivityType? = null,
+    ) {
         val shortCritical =
             try {
                 sbn.notification?.shortCriticalText?.toString()
@@ -1073,6 +1443,18 @@ constructor(
                 actions = actions,
                 progress = progress,
                 isIndeterminate = indeterminate,
+                live =
+                    liveType?.let {
+                        LiveActivityExtractor.extract(
+                            context = context,
+                            sbn = sbn,
+                            type = it,
+                            shortText = shortCritical,
+                            appName = appName,
+                            progress = progress.takeIf { value -> value >= 0f && !indeterminate },
+                            indeterminate = indeterminate,
+                        )
+                    },
             )
 
         val current = _promotedOngoingEvents.value.toMutableList()
