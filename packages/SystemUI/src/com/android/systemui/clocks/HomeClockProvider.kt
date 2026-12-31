@@ -346,7 +346,7 @@ class HomeClockProvider : ContentProvider() {
         val contentBounds = RectF()
         private var changed = false
         private var hasAppliedMatrix = false
-        private val lastBounds = RectF()
+        val lastBounds = RectF()
         private var lastAlpha = Float.NaN
         private var lastUseLayoutBounds = false
         private val inverseLocal = Matrix()
@@ -391,6 +391,11 @@ class HomeClockProvider : ContentProvider() {
             lastUseLayoutBounds = useLayoutBounds
             changed = true
             return true
+        }
+
+        /** The clock looks different now, so it has to be placed again also for the same bounds. */
+        fun onDesignChanged() {
+            lastAlpha = Float.NaN
         }
 
         fun restore() {
@@ -497,6 +502,8 @@ class HomeClockProvider : ContentProvider() {
 
         fun updateSource(request: UnlockTransition) {
             if (closed || transition !== request) return
+            // Hidden behind the flying clock.
+            if (sourceHidden && isFlying) return
             source.view.get()?.setGlassTransitionAmount(unlockBlurAmount(request))
             if (!sourceHidden && request.started) {
                 if (dynamicTransition) sourceTransform.apply(pictureBounds, dynamicPictureAlpha)
@@ -590,9 +597,92 @@ class HomeClockProvider : ContentProvider() {
             )
         }
 
+        val isFlying: Boolean
+            get() = overlay?.flight?.flying == true
+
+        /** Whether the home clock stays invisible for now, as the flying one is not there yet. */
+        fun isOnTheWay(request: UnlockTransition): Boolean =
+            isFlying && request.started && home == null && pendingHome == null &&
+                request.amount < 1f &&
+                (request.amount < SURFACE_HANDOFF || progress < FLIGHT_ARRIVED)
+
+        private val turnsIntoOtherDesign: Boolean
+            get() = source.face?.design != overlayTarget?.snapshot?.face?.design
+
+        /** Whether the clock can be moved as one picture, or as a few of them. */
+        private fun canFly(target: ClockTransform): Boolean {
+            if (!overlayMorphs || source.alpha < 0.99f) return false
+            val face = source.face ?: return false
+            if (face.style != target.snapshot.face?.style) return false
+            if (source.view.get()?.hasGlassEffects != false) return false
+            val start = target.lastBounds
+            val end = layoutDestination ?: return false
+            if (start.isEmpty || end.isEmpty) return false
+            val shape = (start.width() / start.height()) / (end.width() / end.height())
+            return turnsIntoOtherDesign || shape in 0.98f..1.02f
+        }
+
+        /** Before the unlock starts, once the window shows the clock. */
+        private fun prepareFlight(layer: HomeClockTransitionOverlay) {
+            val target = overlayTarget ?: return
+            if (layer.flight.refused || !turnsIntoOtherDesign || !canFly(target)) return
+            try {
+                layer.flight.prepareParts(target.lastBounds)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Cannot cut the clock into parts", e)
+                layer.flight.dropParts()
+            }
+        }
+
+        /** Returns whether the surface is moved, and the clock must not be drawn for this step. */
+        private fun fly(request: UnlockTransition, layer: HomeClockTransitionOverlay): Boolean {
+            val flight = layer.flight
+            if (flight.refused) return false
+            // The window's own clock would show up behind its parts again.
+            if (!request.started) return flight.showsParts
+            val target = overlayTarget
+            if (!flight.flying) {
+                if (request.manual || !layer.ready || !sourceHidden || target == null) {
+                    flight.dropParts()
+                    return false
+                }
+                if (!canFly(target)) {
+                    flight.refuse()
+                    return false
+                }
+                flight.begin(target.lastBounds)
+            }
+            val to = layoutDestination
+            if (request.manual || target == null || to == null) {
+                flight.refuse()
+                return false
+            }
+            val animation = animator
+            if (turnsIntoOtherDesign) {
+                flight.blend(finished = animation == null) {
+                    target.onDesignChanged()
+                    target.apply(it, 1f, true)
+                    target.contentBounds
+                }
+            }
+            // It is over, and the clock waits at the end of its way.
+            if (animation == null || flight.follows(animation, to)) return true
+            if (request.timing?.unlocked == true && flight.steer(animation, request.amount, to)) {
+                return true
+            }
+            flight.refuse()
+            return false
+        }
+
         fun updateOverlay(request: UnlockTransition) {
             if (closed || transition !== request) return
             val layer = overlay ?: return
+            if (fly(request, layer)) return
+            drawOverlay(request, layer)
+            if (!request.started) prepareFlight(layer)
+        }
+
+        private fun drawOverlay(request: UnlockTransition, layer: HomeClockTransitionOverlay) {
             layer.alpha = getShadeAlpha(layer.displayId)
             layer.clock.setGlassTransitionAmount(unlockBlurAmount(request))
             if (overlayTarget == null) {
@@ -901,6 +991,7 @@ class HomeClockProvider : ContentProvider() {
                 request = transition
             }
             val current = request ?: return
+            if (target != null && current.clocks[displayId]?.isOnTheWay(current) == true) return
             clearCrop()
             clock.setGlassTransitionAmount(unlockBlurAmount(current))
             val movement = current.clocks[displayId] ?: return
@@ -1051,6 +1142,7 @@ class HomeClockProvider : ContentProvider() {
         private const val LAUNCHER_PACKAGE = "com.android.launcher3"
         private const val APPEARANCE_HANDOFF = 0.3f
         private const val SURFACE_HANDOFF = 0.8f
+        private const val FLIGHT_ARRIVED = 0.995f
         private const val DYNAMIC_MOTION_WINDOW = 0.722f
         private const val DYNAMIC_FACE_WINDOW = 0.4f
         private const val DYNAMIC_SCALE_MIN = 0.92f

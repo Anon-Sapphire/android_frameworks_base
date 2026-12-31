@@ -61,6 +61,10 @@ internal class HomeClockTransitionOverlay(
     private var onFrame: (() -> Unit)? = null
     private var onReady: ((HomeClockTransitionOverlay, RectF) -> Unit)? = null
 
+    /** Moves the surface of this window during the unlock. A new one for each unlock. */
+    var flight = HomeClockFlight(this)
+        private set
+
     val bounds = RectF()
     var pictureAlpha = 0f
     var clockPadding = 0f
@@ -202,6 +206,8 @@ internal class HomeClockTransitionOverlay(
         ready = false
         readyScheduled = false
         active = true
+        flight.close()
+        flight = HomeClockFlight(this).also { it.resetSurface() }
         setWillNotDraw(nextPicture == null)
         alpha = 1f
         if (surfaceHiddenByTransaction) {
@@ -265,6 +271,7 @@ internal class HomeClockTransitionOverlay(
     }
 
     fun deactivate() {
+        flight.close()
         if (!active && visibility == View.GONE) return
         active = false
         ready = false

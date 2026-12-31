@@ -3370,6 +3370,24 @@ public final class SurfaceControl implements Parcelable {
         }
 
         /**
+         * Every buffer of a window comes with a destination frame, and a layer that goes by it takes
+         * its place and size from there. With this, {@link #setScale} and {@link #setPosition} count
+         * instead, also when the window draws again.
+         *
+         * @param sc The surface to change
+         * @param ignore Whether the destination frame does not count
+         * @return This transaction.
+         * @hide
+         */
+        @NonNull
+        public Transaction setIgnoreDestinationFrame(@NonNull SurfaceControl sc, boolean ignore) {
+            checkPreconditions(sc);
+            nativeSetFlags(mNativeObject, sc.mNativeObject, ignore ? IGNORE_DESTINATION_FRAME : 0,
+                    IGNORE_DESTINATION_FRAME);
+            return this;
+        }
+
+        /**
          * Request that a given surface and it's sub-tree be hidden.
          *
          * @param sc The surface to hidden.
