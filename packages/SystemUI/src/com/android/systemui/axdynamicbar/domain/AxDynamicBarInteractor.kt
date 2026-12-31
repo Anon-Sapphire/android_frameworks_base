@@ -123,6 +123,7 @@ constructor(
     
     val legacyShadeExpansion: StateFlow<Float> = shadeRepository.legacyShadeExpansion
     val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> = settings.seekBarStyle
+    val isShadeInteracting = shadeInteractor.isUserInteracting
     private val _isOnKeyguard = MutableStateFlow(false)
     val isOnKeyguard: StateFlow<Boolean> = _isOnKeyguard.asStateFlow()
     private val _isKeyguardFadingAway = MutableStateFlow(false)

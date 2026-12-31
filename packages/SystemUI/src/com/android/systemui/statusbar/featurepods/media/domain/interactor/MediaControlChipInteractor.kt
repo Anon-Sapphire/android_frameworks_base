@@ -197,7 +197,7 @@ constructor(
         isInitialized = true
         context.contentResolver.registerContentObserver(
             Settings.System.getUriFor(
-                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND),
+                "status_bar_show_dynamic_island"),
             false,
             dynamicIslandObserver,
             UserHandle.USER_ALL
@@ -211,7 +211,7 @@ constructor(
         isDynamicIslandEnabled.value =
             Settings.System.getIntForUser(
                 context.contentResolver,
-                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND,
+                "status_bar_show_dynamic_island",
                 0,
                 UserHandle.USER_CURRENT
             ) != 0
@@ -220,7 +220,7 @@ constructor(
     private fun canShowLyrics(): Boolean =
         with(context.contentResolver) {
             readDynamicIslandFeatureEnabled(
-                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND,
+                "status_bar_show_dynamic_island",
                 defaultValue = false,
             ) &&
                 readDynamicIslandFeatureEnabled(MEDIA_CONTROLS) &&

@@ -28,7 +28,7 @@ constructor(
 
         val barOwnedHeadsUp =
             resolver.readDynamicIslandFeatureEnabled(
-                Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND,
+                "status_bar_show_dynamic_island",
                 defaultValue = false,
             ) &&
                 resolver.readDynamicIslandFeatureEnabled(

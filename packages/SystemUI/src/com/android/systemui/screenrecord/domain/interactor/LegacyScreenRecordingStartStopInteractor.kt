@@ -73,7 +73,6 @@ constructor(private val userContextProvider: UserContextProvider) :
     }
 
     override fun setPaused(paused: Boolean) {
-        val userContext = recordingContext ?: userContext
         PendingIntent.getService(
                 userContext,
                 RecordingService.REQUEST_CODE,

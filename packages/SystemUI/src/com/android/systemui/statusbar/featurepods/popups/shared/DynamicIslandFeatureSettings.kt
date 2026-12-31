@@ -63,7 +63,7 @@ object DynamicIslandFeatureSettings {
     const val WIDTH_SCALE = "status_bar_dynamic_island_width_scale"
     const val HEIGHT_SCALE = "status_bar_dynamic_island_height_scale"
     const val LOCKSCREEN = "status_bar_dynamic_island_lockscreen"
-    const val DISABLE_IN_LANDSCAPE = Settings.System.STATUS_BAR_DYNAMIC_ISLAND_DISABLE_IN_LANDSCAPE
+    const val DISABLE_IN_LANDSCAPE = "status_bar_dynamic_island_disable_in_landscape"
 
     const val SCALE_MIN = 0.7f
     const val SCALE_MAX = 1.4f
@@ -75,7 +75,7 @@ object DynamicIslandFeatureSettings {
         configuration: Configuration = context.resources.configuration,
     ): Boolean =
         context.contentResolver.readDynamicIslandFeatureEnabled(
-            Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND,
+            "status_bar_show_dynamic_island",
             defaultValue = false,
         ) &&
             !(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
@@ -100,7 +100,7 @@ object DynamicIslandFeatureSettings {
 
                     override fun onLowMemory() {}
                 }
-            for (key in listOf(Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND, DISABLE_IN_LANDSCAPE)) {
+            for (key in listOf("status_bar_show_dynamic_island", DISABLE_IN_LANDSCAPE)) {
                 context.contentResolver.registerContentObserver(
                     Settings.System.getUriFor(key),
                     false,

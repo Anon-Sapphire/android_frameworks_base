@@ -392,7 +392,6 @@ private fun MediaSeekBar(
     accent: Color,
     seekBarStyle: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
 ) {
-    val mediaProgress = rememberMediaProgress(event)
     val seekBarHeight =
         if (
             seekBarStyle == MediaSeekBarStyle.GLOWING ||
@@ -402,8 +401,8 @@ private fun MediaSeekBar(
         ) 34.dp else SeekBarHeight
     val isPlaying = event.isPlaying
     val durationMs = event.duration
-    val positionMs = mediaProgress.positionMs
-    val serverFraction = mediaProgress.progress
+    val positionMs = event.position
+    val serverFraction = event.progress
 
     var isScrubbing by remember { mutableStateOf(false) }
     var displayFraction by remember { mutableStateOf(serverFraction) }
