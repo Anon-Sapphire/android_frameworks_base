@@ -84,6 +84,7 @@ import com.android.systemui.plugins.qs.QS;
 import com.android.systemui.qs.ax.domain.AxQsShadePolicy;
 import com.android.systemui.qs.ax.domain.AxQsMediaPolicy;
 import com.android.systemui.qs.flags.QSComposeFragment;
+import com.android.systemui.qs.panels.ui.compose.MiuiQsTileRest;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.screenrecord.ScreenRecordUxController;
@@ -1520,6 +1521,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     /** update expanded state of QS */
     void updateExpansion() {
+        MiuiQsTileRest.onShadeExpansion(isMistSeparateNotificationShade(), mShadeExpandedFraction);
         updateNotificationStackVisibility();
         if (mQs == null) return;
         updateMiuiShadeExpansion();

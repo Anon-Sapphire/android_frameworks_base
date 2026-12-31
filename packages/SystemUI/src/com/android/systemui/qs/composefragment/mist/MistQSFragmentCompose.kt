@@ -244,6 +244,7 @@ import com.android.systemui.qs.panels.ui.compose.LunarisSplitQsPager
 import com.android.systemui.qs.panels.ui.compose.LocalMiuiQsHeaderMotion
 import com.android.systemui.qs.panels.ui.compose.LocalMiuiQsMotionController
 import com.android.systemui.qs.panels.ui.compose.MiuiQsMotionController
+import com.android.systemui.qs.panels.ui.compose.MiuiQsTileRest
 import com.android.systemui.qs.panels.ui.compose.MiuiQsAnimationBoost
 import com.android.systemui.qs.panels.ui.compose.miuiQsMotionBounds
 import com.android.systemui.qs.panels.ui.compose.rememberMiuiQsPanelMotion
@@ -926,6 +927,7 @@ constructor(
     override fun setPanelExpanded(panelExpanded: Boolean) {
         viewModel.isPanelExpanded = panelExpanded
         if (!panelExpanded) {
+            MiuiQsTileRest.onShadeClosed()
             axMediaViewModel.allowGlowOnPanelShown = true
             axQsViewModel.clearCollapseGuard()
         }
@@ -954,6 +956,7 @@ constructor(
 
     override fun setPanelSwipeProgress(progress: Float) {
         val swiping = progress >= 0f
+        if (swiping) MiuiQsTileRest.wake()
         if (swiping != panelSwipeActive) {
             if (swiping) {
                 panelSwipeFromQs = progress >= 0.5f

@@ -493,7 +493,9 @@ internal fun ContentScope.AxQsMixedGrid(
         ) {
             rememberMiuiQsPanelMotion(
                 expansion = {
-                    if (qqs || sharedLayout || splitShade ||
+                    val seenWithNotifications = qqs || sharedLayout || splitShade
+                    if (!seenWithNotifications && MiuiQsTileRest.resting) 0f
+                    else if (seenWithNotifications ||
                         axQsViewModel.panelMode == AxQsPanelMode.SEPARATE
                     ) viewModel.panelExpansionFraction
                     else minOf(viewModel.panelExpansionFraction, viewModel.expansionState.progress)
