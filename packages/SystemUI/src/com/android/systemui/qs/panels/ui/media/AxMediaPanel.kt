@@ -156,16 +156,12 @@ fun AxMediaPanel(
     val notificationMediaStyle by viewModel.notificationMediaStyle.collectAsStateWithLifecycle()
     if (surface == AxMediaSurface.SEPARATE_QQS && !notificationMediaStyle.isEnabled) return
 
-    val isShadeExpanded by viewModel.isShadeExpanded.collectAsStateWithLifecycle()
     val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
     val isOnLockscreen = keyguardState != KeyguardState.GONE && showOnLockscreen
 
-    val isPanelVisible =
-        when (surface) {
-            AxMediaSurface.LOCKSCREEN -> isOnLockscreen
-            else -> isShadeExpanded
-        }
-    if (!isPanelVisible) {
+    // The player of the shade stays as it is while the shade is closed. Taking it apart and building
+    // it again fell into the middle of the next opening.
+    if (surface == AxMediaSurface.LOCKSCREEN && !isOnLockscreen) {
         Box(modifier = modifier)
         return
     }
@@ -383,6 +379,14 @@ private fun AxMediaCard(
     }
     LaunchedEffect(interactive) {
         if (!interactive && showExpandedPopup) {
+            showExpandedPopup = false
+            pendingPopupExpandable = null
+        }
+    }
+    val isShadeExpanded by viewModel.isShadeExpanded.collectAsStateWithLifecycle()
+    LaunchedEffect(isShadeExpanded) {
+        // The popup closes with the shade.
+        if (!isShadeExpanded && surface != AxMediaSurface.LOCKSCREEN) {
             showExpandedPopup = false
             pendingPopupExpandable = null
         }
