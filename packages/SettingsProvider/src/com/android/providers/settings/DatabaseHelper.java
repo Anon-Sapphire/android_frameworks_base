@@ -2279,6 +2279,21 @@ class DatabaseHelper extends SQLiteOpenHelper {
             stmt = db.compileStatement("INSERT OR IGNORE INTO global(name,value)"
                     + " VALUES(?,?);");
 
+            // System blur (AxBlurCustomization): clear liquid glass on a new installation.
+            loadSetting(stmt, "ax_blur_tint_override_enabled", 1);
+            loadSetting(stmt, "ax_blur_tint_override_alpha", 0);
+            loadSetting(stmt, "ax_blur_radius_override_enabled", 1);
+            loadSetting(stmt, "ax_blur_radius_override_dp", 3);
+            loadSetting(stmt, "ax_blur_rim_enabled", 1);
+            loadSetting(stmt, "ax_blur_rim_style", 2);
+            loadSetting(stmt, "ax_blur_rim_light_angle", 85);
+            loadSetting(stmt, "ax_blur_rim_light_intensity", 120);
+            loadSetting(stmt, "ax_blur_rim_opposite_intensity", 85);
+            loadSetting(stmt, "ax_blur_rim_light_angle_range", 55);
+            loadSetting(stmt, "ax_blur_rim_glass_edge_width", 15);
+            loadSetting(stmt, "ax_blur_rim_liquid_bevel_width", 285);
+            loadSetting(stmt, "ax_blur_rim_liquid_chroma", 60);
+
             // --- Previously in 'system'
             loadBooleanSetting(stmt, Settings.Global.AIRPLANE_MODE_ON,
                     R.bool.def_airplane_mode_on);
