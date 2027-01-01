@@ -215,4 +215,6 @@ interface ISystemUiProxy {
      * home, or null when the island has no matching event.
      */
     Rect getLunarisBarTarget(String packageName, int userId, int displayId, int rotation) = 64;
+
+    oneway void onStatusBarTouchEventWithPosition(in MotionEvent event, float startX) = 65;
 }

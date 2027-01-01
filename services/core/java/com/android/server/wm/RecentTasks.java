@@ -1469,6 +1469,15 @@ class RecentTasks {
         if (task.isForceExcludedFromRecents()) {
             return false;
         }
+        if ("com.android.axion.axpcmode".equals(task.getBasePackageName())) {
+            return false;
+        }
+        if (task.getDisplayContent() != null
+                && task.getDisplayContent().getDisplayInfo().uniqueId != null
+                && task.getDisplayContent().getDisplayInfo().uniqueId.startsWith(
+                        com.android.server.display.MiFreeformDisplayAdapter.UNIQUE_ID_PREFIX)) {
+            return false;
+        }
 
         switch (task.getActivityType()) {
             case ACTIVITY_TYPE_HOME:
@@ -1490,6 +1499,7 @@ class RecentTasks {
         switch (task.getWindowingMode()) {
             case WINDOWING_MODE_PINNED:
                 return false;
+            case android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM:
             case WINDOWING_MODE_MULTI_WINDOW:
                 // Ignore tasks that are always on top
                 if (task.isAlwaysOnTopWhenVisible()) {
@@ -1518,6 +1528,15 @@ class RecentTasks {
      */
     private boolean isInVisibleRange(Task task, int taskIndex, int numVisibleTasks,
             boolean skipExcludedCheck) {
+        if ("com.android.axion.axpcmode".equals(task.getBasePackageName())) {
+            return false;
+        }
+        if (task.getDisplayContent() != null
+                && task.getDisplayContent().getDisplayInfo().uniqueId != null
+                && task.getDisplayContent().getDisplayInfo().uniqueId.startsWith(
+                        com.android.server.display.MiFreeformDisplayAdapter.UNIQUE_ID_PREFIX)) {
+            return false;
+        }
         if (!skipExcludedCheck) {
             // Keep the most recent task of home display even if it is excluded from recents.
             final boolean isExcludeFromRecents = task.getBaseIntent() != null

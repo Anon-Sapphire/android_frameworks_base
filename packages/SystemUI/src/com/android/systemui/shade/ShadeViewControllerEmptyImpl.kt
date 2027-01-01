@@ -101,7 +101,7 @@ open class ShadeViewControllerEmptyImpl @Inject constructor() :
 
     override fun startInputFocusTransfer() {}
 
-    override fun startInputFocusTransfer(event: MotionEvent) {}
+    override fun startInputFocusTransfer(event: MotionEvent, startX: Float) {}
 
     override fun cancelInputFocusTransfer() {}
 

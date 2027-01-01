@@ -218,6 +218,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
     private boolean mIsSystemOrVisibleBgUser;
     private int mCurrentBoundedUserId = -1;
     private boolean mInputFocusTransferStarted;
+    private float mInputFocusTransferStartX = Float.NaN;
     private float mInputFocusTransferStartY;
     private long mInputFocusTransferStartMillis;
     private long mInputFocusTransferDownTime;
@@ -245,6 +246,15 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         // TODO: change the method signature to use (boolean inputFocusTransferStarted)
         @Override
         public void onStatusBarTouchEvent(MotionEvent event) {
+            handleStatusBarTouchEvent(event, Float.NaN);
+        }
+
+        @Override
+        public void onStatusBarTouchEventWithPosition(MotionEvent event, float startX) {
+            handleStatusBarTouchEvent(event, startX);
+        }
+
+        private void handleStatusBarTouchEvent(MotionEvent event, float startX) {
             moveShadeWindowIfNeeded(event);
             if (shouldIgnoreEvent(event)) {
                 Log.d(TAG_OPS, "Ignoring launcher swipe event for legacy shade due to touch event"
@@ -262,6 +272,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                     int action = event.getActionMasked();
                     if (action == ACTION_DOWN) {
                         mInputFocusTransferStarted = true;
+                        mInputFocusTransferStartX = startX;
                         mInputFocusTransferStartY = event.getY();
                         mInputFocusTransferStartMillis = event.getEventTime();
                         mInputFocusTransferDownTime = event.getDownTime();
@@ -271,17 +282,22 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                         if (SceneContainerFlag.isEnabled()) {
                             mSceneInteractor.get().onRemoteUserInputStarted("launcher swipe");
                         } else {
-                            mShadeViewControllerLazy.get().startInputFocusTransfer(event);
+                            mShadeViewControllerLazy.get().startInputFocusTransfer(event, startX);
                         }
                     }
                     if ((action == ACTION_UP || action == ACTION_CANCEL)
                             && mInputFocusTransferStarted
                             && event.getDownTime() == mInputFocusTransferDownTime) {
                         mInputFocusTransferStarted = false;
+                        float pullDownStartX =
+                                !Float.isNaN(startX) ? startX : mInputFocusTransferStartX;
+                        mInputFocusTransferStartX = Float.NaN;
 
                         if (!SceneContainerFlag.isEnabled()) {
-                            float velocity = (event.getY() - mInputFocusTransferStartY)
-                                    / (event.getEventTime() - mInputFocusTransferStartMillis);
+                            long deltaTime = event.getEventTime() - mInputFocusTransferStartMillis;
+                            float velocity = deltaTime > 0
+                                    ? (event.getY() - mInputFocusTransferStartY) / deltaTime
+                                    : 0f;
                             if (action == ACTION_CANCEL) {
                                 mShadeViewControllerLazy.get().cancelInputFocusTransfer();
                             } else {
@@ -290,7 +306,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                         } else if (action == ACTION_UP) {
                             // Gesture was too short to be picked up by scene container touch
                             // handling; programmatically start the transition to the shade.
-                            onShadeExpansionGesture(event, "short launcher swipe");
+                            onShadeExpansionGesture(event, "short launcher swipe", pullDownStartX);
                         }
                     }
                     event.recycle();
@@ -574,6 +590,10 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         }
 
         private void onShadeExpansionGesture(MotionEvent event, String reason) {
+            onShadeExpansionGesture(event, reason, Float.NaN);
+        }
+
+        private void onShadeExpansionGesture(MotionEvent event, String reason, float overrideX) {
             if (!SceneContainerFlag.isEnabled()) {
                 return;
             }
@@ -584,7 +604,8 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
 
             final DisplayInfo displayInfo = new DisplayInfo();
             mDisplayTracker.getDisplay(event.getDisplayId()).getDisplayInfo(displayInfo);
-            boolean isLeftSide = event.getX() < displayInfo.logicalWidth / 2f;
+            float x = !Float.isNaN(overrideX) ? overrideX : event.getX();
+            boolean isLeftSide = x < displayInfo.logicalWidth / 2f;
 
             boolean isRtlLayout =
                     mContext.getResources().getConfiguration().getLayoutDirection()

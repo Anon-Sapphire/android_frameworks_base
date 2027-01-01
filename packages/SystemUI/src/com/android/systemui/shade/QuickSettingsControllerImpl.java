@@ -222,6 +222,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private boolean mCollapsedOnDown;
     private float mShadeExpandedHeight = 0;
     private boolean mLastShadeFlingWasExpanding;
+    private boolean mWorkspacePullDownPositionHandled;
 
     private float mInitialHeightOnTouch;
     private float mInitialTouchX;
@@ -858,44 +859,107 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         MotionEvent.BUTTON_SECONDARY) || event.isButtonPressed(
                         MotionEvent.BUTTON_TERTIARY));
 
-        final boolean separateShade = mAxQsShadePolicy.isSeparateShade();
-        float w = separateShade
-                ? mPanelView.getMeasuredWidth()
-                : mQs.getView().getMeasuredWidth();
-        // The launcher's first gesture can arrive before the shade has been measured.
-        if (separateShade && w <= 0f) {
-            w = mResources.getDisplayMetrics().widthPixels;
-        }
-        final float x = event.getX();
-        float region = w * 1.f / 4.f; // TODO overlay region fraction?
-        boolean showQsOverride = false;
-
-        if (separateShade || isMistSeparateShade()) {
-            // HyperOS layout: the half of the screen where the finger lands picks the panel.
+        if (isAnySeparateShade()) {
+            // HyperOS layout: only the half of the screen where the finger lands picks the panel.
+            // No two-finger, stylus or mouse shortcut can open QS from the notification side.
             // Use the screen position, not the panel-local one, so a moved or not yet
             // measured panel can never flip the side.
             final float screenW = mResources.getDisplayMetrics().widthPixels;
-            showQsOverride = action == MotionEvent.ACTION_DOWN
+            return action == MotionEvent.ACTION_DOWN
+                    && mBarState == StatusBarState.SHADE
                     && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(),
-                            screenW > 0f ? screenW : w);
-        } else {
-            switch (mOneFingerQuickSettingsIntercept) {
-                case 1: // Right side pulldown
-                    showQsOverride = mQs.getView().isLayoutRtl() ? x < region : w - region < x;
-                    break;
-                case 2: // Left side pulldown
-                    showQsOverride = mQs.getView().isLayoutRtl() ? w - region < x : x < region;
-                    break;
-            }
+                            screenW > 0f ? screenW : mPanelView.getMeasuredWidth());
         }
-        showQsOverride &= mBarState == StatusBarState.SHADE;
 
-        if (separateShade || isMistSeparateShade()) {
-            // Fixed HyperOS layout: only the screen half picks the panel. No two-finger,
-            // stylus or mouse shortcut can open QS from the notification side.
-            return showQsOverride;
-        }
+        final boolean showQsOverride = isQuickSettingsPulldownPosition(event.getX());
+
         return twoFingerDrag || showQsOverride || stylusButtonClickDrag || mouseButtonClickDrag;
+    }
+
+    private boolean isQuickSettingsPulldownPosition(float x) {
+        if (Float.isNaN(x) || mBarState != StatusBarState.SHADE) {
+            return false;
+        }
+        final boolean separateShade = mAxQsShadePolicy.isSeparateShade();
+        float w = separateShade
+                ? mPanelView.getMeasuredWidth()
+                : (mQs != null && mQs.getView() != null ? mQs.getView().getMeasuredWidth() : 0f);
+        if (w <= 0f) {
+            w = mPanelView.getMeasuredWidth();
+        }
+        if (w <= 0f) {
+            w = mPanelView.getWidth();
+        }
+        if (w <= 0f) {
+            w = mResources.getDisplayMetrics().widthPixels;
+        }
+        if (separateShade) {
+            return mAxQsShadePolicy.isSeparateQuickPanelGesture(x, w);
+        }
+        final float region = w * 1.f / 4.f;
+        final boolean isRtl = (mQs != null && mQs.getView() != null)
+                ? mQs.getView().isLayoutRtl()
+                : mPanelView.isLayoutRtl();
+        switch (mOneFingerQuickSettingsIntercept) {
+            case 1:
+                return isRtl ? x < region : w - region < x;
+            case 2:
+                return isRtl ? w - region < x : x < region;
+            default:
+                return false;
+        }
+    }
+
+    private void startQsExpandImmediate() {
+        mMetricsLogger.count(COUNTER_PANEL_OPEN_QS, 1);
+        if (mQs != null) {
+            mQs.setForceQsEvent(true);
+        }
+        setExpandImmediate(true);
+        mNotificationStackScrollLayoutController.setQuickQsHidden(true);
+        mNotificationStackScrollLayoutController.setShouldShowShelfOnly(!mSplitShadeEnabled);
+        if (mExpansionHeightSetToMaxListener != null) {
+            mExpansionHeightSetToMaxListener.onExpansionHeightSetToMax(false);
+        }
+
+        setListening(true);
+    }
+
+    boolean isWorkspacePullDownPositionHandled() {
+        return mWorkspacePullDownPositionHandled;
+    }
+
+    void clearWorkspacePullDownPositionHandled() {
+        mWorkspacePullDownPositionHandled = false;
+    }
+
+    boolean maybeExpandImmediateForWorkspace(float startX) {
+        if (Float.isNaN(startX)) {
+            return false;
+        }
+        mWorkspacePullDownPositionHandled = true;
+        if (mSplitShadeEnabled || !isExpansionEnabled()) {
+            return false;
+        }
+        if (isQuickSettingsPulldownPosition(startX)) {
+            startQsExpandImmediate();
+            return true;
+        }
+        if (mQs != null) {
+            mQs.setForceQsEvent(false);
+        }
+        mNotificationStackScrollLayoutController.setQuickQsHidden(false);
+        return false;
+    }
+
+    void resetWorkspaceQsExpandImmediate() {
+        mWorkspacePullDownPositionHandled = false;
+        setExpandImmediate(false);
+        if (mQs != null) {
+            mQs.setForceQsEvent(false);
+        }
+        mNotificationStackScrollLayoutController.setQuickQsHidden(false);
+        mNotificationStackScrollLayoutController.setShouldShowShelfOnly(false);
     }
 
     @Override
@@ -905,6 +969,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private boolean isMistQsEnabled() {
         return com.android.systemui.qs.flags.MistQsMode.isEnabled();
+    }
+
+    /** Whether QS and notifications are two panels, in the Axion or in the Modular look. */
+    boolean isAnySeparateShade() {
+        return mAxQsShadePolicy.isSeparateShade() || isMistSeparateShade();
     }
 
     boolean isMistSeparateShade() {
@@ -2240,34 +2309,25 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 && isFullyCollapsed && isExpansionEnabled()) {
             mTwoFingerExpandPossible = true;
         }
-        if (mTwoFingerExpandPossible && isOpenQsEvent(event) && (isInStatusBar || mInitialTouchY < mStatusBarMinHeight)) {
-            mMetricsLogger.count(COUNTER_PANEL_OPEN_QS, 1);
-            if (mQs != null) {
-                mQs.setForceQsEvent(true);
-            }
-            setExpandImmediate(true);
-            mNotificationStackScrollLayoutController.setQuickQsHidden(true);
-            mNotificationStackScrollLayoutController.setShouldShowShelfOnly(!mSplitShadeEnabled);
-            if (mExpansionHeightSetToMaxListener != null) {
-                mExpansionHeightSetToMaxListener.onExpansionHeightSetToMax(false);
-            }
-
-            // Normally, we start listening when the panel is expanded, but here we need to start
-            // earlier so the state is already up to date when dragging down.
-            setListening(true);
+        if (mTwoFingerExpandPossible && !mWorkspacePullDownPositionHandled && !isExpandImmediate()
+                && isOpenQsEvent(event) && (isInStatusBar || mInitialTouchY < mStatusBarMinHeight)) {
+            startQsExpandImmediate();
         }
         return false;
     }
 
     /** Launcher swipe-down: pick QS or notifications from where the gesture started. */
-    void prepareSeparateShade(MotionEvent event) {
+    void prepareSeparateShade(MotionEvent event, float startX) {
         mSeparateShadeGesturePending = false;
         // The launcher may hand over a move event, so decide from the screen half directly
         // instead of the down-only check in isOpenQsEvent().
         final float screenW = mResources.getDisplayMetrics().widthPixels;
         final boolean openQs = screenW > 0f
-                && mAxQsShadePolicy.isSeparateQuickPanelGesture(event.getRawX(), screenW);
+                && mAxQsShadePolicy.isSeparateQuickPanelGesture(
+                        Float.isNaN(startX) ? event.getRawX() : startX, screenW);
         prepareSeparateShade(openQs);
+        // The side is settled here. Do not pick again when the touch slips into the shade window.
+        mWorkspacePullDownPositionHandled = !Float.isNaN(startX);
     }
 
     private void prepareSeparateShade(boolean openQs) {
