@@ -43,8 +43,8 @@ public final class AxIosBouncerStyle {
     public static final int GLASS_LIGHT = 1;
     public static final int GLASS_DARK = 2;
 
-    public static final int DEFAULT_KEY_SIZE_DP = 78;
-    public static final int DEFAULT_DIM_PERCENT = 15;
+    public static final int DEFAULT_KEY_SIZE_DP = 93;
+    public static final int DEFAULT_DIM_PERCENT = 36;
 
     public static final AxIosBouncerStyle OFF =
             new AxIosBouncerStyle(false, GLASS_CLEAR, DEFAULT_KEY_SIZE_DP, 0, false);
@@ -109,9 +109,15 @@ public final class AxIosBouncerStyle {
         }
     }
 
-    /** Static scrim drawn behind the bouncer (on top of Axion's own blur). */
-    public int dimColor() {
-        return enabled ? Color.argb(Math.round(dimPercent * 2.55f), 0, 0, 0) : Color.TRANSPARENT;
+    /**
+     * Static scrim drawn behind the bouncer (on top of Axion's own blur): the darkest tone of
+     * the wallpaper colour, so the page keeps the mood of the wallpaper.
+     */
+    public int dimColor(Context context) {
+        if (!enabled) return Color.TRANSPARENT;
+        final int tone = context.getColor(android.R.color.system_accent1_900);
+        return Color.argb(Math.round(dimPercent * 2.55f),
+                Color.red(tone), Color.green(tone), Color.blue(tone));
     }
 
     public float keySizePx(Context context) {
@@ -141,16 +147,16 @@ public final class AxIosBouncerStyle {
     // Motion
     // ---------------------------------------------------------------------------------------
 
-    private static final float BOUNCE_STIFFNESS = 420f;
-    private static final float BOUNCE_DAMPING = 0.58f;
-    private static final float BOUNCE_FROM_DP = 26f;
-    private static final float BOUNCE_FROM_SCALE = 0.86f;
+    private static final float BOUNCE_STIFFNESS = 230f;
+    private static final float BOUNCE_DAMPING = 0.78f;
+    private static final float BOUNCE_FROM_DP = 47f;
+    private static final float BOUNCE_FROM_SCALE = 0.72f;
     private static final long FADE_IN_MS = 260L;
     private static final PathInterpolator SHAKE_INTERPOLATOR =
             new PathInterpolator(0.36f, 0.07f, 0.19f, 0.97f);
 
     /**
-     * Key bounce-in: from 26dp lower, 86% size and transparent to rest with a spring that
+     * Key bounce-in: from 47dp lower, 72% size and transparent to rest with a spring that
      * overshoots a little. {@code delayMs} staggers rows.
      */
     public static void bounceIn(@Nullable View v, long delayMs) {
@@ -252,20 +258,18 @@ public final class AxIosBouncerStyle {
     }
 
     /**
-     * Unlock: the bouncer dissolves upward (fades, grows to 110%, moves 30dp up).
+     * Unlock: the bouncer comes towards the user (grows to 114%) and fades.
      * {@code end} runs exactly once, also when the animation is cancelled.
      */
     public static void dissolve(View v, long durationMs, @Nullable Runnable end,
             @Nullable AnimatorListenerAdapter extraListener) {
         cancel(v);
-        final float d = v.getResources().getDisplayMetrics().density;
         v.setPivotX(v.getWidth() / 2f);
         v.setPivotY(v.getHeight() / 2f);
         ObjectAnimator a = ObjectAnimator.ofPropertyValuesHolder(v,
                 PropertyValuesHolder.ofFloat(View.ALPHA, 0f),
-                PropertyValuesHolder.ofFloat(View.SCALE_X, 1.1f),
-                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.1f),
-                PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, -30f * d));
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1.14f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.14f));
         a.setDuration(durationMs);
         a.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
         if (extraListener != null) {

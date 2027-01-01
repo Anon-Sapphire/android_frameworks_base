@@ -139,7 +139,7 @@ class NumPadJellyController @JvmOverloads constructor(
         }
     }
 
-    /** Axion: iOS 26 glass key press (swell to 112%) and a round glow of [diameterPx]. */
+    /** Axion: iOS 26 glass key press (swell to 107.5%) and a round glow of [diameterPx]. */
     fun setGlassMode(glass: Boolean, diameterPx: Float) {
         if (glass) {
             pressedScale = GLASS_PRESSED_SCALE
@@ -914,9 +914,9 @@ class NumPadJellyController @JvmOverloads constructor(
         private val RIM_GRADIENT_STOPS = floatArrayOf(0f, 0.62f, 1f)
 
         private const val PRESSED_SCALE = 0.90f
-        private const val GLASS_PRESSED_SCALE = 1.12f
-        private const val GLASS_MIN_DRAG_SCALE = 1.04f
-        private const val GLASS_MAX_DRAG_SCALE = 1.20f
+        private const val GLASS_PRESSED_SCALE = 1.075f
+        private const val GLASS_MIN_DRAG_SCALE = 1.03f
+        private const val GLASS_MAX_DRAG_SCALE = 1.15f
         private const val PRESS_SCALE_STIFFNESS = 780f
         private const val PRESS_SCALE_DAMPING = 0.68f
         private const val PRESS_TRANSLATION_STIFFNESS = 620f

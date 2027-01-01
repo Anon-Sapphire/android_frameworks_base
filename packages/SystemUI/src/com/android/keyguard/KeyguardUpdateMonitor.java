@@ -2759,6 +2759,17 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         return mAuthController.isUdfpsEnrolled(mSelectedUserInteractor.getSelectedUserId());
     }
 
+    /** Axion: centre of the under-display sensor on the screen, null when unknown. */
+    @Nullable
+    public android.graphics.Point getAxUdfpsLocation() {
+        return mAuthController.getUdfpsLocation();
+    }
+
+    /** Axion: radius of the under-display sensor in pixels, -1 when unknown. */
+    public float getAxUdfpsRadius() {
+        return mAuthController.getUdfpsRadius();
+    }
+
     /**
      * @return true if udfps HW is supported on this device. Can return true even if the user has
      * not enrolled udfps. This may be false if called before onAllAuthenticatorsRegistered.

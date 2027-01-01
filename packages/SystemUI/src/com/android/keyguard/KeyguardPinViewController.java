@@ -18,6 +18,7 @@ package com.android.keyguard;
 
 import static com.android.systemui.flags.Flags.LOCKSCREEN_ENABLE_LANDSCAPE;
 
+import android.hardware.biometrics.BiometricSourceType;
 import android.hardware.input.InputManager;
 import android.view.View;
 
@@ -55,6 +56,24 @@ public class KeyguardPinViewController
 
     private boolean mDisabledAutoConfirmation;
 
+    // Axion: fingerprint on the glass PIN page.
+    private boolean mAxPageShown;
+    private final KeyguardUpdateMonitorCallback mAxFingerprintCallback =
+            new KeyguardUpdateMonitorCallback() {
+                @Override
+                public void onBiometricRunningStateChanged(boolean running,
+                        BiometricSourceType biometricSourceType) {
+                    if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+                        updateAxFingerprint();
+                    }
+                }
+
+                @Override
+                public void onStrongAuthStateChanged(int userId) {
+                    updateAxFingerprint();
+                }
+            };
+
     protected KeyguardPinViewController(KeyguardPINView view,
             KeyguardUpdateMonitor keyguardUpdateMonitor,
             SecurityMode securityMode, LockPatternUtils lockPatternUtils,
@@ -90,6 +109,8 @@ public class KeyguardPinViewController
     @Override
     protected void onViewAttached() {
         super.onViewAttached();
+        mKeyguardUpdateMonitor.registerCallback(mAxFingerprintCallback);
+        updateAxSensor();
 
         View cancelBtn = mView.findViewById(R.id.cancel_button);
         if (cancelBtn != null) {
@@ -134,17 +155,61 @@ public class KeyguardPinViewController
     @Override
     protected void onViewDetached() {
         super.onViewDetached();
+        mKeyguardUpdateMonitor.removeCallback(mAxFingerprintCallback);
+        setAxPageShown(false);
         mPostureController.removeCallback(mPostureCallback);
+    }
+
+    @Override
+    public void onResume(int reason) {
+        updateAxSensor();
+        super.onResume(reason);
+        updateBackSpaceVisibility();
+    }
+
+    @Override
+    public void onPause() {
+        setAxPageShown(false);
+        super.onPause();
+    }
+
+    /** The sensor's place is only known once the fingerprint service has registered. */
+    private void updateAxSensor() {
+        final boolean udfps = mKeyguardUpdateMonitor.isUdfpsSupported();
+        mView.setAxSensor(udfps ? mKeyguardUpdateMonitor.getAxUdfpsLocation() : null,
+                udfps ? mKeyguardUpdateMonitor.getAxUdfpsRadius() : -1f);
+    }
+
+    private void setAxPageShown(boolean shown) {
+        mAxPageShown = shown;
+        updateAxFingerprint();
+    }
+
+    /**
+     * Icon and touch go together, and only while the sensor really can unlock: not after a
+     * reboot, a lockout or in lockdown, when the PIN is required.
+     */
+    private void updateAxFingerprint() {
+        final boolean show = mAxPageShown && mView.isAxPlaced()
+                && mKeyguardUpdateMonitor.isUdfpsEnrolled()
+                && mKeyguardUpdateMonitor.getAxUdfpsLocation() != null
+                && mKeyguardUpdateMonitor.isFingerprintDetectionRunning()
+                && mKeyguardUpdateMonitor.isUnlockingWithFingerprintAllowed();
+        mView.setAxFingerprintShown(show);
+        AxBouncerFingerprint.setReady(show);
     }
 
     @Override
     public void startAppearAnimation() {
         super.startAppearAnimation();
+        updateBackSpaceVisibility();
+        setAxPageShown(true);
         mView.updatePinScrambling(shouldScramblePin());
     }
 
     @Override
     public boolean startDisappearAnimation(Runnable finishRunnable) {
+        setAxPageShown(false);
         return mView.startDisappearAnimation(
                 mKeyguardUpdateMonitor.needsSlowUnlockTransition(), finishRunnable);
     }
@@ -184,7 +249,7 @@ public class KeyguardPinViewController
                 isAutoConfirmation && !mDisabledAutoConfirmation);
         if (isAutoConfirmation) {
             if (mPasswordEntry.getText().length() > 0
-                    || mDisabledAutoConfirmation) {
+                    || mDisabledAutoConfirmation || mView.isAxPlaced()) {
                 mBackspaceKey.setVisibility(View.VISIBLE);
             } else {
                 mBackspaceKey.setVisibility(View.INVISIBLE);

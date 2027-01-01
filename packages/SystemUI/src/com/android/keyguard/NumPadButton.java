@@ -19,6 +19,8 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.VectorDrawable;
@@ -55,6 +57,13 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
     // Axion iOS 26 glass bouncer: no circle behind delete/enter, white icon, glass press.
     private boolean mAxGlass;
     private int mStockBackgroundAlpha = 255;
+    // Axion: words instead of the icon ("Delete" / "Cancel" under the glass keys).
+    @Nullable
+    private CharSequence mAxLabel;
+    @Nullable
+    private CharSequence mStockDescription;
+    private final Paint mAxLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float mAxLabelPx;
 
     public NumPadButton(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -104,6 +113,10 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (mAxGlass && mAxLabel != null) {
+            drawAxLabel(canvas);
+            return;
+        }
         mJellyController.drawOverlay(canvas);
         super.onDraw(canvas);
     }
@@ -194,6 +207,39 @@ public class NumPadButton extends AlphaOptimizedImageButton implements NumPadAni
             reloadColors();
         }
         invalidate();
+    }
+
+    /** Axion: shows {@code label} instead of the icon; null gives the icon back. */
+    void setAxLabel(@Nullable CharSequence label, float textPx) {
+        if (android.text.TextUtils.equals(mAxLabel, label) && mAxLabelPx == textPx) return;
+        if (mAxLabel == null) mStockDescription = getContentDescription();
+        mAxLabel = label;
+        mAxLabelPx = textPx;
+        setContentDescription(label != null ? label : mStockDescription);
+        invalidate();
+    }
+
+    private void drawAxLabel(Canvas canvas) {
+        final String text = mAxLabel.toString();
+        mAxLabelPaint.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
+        mAxLabelPaint.setTextAlign(Paint.Align.CENTER);
+        mAxLabelPaint.setColor(android.graphics.Color.WHITE);
+        mAxLabelPaint.setTextSize(mAxLabelPx);
+        // Long translations shrink instead of leaving the button.
+        final float wide = mAxLabelPaint.measureText(text);
+        if (wide > getWidth() && wide > 0f) {
+            mAxLabelPaint.setTextSize(mAxLabelPx * getWidth() / wide);
+        }
+        mAxLabelPaint.setAlpha(isPressed() ? 128 : 255);
+        final float y = getHeight() / 2f
+                - (mAxLabelPaint.ascent() + mAxLabelPaint.descent()) / 2f;
+        canvas.drawText(text, getWidth() / 2f, y, mAxLabelPaint);
+    }
+
+    @Override
+    protected void drawableStateChanged() {
+        super.drawableStateChanged();
+        if (mAxLabel != null) invalidate();
     }
 
     private void applyAxGlass() {

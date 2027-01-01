@@ -54,7 +54,28 @@ open class BouncerKeyguardMessageArea(context: Context?, attrs: AttributeSet?) :
         return colorStateList
     }
 
+    private var axStockTextPx = 0f
+    private var axGlass = false
+
+    /** Axion: white title in the size of the glass PIN page; false gives back the stock look. */
+    fun setAxGlass(on: Boolean, sizePx: Float) {
+        if (on) {
+            if (!axGlass) axStockTextPx = textSize
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizePx)
+        } else if (axGlass) {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, axStockTextPx)
+        }
+        if (axGlass != on) {
+            axGlass = on
+            updateTextColor()
+        }
+    }
+
     override fun updateTextColor() {
+        if (axGlass) {
+            setTextColor(android.graphics.Color.WHITE)
+            return
+        }
         var colorState = mDefaultColorState
         mNextMessageColorState?.defaultColor?.let { color ->
             if (color != DEFAULT_COLOR) {

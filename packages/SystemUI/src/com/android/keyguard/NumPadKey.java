@@ -72,6 +72,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     private AxGlassKeyPainter mAxGlass;
     private float mAxKeySizePx;
     private float mAxTextForPx = -1f;
+    private boolean mAxPlaced;
     private boolean mAxStockSaved;
     private float mStockDigitSizePx;
     private float mStockKlondikeSizePx;
@@ -219,7 +220,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
             if (bg != null) bg.setAlpha(0);
             mJellyController.setGlassMode(true, mAxKeySizePx);
             mJellyController.updateColors(0, android.graphics.Color.WHITE, android.graphics.Color.WHITE);
-            mDigitText.setTypeface(Typeface.create(Typeface.DEFAULT, 400, false));
+            mDigitText.setTypeface(Typeface.create(Typeface.DEFAULT, 500, false));
             mKlondikeText.setTypeface(Typeface.create(Typeface.DEFAULT, 700, false));
             mKlondikeText.setLetterSpacing(0.21f);
             applyAxTextColors();
@@ -241,6 +242,14 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
         invalidate();
     }
 
+    /** The PIN page gives the key its exact glass size; the text follows that, not the cell. */
+    void setAxPlaced(boolean placed) {
+        if (mAxPlaced == placed) return;
+        mAxPlaced = placed;
+        mAxTextForPx = -1f;
+        requestLayout();
+    }
+
     private void applyAxTextColors() {
         mDigitText.setTextColor(android.graphics.Color.WHITE);
         mKlondikeText.setTextColor(android.graphics.Color.WHITE);
@@ -257,12 +266,12 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
         }
     }
 
-    /** Text follows the glass key size: digit 42% of it, letters ~11%. */
+    /** Text follows the glass key size: digit 41% of it, letters ~11%. */
     private void updateAxTextSize(float diameterPx) {
         if (diameterPx <= 0f || diameterPx == mAxTextForPx) return;
         mAxTextForPx = diameterPx;
-        mDigitText.setTextSize(TypedValue.COMPLEX_UNIT_PX, diameterPx * 0.42f);
-        mKlondikeText.setTextSize(TypedValue.COMPLEX_UNIT_PX, diameterPx * 0.109f);
+        mDigitText.setTextSize(TypedValue.COMPLEX_UNIT_PX, diameterPx * 0.407f);
+        mKlondikeText.setTextSize(TypedValue.COMPLEX_UNIT_PX, diameterPx * 0.106f);
     }
 
     private void resetAnimator() {
@@ -391,7 +400,8 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         if (mAxGlass != null) {
-            updateAxTextSize(Math.min(mAxKeySizePx, getMeasuredWidth()));
+            updateAxTextSize(mAxPlaced
+                    ? mAxKeySizePx : Math.min(mAxKeySizePx, getMeasuredWidth()));
         }
         measureChildren(widthMeasureSpec, heightMeasureSpec);
 

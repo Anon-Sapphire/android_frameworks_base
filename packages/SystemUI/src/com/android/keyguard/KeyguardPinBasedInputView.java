@@ -231,6 +231,11 @@ public abstract class KeyguardPinBasedInputView extends KeyguardAbsKeyInputView 
         if (mPasswordEntry != null) mPasswordEntry.setAxDots(style.enabled);
     }
 
+    /** Axion: whether the delete button currently is the "Cancel" button. */
+    boolean isAxCancelShown() {
+        return false;
+    }
+
     protected boolean isAxIosStyle() {
         return mAxStyle.enabled;
     }

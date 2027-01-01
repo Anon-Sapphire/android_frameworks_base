@@ -186,6 +186,12 @@ public abstract class KeyguardPinBasedInputViewController<T extends KeyguardPinB
             deleteButton.setOnTouchListener(mActionButtonTouchListener);
         }
         deleteButton.setOnClickListener(v -> {
+            if (mView.isAxCancelShown()) {
+                // Axion: nothing typed yet, the button says "Cancel".
+                getKeyguardSecurityCallback().reset();
+                getKeyguardSecurityCallback().onCancelClicked();
+                return;
+            }
             // check for time-based lockouts
             if (mPasswordEntry.isEnabled()) {
                 mPasswordEntry.deleteLastChar();

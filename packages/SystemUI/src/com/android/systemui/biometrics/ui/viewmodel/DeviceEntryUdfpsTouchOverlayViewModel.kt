@@ -17,6 +17,7 @@
 package com.android.systemui.biometrics.ui.viewmodel
 
 import android.security.Flags.secureLockDevice
+import com.android.keyguard.AxBouncerFingerprint
 import com.android.keyguard.logging.DeviceEntryIconLogger
 import com.android.systemui.bouncer.domain.interactor.AlternateBouncerInteractor
 import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
@@ -77,6 +78,10 @@ constructor(
                     hideAffordancesRequest,
                 )
                 shouldHandleTouches
+            }
+            // Axion: the glass PIN page shows its own fingerprint icon on the sensor.
+            .combine(AxBouncerFingerprint.isReady) { handleTouches, pinPageReady ->
+                handleTouches || pinPageReady
             }
             .distinctUntilChanged()
 
