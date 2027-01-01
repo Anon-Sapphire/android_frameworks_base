@@ -73,6 +73,7 @@ constructor(
 
     override fun bindData(constraintLayout: ConstraintLayout) {
         if (smartspaceController.isEnabled) return
+        if (!::sliceView.isInitialized) return
         val controller =
             KeyguardSliceViewController(
                 handler,
@@ -100,6 +101,9 @@ constructor(
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
         if (smartspaceController.isEnabled) return
+        // Choosing a custom clock turns smartspace off while the lock screen is already built. The
+        // slice was not added then and comes with the next rebuild; smartspace still has its place.
+        if (!::sliceView.isInitialized) return
         constraintSet.apply {
             connect(
                 R.id.keyguard_slice_view,
