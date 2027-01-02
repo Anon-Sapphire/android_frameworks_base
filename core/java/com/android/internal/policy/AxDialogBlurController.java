@@ -9,6 +9,7 @@ import android.app.ActivityManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -50,6 +51,8 @@ public final class AxDialogBlurController {
     private static final String TOAST_BLUR_ENABLED = "toast_blur_enabled";
     private static final float MAX_BLUR_RADIUS_DP = 34f;
     private static final int SURFACE_ALPHA = 0x8A;
+    /** Dark text needs more of the light surface below it to stay readable over any wallpaper. */
+    private static final int SURFACE_ALPHA_LIGHT = 0xC7;
     private static final float MAX_BLURRED_DIM_AMOUNT = 0.25f;
     private static final String[] BLUR_EXCLUDED_PACKAGES = {
             "com.google.android.inputmethod.latin",
@@ -92,6 +95,7 @@ public final class AxDialogBlurController {
             };
     private boolean mCrossWindowBlurEnabled;
     private boolean mBlurEnabled;
+    private boolean mLightTheme;
     private boolean mDimReduced;
     private float mOriginalDimAmount;
     private int mRadius;
@@ -252,8 +256,18 @@ public final class AxDialogBlurController {
         mRootView.invalidate();
     }
 
+    /**
+     * The tint takes the place of the dialog's own surface. In the light theme that leaves dark
+     * text on a clear or dark glass, so the surface stays there.
+     */
+    private boolean usesTint() {
+        return mCustomizationState.tintEnabled && !mLightTheme;
+    }
+
     private void readSettings() {
         mCustomizationState = mCustomization.getState();
+        mLightTheme = (mContext.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
         final int defaultDisabled =
                 SystemProperties.getBoolean("ro.custom.blur.enable", true) ? 0 : 1;
         final boolean enabled = mCrossWindowBlurEnabled
@@ -274,7 +288,7 @@ public final class AxDialogBlurController {
         final boolean hadBackgrounds = hasBlurBackgrounds();
         mGeneration++;
         if (mRadius > 0
-                || (mBlurEnabled && (mCustomizationState.tintEnabled
+                || (mBlurEnabled && (usesTint()
                         || mCustomizationState.rim.enabled))) {
             addBackgrounds(mRootView);
         }
@@ -324,7 +338,7 @@ public final class AxDialogBlurController {
 
     private boolean shouldDrawBlur() {
         return mRadius > 0 || (mBlurEnabled
-                && (mCustomizationState.tintEnabled || mCustomizationState.rim.isLiquidGlass()));
+                && (usesTint() || mCustomizationState.rim.isLiquidGlass()));
     }
 
     private void addBackgrounds(View view) {
@@ -462,7 +476,9 @@ public final class AxDialogBlurController {
                 } else {
                     mBlur.setLiquidGlass(0f, 0f, 0f, 0f);
                 }
-                final int tint = mCustomizationState.resolveTint(mContext, Color.TRANSPARENT);
+                final int tint = usesTint()
+                        ? mCustomizationState.resolveTint(mContext, Color.TRANSPARENT)
+                        : Color.TRANSPARENT;
                 mBlur.setColor((tint & 0x00ffffff)
                         | (Math.round(Color.alpha(tint) * background.getAlpha() / 255f) << 24));
                 mDrawnAlpha = background.getAlpha();
@@ -476,10 +492,11 @@ public final class AxDialogBlurController {
                     mBlur.setCornerRadius(cornerRadius);
                 }
                 mBlur.draw(canvas);
-                if (!mCustomizationState.tintEnabled) {
+                if (!usesTint()) {
                     final Rect bounds = background.getBounds();
                     final int save = canvas.saveLayerAlpha(bounds.left, bounds.top,
-                            bounds.right, bounds.bottom, SURFACE_ALPHA);
+                            bounds.right, bounds.bottom,
+                            mLightTheme ? SURFACE_ALPHA_LIGHT : SURFACE_ALPHA);
                     try {
                         background.draw(canvas);
                     } finally {
