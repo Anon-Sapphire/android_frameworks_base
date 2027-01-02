@@ -161,6 +161,10 @@ class HomeClockProvider : ContentProvider() {
                     }
                     null
                 }
+                "picture" -> sessions.firstOrNull {
+                    it.uid == uid && it.lifetime == lifetime &&
+                        it.renderer == request.getBinder("renderer")
+                }?.swipePicture()
                 "release" -> {
                     val releasing = sessions.toList().filter {
                         it.uid == uid && it.lifetime == lifetime
@@ -1067,6 +1071,27 @@ class HomeClockProvider : ContentProvider() {
 
         fun capturePicture(): HomeClockPicture? =
             ClockSnapshot.capture(clock, viewport.x, viewport.y, clockAlpha)?.capturePicture()
+
+        /**
+         * The clock as a picture and its place in the host. The launcher draws it while the pages
+         * are swiped: with the layer of the clock on top of its own, the screen can not put them
+         * together without the GPU any more, and the GPU is busy with the pages then.
+         */
+        fun swipePicture(): Bundle? {
+            if (closed || transition != null || shadeAlpha < 1f) return null
+            val snapshot = ClockSnapshot.capture(clock, alpha = clockAlpha) ?: return null
+            val picture = snapshot.capturePicture() ?: return null
+            if (picture.content.width() <= 0f) return null
+            val buffer = runCatching { picture.bitmap.hardwareBuffer }.getOrNull() ?: return null
+            val scale = snapshot.bounds.width() / picture.content.width()
+            val left = snapshot.bounds.left - picture.content.left * scale
+            val top = snapshot.bounds.top - picture.content.top * scale
+            return Bundle().apply {
+                putParcelable("picture", buffer)
+                putParcelable("area", RectF(left, top, left + picture.bitmap.width * scale,
+                    top + picture.bitmap.height * scale))
+            }
+        }
 
         private fun updateCrop() {
             if (closed || request != null) return
