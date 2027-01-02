@@ -50,8 +50,7 @@ import com.android.systemui.shade.ShadeExpansionListener;
  *   - first event that is already large (fast pull)                         -> screenshot without the shade
  *   - lock screen, or the shade cannot be left out of the capture           -> do nothing for that pull
  *
- * Known limits: on AOSP the shade window cannot be excluded from the capture, so the first pixels of the panel may
- * be in the snapshot. The background view is inserted below the scrims (index 0).
+ * The background view is inserted below the scrims (index 0).
  */
 public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static final String TAG = "AxShotBlur";
@@ -71,6 +70,9 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** How long a picture that comes late takes to get as strong as the blur is by then. */
     private static final long ARRIVAL_MILLIS = 100L;
 
+    /** The spring swings around its target a little. From here on the picture covers the screen. */
+    private static final float FULL_RATIO = 0.995f;
+
     private static volatile View sShadeView;
     /** The picture covered the screen in this pull: the live blur is not needed any more. */
     private static volatile boolean sActive;
@@ -82,6 +84,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private static float sPanelAlpha = -1f;
     /** The brightness slider is held: only the slider shows, over the live screen. */
     private static boolean sMirrorShowing;
+    /** Runs when the picture covers the screen, so that the live blur behind it ends. */
+    private static Runnable sOnCovered;
 
     private final Context mContext;
     private final ScreenshotDrawableHelper mHelper;
@@ -141,7 +145,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         mSpring = new AxBlurSpring(new AxBlurSpring.Callback() {
             @Override
             public void onValue(float value) {
-                mRatio = Math.max(0f, Math.min(1f, value));
+                mRatio = toRatio(value);
                 showRatio(mRatio * mArrival);
             }
 
@@ -202,6 +206,26 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             }
         });
         Log.d(TAG, "created, enabled=" + mEnabled);
+    }
+
+    private static float toRatio(float value) {
+        return value >= FULL_RATIO ? 1f : Math.max(0f, value);
+    }
+
+    /** Main thread only. Set once by BlurUtils. */
+    public static void setOnCovered(Runnable onCovered) {
+        sOnCovered = onCovered;
+    }
+
+    /**
+     * Main thread only. The lock screen came while the shade was open: the picture of the apps must
+     * not stay behind it.
+     */
+    public static void onKeyguardState() {
+        final AxShadeScreenshotBlur blur = sInstance;
+        if (blur == null) return;
+        blur.mReleaseWhenSettled = false;
+        blur.release();
     }
 
     /** A picture that is blurred already fades itself. Fading the view would need a full-screen layer. */
@@ -270,7 +294,15 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         }
         final boolean covered = mCaptured && !sMirrorShowing && isScreenCovered();
         // Only now: behind a picture that is still half clear, a running game or video was sharp.
-        if (covered) sActive = true;
+        if (covered && !sActive) {
+            sActive = true;
+            // In the same frame, and SurfaceFlinger is told that no blur has to be drawn any more.
+            try {
+                if (sOnCovered != null) sOnCovered.run();
+            } catch (Throwable t) {
+                Log.w(TAG, "live blur could not be ended", t);
+            }
+        }
         final boolean opaque = mMarksOpaque && covered;
         if (!opaque && mMarksOpaque && mCaptured) logUncovered();
         final long now = SystemClock.uptimeMillis();
@@ -290,8 +322,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             mOpaqueSurface = surface;
             mOpaqueMillis = now;
             // The picture is on screen already: no need to wait for the next frame.
-            new SurfaceControl.Transaction().setOpaque(surface, true)
-                    .setBackgroundBlurRadius(surface, 0).apply();
+            new SurfaceControl.Transaction().setOpaque(surface, true).apply();
             return;
         }
         Log.d(TAG, "window opaque=" + opaque);
@@ -303,22 +334,22 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             // Seeing through at once is safe: the picture still covers what is behind. Waiting for
             // the next frame of the shade left the window opaque over a hidden shade, all black.
             new SurfaceControl.Transaction().setOpaque(surface, false).apply();
+            // The mark of the frame before may still wait for its buffer. This one comes after it.
+            root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, false));
             return;
         }
-        // The live blur goes with the same frame, nobody sees it behind the picture.
-        root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, true)
-                .setBackgroundBlurRadius(surface, 0));
+        root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, true));
     }
 
     /**
-     * Main thread only. Whether the window is marked as opaque here. BlurUtils.applyBlur() must not
+     * Main thread only. Whether the window is marked as opaque here, or is in this frame. BlurUtils.applyBlur() must not
      * take the mark away then: it did so on every change of the blur, and the app behind was shown
      * and hidden in turn until the mark was set again.
      */
     public static boolean keepsOpaque(ViewRootImpl root) {
         final AxShadeScreenshotBlur blur = sInstance;
-        return blur != null && root != null && blur.mOpaque && !sMirrorShowing
-                && root.getView() == sShadeView && blur.isScreenCovered();
+        return blur != null && root != null && blur.mCaptured && blur.mMarksOpaque
+                && !sMirrorShowing && root.getView() == sShadeView && blur.isScreenCovered();
     }
 
     /** Says once per reason why the window is not marked as opaque, to find it on a device. */
@@ -401,15 +432,21 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 mReleaseWhenSettled = false;
                 // A new pull while the old picture is still fading out, a moment later: that one
                 // comes back from where it is. Dropping it showed the sharp app for some frames.
-                if (!pictureFits()) release();
+                // Not on the lock screen, which opens the same panel when the phone is locked.
+                if (!pictureFits() || isKeyguardLocked()) release();
             }
             if (!mCaptured && !mSkipThisPull) {
-                if (isKeyguardLocked() || (fraction >= MAX_START_FRACTION
-                        && !excludeShadeFromCapture())) {
+                // The picture is taken some frames later, on another thread. The panel and its blur
+                // are on screen by then, so the shade is left out of every picture if possible.
+                if (isKeyguardLocked() || (!excludeShadeFromCapture()
+                        && fraction >= MAX_START_FRACTION)) {
                     mSkipThisPull = true;
                     Log.d(TAG, "not a shade pull, skipping (fraction=" + fraction + ")");
                 } else {
                     mCaptured = true;
+                    // Left over if the last panel went away before it was closed to the end.
+                    sContentGone = false;
+                    sPanelAlpha = -1f;
                     // For comparing with and without it on a device.
                     mMarksOpaque = SystemProperties.getBoolean(
                             "debug.sysui.screenshot_blur.opaque", true);
@@ -417,7 +454,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                     mSpring.setTo(0f);
                     // The live blur covers the screen until the picture is there (about 0.3 s).
                     // Without it the sharp app stood behind the notifications in those frames.
-                    mHelper.createScreenshot(HyperScreenshotBlurConfig.CAPTURE_IN_BG);
+                    mHelper.createScreenshot(HyperScreenshotBlurConfig.CAPTURE_IN_BG,
+                            fraction < MAX_START_FRACTION);
                 }
             }
             if (mCaptured) {
@@ -463,7 +501,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 // It comes a few frames late, when the live blur already softened the screen. It
                 // fades in over that one, which stays until the picture covers the whole screen.
                 mArrival = 0f;
-                mRatio = Math.max(0f, Math.min(1f, mSpring.value()));
+                mRatio = toRatio(mSpring.value());
                 showRatio(0f);
                 mArrivalAnimator.start();
                 // Normally the bitmap is already blurred once (AxBlur / SurfaceFlinger); RenderEffect is only the fallback.
@@ -522,10 +560,9 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     }
 
     /**
-     * A fast pull or an expand command starts with the shade already half open. Then the picture is
-     * taken without the shade window (left out of the capture), so it shows only what is behind.
-     * Secure shot_every_pull (default 1) turns this off. Returns false when the shade cannot be
-     * left out, the pull is skipped then as before.
+     * The picture is taken without the shade window (left out of the capture), so it shows only what
+     * is behind. Secure shot_every_pull (default 1) turns this off. Returns false when the shade
+     * cannot be left out. A pull that starts half open gets no picture then.
      */
     private boolean excludeShadeFromCapture() {
         if (Settings.Secure.getInt(mContext.getContentResolver(), SHOT_EVERY_PULL_KEY, 1) == 0) {
@@ -550,6 +587,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         // The picture goes a little later, on another thread. It must not show in a new pull.
         sActive = false;
         mBackgroundView.setVisibility(View.INVISIBLE);
+        // Not with the next frame: a window that is hidden now draws none, and would stay black.
+        updateOpaque();
         Log.d(TAG, "shade hidden, releasing screenshot");
         mHelper.destroyScreenshot();
     }

@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.hardware.HardwareBuffer;
 import android.os.RemoteException;
 import android.util.Log;
 import android.view.IWindowManager;
@@ -23,9 +24,8 @@ import java.util.ArrayList;
  * Screenshot capture for the shade blur. Written in Java on purpose: ScreenCaptureInternal.CaptureArgs.Builder
  * is a generic class and raw use is awkward in Kotlin.
  *
- * Captures the screen with a source crop, secure layers, protected content and a 1/scale frame scale, using the
- * Android 16 API (ScreenCaptureInternal.CaptureArgs with content policies instead of setCaptureSecureLayers /
- * setAllowProtected).
+ * Captures the screen with a source crop, secure layers and a 1/scale frame scale, using the Android 16 API
+ * (ScreenCaptureInternal.CaptureArgs with content policies).
  *
  * Optional vendor builder methods (setCaptureBlurRadius, setCaptureBlends) are looked up by reflection and only used
  * when they exist, so on AOSP the snapshot is NOT blurred by SurfaceFlinger and the caller uses the RenderEffect
@@ -40,17 +40,18 @@ public final class AxScreenCapture {
     private static Method sSetCaptureBlends;
     /** Shade surface to leave out of the next capture (set on the main thread, used on the capture thread). */
     private static volatile SurfaceControl sExcludeNext;
-    /** A capture without the shade did not work: leaving it out is not tried again. */
-    private static volatile boolean sExcludeFailed;
+    /** So often in a row a capture without the shade did not work. Then it is not tried again. */
+    private static final int MAX_EXCLUDE_FAILURES = 3;
+    private static volatile int sExcludeFailures;
 
     private AxScreenCapture() {}
 
     /**
-     * Leaves the given layer (the half open shade window of a fast pull) out of the next capture only.
-     * Returns false when that did not work before, then the caller should not take that picture.
+     * Leaves the given layer (the shade window) out of the next capture only.
+     * Returns false when that did not work before.
      */
     public static boolean excludeFromNextCapture(SurfaceControl layer) {
-        if (sExcludeFailed || layer == null || !layer.isValid()) return false;
+        if (sExcludeFailures >= MAX_EXCLUDE_FAILURES || layer == null || !layer.isValid()) return false;
         sExcludeNext = layer;
         return true;
     }
@@ -75,6 +76,15 @@ public final class AxScreenCapture {
         return sSetCaptureBlurRadius != null && sSetCaptureBlends != null;
     }
 
+    /** The bitmap keeps the memory itself. Without close() the buffer held it until the next GC. */
+    private static Bitmap toBitmap(ScreenCaptureInternal.ScreenshotHardwareBuffer buffer) {
+        if (buffer == null) return null;
+        final Bitmap bitmap = buffer.asBitmap();
+        final HardwareBuffer memory = buffer.getHardwareBuffer();
+        if (memory != null) memory.close();
+        return bitmap;
+    }
+
     /** Captures a part of the display without the given layers. Returns null if that failed. */
     @SuppressWarnings({"rawtypes", "unchecked"})
     static Bitmap captureWithout(IWindowManager wm, Rect bounds, float frameScale,
@@ -86,7 +96,7 @@ public final class AxScreenCapture {
             builder.setSecureContentPolicy(
                     ScreenCapture.ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE);
             builder.setProtectedContentPolicy(
-                    ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_CAPTURE);
+                    ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_REDACT);
             builder.setFrameScale(frameScale);
             builder.setExcludeLayers(without);
             final ScreenCaptureInternal.CaptureArgs args = builder.build();
@@ -94,7 +104,7 @@ public final class AxScreenCapture {
                     ScreenCaptureInternal.createSyncCaptureListener();
             wm.captureDisplay(0, args, listener);
             final ScreenCaptureInternal.ScreenshotHardwareBuffer buffer = listener.getBuffer();
-            return buffer == null ? null : buffer.asBitmap();
+            return toBitmap(buffer);
         } catch (RemoteException | RuntimeException e) {
             Log.e(TAG, "capture without layers failed.", e);
             return null;
@@ -107,18 +117,34 @@ public final class AxScreenCapture {
      * @param frameScale  1 / SCALE
      * @param blurRadius  RATIO / SCALE, only used when supportsBlurBySf()
      * @param blendColor  0x4D555555, only used when supportsBlurBySf()
+     * @param excludeOptional if leaving the layer out does not work, capture the screen with it
      */
-    @SuppressWarnings({"rawtypes", "unchecked"})
     public static Bitmap capture(IWindowManager wm, Rect bounds, float frameScale,
-            int blurRadius, int blendColor) {
+            int blurRadius, int blendColor, boolean excludeOptional) {
         final SurfaceControl exclude = sExcludeNext;
         sExcludeNext = null;
+        final Bitmap bitmap = capture(wm, bounds, frameScale, blurRadius, blendColor, exclude);
+        if (exclude == null) return bitmap;
+        if (bitmap != null) {
+            sExcludeFailures = 0;
+            return bitmap;
+        }
+        sExcludeFailures++;
+        Log.w(TAG, "capture without the shade failed, times in a row: " + sExcludeFailures);
+        return excludeOptional
+                ? capture(wm, bounds, frameScale, blurRadius, blendColor, null) : null;
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static Bitmap capture(IWindowManager wm, Rect bounds, float frameScale,
+            int blurRadius, int blendColor, SurfaceControl exclude) {
         try {
             ScreenCaptureInternal.CaptureArgs.Builder builder = new ScreenCaptureInternal.CaptureArgs.Builder();
             builder.setSourceCrop(bounds);
-            // Original: setCaptureSecureLayers(true) + setAllowProtected(true).
+            // Protected video is black in the picture. Captured, it would put the whole picture into
+            // protected memory, which cannot be read to blur it.
             builder.setSecureContentPolicy(ScreenCapture.ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE);
-            builder.setProtectedContentPolicy(ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_CAPTURE);
+            builder.setProtectedContentPolicy(ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_REDACT);
             builder.setFrameScale(frameScale);
             if (exclude != null && exclude.isValid()) {
                 builder.setExcludeLayers(new SurfaceControl[] {exclude});
@@ -136,14 +162,9 @@ public final class AxScreenCapture {
                     ScreenCaptureInternal.createSyncCaptureListener();
             wm.captureDisplay(0, args, listener);
             ScreenCaptureInternal.ScreenshotHardwareBuffer buffer = listener.getBuffer();
-            if (buffer == null && exclude != null) {
-                sExcludeFailed = true;
-                Log.w(TAG, "capture without the shade failed, fast pulls are not captured any more");
-            }
-            return buffer == null ? null : buffer.asBitmap();
+            return toBitmap(buffer);
         } catch (RemoteException | ReflectiveOperationException | RuntimeException e) {
             Log.e(TAG, "capture screenshot failed.", e);
-            if (exclude != null) sExcludeFailed = true;
             return null;
         }
     }

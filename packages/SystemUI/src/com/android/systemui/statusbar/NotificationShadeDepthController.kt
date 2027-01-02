@@ -49,6 +49,7 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.shade.ShadeExpansionChangeEvent
 import com.android.systemui.shade.ShadeExpansionListener
 import com.android.systemui.shade.axion.AxNoBlurBehindShade
+import com.android.systemui.shade.axion.AxShadeScreenshotBlur
 import com.android.systemui.shade.axion.AxShadeGpuBoost
 import com.android.systemui.shade.data.repository.ShadeDisplaysRepository
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
@@ -481,6 +482,7 @@ constructor(
     private val statusBarStateCallback =
         object : StatusBarStateController.StateListener {
             override fun onStateChanged(newState: Int) {
+                if (newState != StatusBarState.SHADE) AxShadeScreenshotBlur.onKeyguardState()
                 if (Flags.noShadeBlurOnDreamStart()) {
                     if (
                         existingStatusBarState == StatusBarState.KEYGUARD &&

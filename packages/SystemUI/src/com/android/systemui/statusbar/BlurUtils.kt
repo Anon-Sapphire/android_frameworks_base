@@ -62,6 +62,8 @@ constructor(
     val maxBlurRadiusFlow: Flow<Float> = blurConfig.maxBlurRadiusFlow
 
     private var lastAppliedBlur = 0
+    private var lastAppliedOpaque = false
+    private var lastAppliedScale = 1.0f
     private var lastTargetViewRootImpl: ViewRootImpl? = null
     private var _transactionApplier = SyncRtSurfaceTransactionApplier(null)
     @VisibleForTesting
@@ -79,6 +81,7 @@ constructor(
     init {
         dumpManager.registerDumpable(this)
         earlyWakeupInfo.token = Binder()
+        AxShadeScreenshotBlur.setOnCovered { endCoveredBlur() }
     }
 
     @VisibleForTesting
@@ -186,11 +189,23 @@ constructor(
                 earlyWakeupEndNextFrame(builder, APPLY_BLUR_TRACE_NAME)
             }
             lastAppliedBlur = radius
+            lastAppliedOpaque = opaque
+            lastAppliedScale = scale
         }
         // AXION: while the picture of the screenshot blur covers the screen the window stays opaque
         if (opaque || !AxShadeScreenshotBlur.keepsOpaque(viewRootImpl)) builder.withOpaque(opaque)
         transactionApplier.scheduleApply(builder.build())
         return true
+    }
+
+    /**
+     * AXION: the picture of the screenshot blur covers the screen now. [applyBlur] gets radius 0 for
+     * the shade from here on, and ends the early wakeup of SurfaceFlinger with it. The next change of
+     * the blur could be seconds away, when the shade closes.
+     */
+    private fun endCoveredBlur() {
+        if (lastAppliedBlur == 0) return
+        applyBlur(lastTargetViewRootImpl, lastAppliedBlur, lastAppliedOpaque, lastAppliedScale)
     }
 
     /**

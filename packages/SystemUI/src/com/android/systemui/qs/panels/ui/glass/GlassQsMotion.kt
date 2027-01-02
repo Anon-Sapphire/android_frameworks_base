@@ -351,7 +351,13 @@ internal fun rememberGlassQsMotion(
         }
     LaunchedEffect(motion) { motion.run() }
     // A panel that leaves the screen half open must not keep the notifications hidden.
-    DisposableEffect(motion) { onDispose { AxGlassQsShowing.set(false) } }
+    // Nor the blur behind them.
+    DisposableEffect(motion) {
+        onDispose {
+            AxGlassQsShowing.set(false)
+            AxShadeScreenshotBlur.setPanelAlpha(-1f)
+        }
+    }
     return motion
 }
 

@@ -11,6 +11,7 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Process;
 import android.os.Trace;
 import android.provider.Settings;
 import android.util.Log;
@@ -91,12 +92,13 @@ final class ScreenshotDrawableHelper {
         return AxScreenCapture.supportsBlurBySf();
     }
 
-    void createScreenshot(final boolean screenshotInBgThread) {
+    /** @param shadeAllowed whether a picture with the shade in it is better than none */
+    void createScreenshot(final boolean screenshotInBgThread, final boolean shadeAllowed) {
         Log.d(TAG, "create screenshot drawable");
         update(screenshotInBgThread, new Block() {
             @Override
             public Result run() {
-                return capture(screenshotInBgThread);
+                return capture(screenshotInBgThread, shadeAllowed);
             }
         });
     }
@@ -141,7 +143,9 @@ final class ScreenshotDrawableHelper {
 
     private Handler bgHandler() {
         if (mBg == null) {
-            final HandlerThread thread = new HandlerThread("AxShotBlur");
+            final HandlerThread thread = new HandlerThread("AxShotBlur",
+                    // The finger is waiting for it, also when a game keeps all cores busy.
+                    Process.THREAD_PRIORITY_DISPLAY);
             thread.start();
             mBg = new Handler(thread.getLooper());
         }
@@ -164,7 +168,7 @@ final class ScreenshotDrawableHelper {
     }
 
     /** Original: createScreenshot$1$1.invoke(). Returns (bitmap, display rotation at capture time). */
-    private Result capture(boolean screenshotInBgThread) {
+    private Result capture(boolean screenshotInBgThread, boolean shadeAllowed) {
         Trace.beginSection("ScreenshotHelper:capture");
         int rotation = 0;
         try {
@@ -186,7 +190,8 @@ final class ScreenshotDrawableHelper {
                     bounds,
                     1f / scale,
                     HyperScreenshotBlurConfig.ratio(mContext) / scale,
-                    HyperScreenshotBlurConfig.blendColor(mContext));
+                    HyperScreenshotBlurConfig.blendColor(mContext),
+                    shadeAllowed);
             if (bitmap == null) return new Result(null, rotation, false, scale);
             if (supportsBlurBySf()) return new Result(bitmap, rotation, true, scale);
             // AOSP: blur and tint ONCE on a small copy instead of a RenderEffect on every frame.
@@ -201,7 +206,9 @@ final class ScreenshotDrawableHelper {
                 return new Result(blurred[0], blurred[1], blurred[2], blurred[3], rotation, true,
                         scale * AxBlur.shrinkFor(sigma), scale * AxBlur.CLEAR_SHRINK);
             }
-            return new Result(bitmap, rotation, false, scale); // fallback: facade uses the RenderEffect
+            // No picture then: the live blur simply stays. It used to be drawn over black.
+            bitmap.recycle();
+            return new Result(null, rotation, false, scale);
         } catch (Throwable t) {
             Log.e(TAG, "capture screenshot failed.", t);
             return new Result(null, rotation, false, 1);
