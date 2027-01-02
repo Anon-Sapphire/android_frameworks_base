@@ -187,7 +187,8 @@ constructor(
             }
             lastAppliedBlur = radius
         }
-        builder.withOpaque(opaque)
+        // AXION: while the picture of the screenshot blur covers the screen the window stays opaque
+        if (opaque || !AxShadeScreenshotBlur.keepsOpaque(viewRootImpl)) builder.withOpaque(opaque)
         transactionApplier.scheduleApply(builder.build())
         return true
     }

@@ -98,6 +98,11 @@ final class ScreenshotDrawable extends Drawable {
             return false;
         }
         if (light == null ? mRatio < 1f : mRatio < LIGHT_END || light.isRecycled()) return false;
+        return fitsRotation();
+    }
+
+    /** Whether the display is turned the same way as when the picture was taken. */
+    boolean fitsRotation() {
         final Display display = mContext.getDisplay();
         return display != null && display.getRotation() == mInitRotation;
     }

@@ -5,6 +5,7 @@
 
 package com.android.systemui.shade.axion;
 
+import android.animation.ValueAnimator;
 import android.app.KeyguardManager;
 import android.content.ContentResolver;
 import android.os.SystemProperties;
@@ -67,7 +68,11 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     /** The iOS style shade gets soft together with the panel: part of the way that it takes. */
     private static final float IOS_BLUR_SPAN = 0.15f;
 
+    /** How long a picture that comes late takes to get as strong as the blur is by then. */
+    private static final long ARRIVAL_MILLIS = 100L;
+
     private static volatile View sShadeView;
+    /** The picture covered the screen in this pull: the live blur is not needed any more. */
     private static volatile boolean sActive;
     private static volatile boolean sEnabled;
     private static AxShadeScreenshotBlur sInstance;
@@ -91,6 +96,10 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     private boolean mReleaseWhenSettled;
     private final AxBlurSpring mSpring;
     private final View mShadeView;
+    /** The blur ratio that the spring asks for, and how far a new picture has come in, 0 to 1. */
+    private float mRatio;
+    private float mArrival = 1f;
+    private final ValueAnimator mArrivalAnimator;
     /** The window is marked as opaque. */
     private boolean mOpaque;
     /** The surface that was marked as opaque, and when it was marked last. */
@@ -132,7 +141,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         mSpring = new AxBlurSpring(new AxBlurSpring.Callback() {
             @Override
             public void onValue(float value) {
-                showRatio(Math.max(0f, Math.min(1f, value)));
+                mRatio = Math.max(0f, Math.min(1f, value));
+                showRatio(mRatio * mArrival);
             }
 
             @Override
@@ -142,6 +152,12 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                     release();
                 }
             }
+        });
+        mArrivalAnimator = ValueAnimator.ofFloat(0f, 1f);
+        mArrivalAnimator.setDuration(ARRIVAL_MILLIS);
+        mArrivalAnimator.addUpdateListener(animator -> {
+            mArrival = (float) animator.getAnimatedValue();
+            showRatio(mRatio * mArrival);
         });
         setEnabled(readEnabled());
         shadeView.addView(mBackgroundView, insertIndex(context, shadeView),
@@ -252,7 +268,10 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             mOpaqueSurface = null;
             return;
         }
-        final boolean opaque = mMarksOpaque && !sMirrorShowing && isScreenCovered();
+        final boolean covered = mCaptured && !sMirrorShowing && isScreenCovered();
+        // Only now: behind a picture that is still half clear, a running game or video was sharp.
+        if (covered) sActive = true;
+        final boolean opaque = mMarksOpaque && covered;
         if (!opaque && mMarksOpaque && mCaptured) logUncovered();
         final long now = SystemClock.uptimeMillis();
         if (opaque == mOpaque) {
@@ -271,7 +290,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             mOpaqueSurface = surface;
             mOpaqueMillis = now;
             // The picture is on screen already: no need to wait for the next frame.
-            new SurfaceControl.Transaction().setOpaque(surface, true).apply();
+            new SurfaceControl.Transaction().setOpaque(surface, true)
+                    .setBackgroundBlurRadius(surface, 0).apply();
             return;
         }
         Log.d(TAG, "window opaque=" + opaque);
@@ -285,7 +305,20 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
             new SurfaceControl.Transaction().setOpaque(surface, false).apply();
             return;
         }
-        root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, opaque));
+        // The live blur goes with the same frame, nobody sees it behind the picture.
+        root.applyTransactionOnDraw(new SurfaceControl.Transaction().setOpaque(surface, true)
+                .setBackgroundBlurRadius(surface, 0));
+    }
+
+    /**
+     * Main thread only. Whether the window is marked as opaque here. BlurUtils.applyBlur() must not
+     * take the mark away then: it did so on every change of the blur, and the app behind was shown
+     * and hidden in turn until the mark was set again.
+     */
+    public static boolean keepsOpaque(ViewRootImpl root) {
+        final AxShadeScreenshotBlur blur = sInstance;
+        return blur != null && root != null && blur.mOpaque && !sMirrorShowing
+                && root.getView() == sShadeView && blur.isScreenCovered();
     }
 
     /** Says once per reason why the window is not marked as opaque, to find it on a device. */
@@ -337,8 +370,8 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
     }
 
     /**
-     * Called from BlurUtils.applyBlur() (hook at the start of the method). While the screenshot is showing the
-     * shade window gets no live blur. Never throws.
+     * Called from BlurUtils.applyBlur() (hook at the start of the method). Once the screenshot covered the screen
+     * the shade window gets no live blur for the rest of the pull. Never throws.
      */
     public static int liveBlurRadius(ViewRootImpl root, int radius) {
         try {
@@ -365,9 +398,10 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 return;
             }
             if (mReleaseWhenSettled) {
-                // A new pull while the old one is still fading out: start over with a fresh screenshot.
                 mReleaseWhenSettled = false;
-                release();
+                // A new pull while the old picture is still fading out, a moment later: that one
+                // comes back from where it is. Dropping it showed the sharp app for some frames.
+                if (!pictureFits()) release();
             }
             if (!mCaptured && !mSkipThisPull) {
                 if (isKeyguardLocked() || (fraction >= MAX_START_FRACTION
@@ -409,6 +443,13 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         return Math.max(0f, Math.min(1f, pulledPx / EXPAND_THRESH));
     }
 
+    /** Whether the picture of the last pull is there and the screen was not turned since. */
+    private boolean pictureFits() {
+        return mCaptured
+                && mBackgroundView.getBackground() instanceof ScreenshotDrawable drawable
+                && drawable.fitsRotation();
+    }
+
     private void onScreenshot(ScreenshotDrawable drawable) {
         try {
             if (drawable == null) {
@@ -419,15 +460,19 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
                 mBackgroundView.setVisibility(View.INVISIBLE);
             } else {
                 mBackgroundView.setBackground(drawable);
-                // It comes a few frames late, when the live blur already softened the screen:
-                // it takes over at the same strength instead of starting from the sharp screen.
-                showRatio(Math.max(0f, Math.min(1f, mSpring.value())));
+                // It comes a few frames late, when the live blur already softened the screen. It
+                // fades in over that one, which stays until the picture covers the whole screen.
+                mArrival = 0f;
+                mRatio = Math.max(0f, Math.min(1f, mSpring.value()));
+                showRatio(0f);
+                mArrivalAnimator.start();
                 // Normally the bitmap is already blurred once (AxBlur / SurfaceFlinger); RenderEffect is only the fallback.
                 mBackgroundView.setRenderEffect(drawable.blurred ? null : renderEffect());
                 mBackgroundView.getLocationInWindow(mLocation);
                 AxShadeBackdrop.setQsPicture(drawable.getPicture(mLocation[0], mLocation[1]));
                 mBackgroundView.setVisibility(View.VISIBLE);
-                sActive = true;
+                // The fallback never covers the screen, see ScreenshotDrawable.covers().
+                sActive = !drawable.blurred;
             }
         } catch (Throwable t) {
             failSafe(t);
@@ -441,6 +486,7 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
         sActive = false;
         mReleaseWhenSettled = false;
         mSpring.cancel();
+        mArrivalAnimator.cancel();
         AxShadeBackdrop.setQsPicture(null);
         try {
             mBackgroundView.setBackground(null);
@@ -498,8 +544,12 @@ public final class AxShadeScreenshotBlur implements ShadeExpansionListener {
 
     private void release() {
         mSpring.cancel();
+        mArrivalAnimator.cancel();
         if (!mCaptured) return;
         mCaptured = false;
+        // The picture goes a little later, on another thread. It must not show in a new pull.
+        sActive = false;
+        mBackgroundView.setVisibility(View.INVISIBLE);
         Log.d(TAG, "shade hidden, releasing screenshot");
         mHelper.destroyScreenshot();
     }
