@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
@@ -75,6 +76,7 @@ import android.graphics.drawable.Drawable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
 import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.axdynamicbar.shared.AlertStillGlass
 import com.android.systemui.axdynamicbar.shared.AlphaIconBg
 import com.android.systemui.axdynamicbar.shared.AlphaGlass
 import com.android.systemui.axdynamicbar.shared.IslandMorphMotion
@@ -313,6 +315,8 @@ fun AxDynamicBarChip(
 
             val event = displayEvent ?: return@let
 
+            if (isAlert && !ignoreKeyguard) SideEffect { AlertStillGlass.setBarView(view) }
+
             Expandable(
                 controller = expandableController,
                 onClick = null,
@@ -400,6 +404,9 @@ fun AxDynamicBarChip(
                                 .islandBlur(
                                     cornerRadius = ChipHeight / 2,
                                     fallbackColor = accent,
+                                    still =
+                                        if (isAlert && !ignoreKeyguard) AlertStillGlass.picture
+                                        else null,
                                 )
                                 .background(accent.copy(alpha = AlphaGlass))
                                 .then(

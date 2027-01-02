@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import com.android.axion.blur.AxBlurSurfaceDefaults
 import com.android.axion.blur.LocalAxBlurEnabled
+import com.android.systemui.shade.axion.AxStillBackdrop
 import com.android.systemui.statusbar.featurepods.popups.ui.view.IslandBlurRenderer
 import kotlin.math.roundToInt
 
@@ -68,6 +69,7 @@ import kotlin.math.roundToInt
 internal fun Modifier.islandBlur(
     cornerRadius: Dp,
     fallbackColor: Color,
+    still: AxStillBackdrop.Picture? = null,
 ): Modifier {
     val view = LocalView.current
     val enabled = LocalAxBlurEnabled.current
@@ -82,8 +84,12 @@ internal fun Modifier.islandBlur(
         blur.onAttachedToWindow()
         onDispose { blur.onDetachedFromWindow() }
     }
+    val stillGlass = still.takeIf { enabled }
+    val stillPainter = remember(view) { StillGlassPainter(view.context) }
     SideEffect {
         blur.setEnabled(enabled)
+        // Before this frame is drawn, so that the live blur goes with the frame that shows the picture.
+        if (stillGlass != null) blur.clear()
     }
 
     val trackedModifier = islandBlurFrameTracking(enabled)
@@ -92,16 +98,31 @@ internal fun Modifier.islandBlur(
         var drewBlur = false
         if (enabled && size.width > 0 && size.height > 0) {
             drawIntoCanvas { canvas ->
-                drewBlur =
-                    blur.draw(
-                        canvas.nativeCanvas,
-                        0,
-                        0,
-                        size.width.roundToInt(),
-                        size.height.roundToInt(),
-                        radiusPx,
-                        tintArgb,
-                    )
+                val coordinates = sourceCoordinates
+                if (stillGlass != null && coordinates != null) {
+                    drewBlur =
+                        stillPainter.draw(
+                            canvas.nativeCanvas,
+                            stillGlass,
+                            coordinates,
+                            size.width,
+                            size.height,
+                            radiusPx,
+                            tintArgb,
+                        )
+                }
+                if (!drewBlur) {
+                    drewBlur =
+                        blur.draw(
+                            canvas.nativeCanvas,
+                            0,
+                            0,
+                            size.width.roundToInt(),
+                            size.height.roundToInt(),
+                            radiusPx,
+                            tintArgb,
+                        )
+                }
             }
         }
         if (!drewBlur) {

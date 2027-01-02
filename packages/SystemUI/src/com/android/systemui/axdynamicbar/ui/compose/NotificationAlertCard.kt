@@ -78,6 +78,8 @@ import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.axdynamicbar.shared.AlphaGlass
 import com.android.systemui.axdynamicbar.shared.AlphaIconBg
 import com.android.systemui.axdynamicbar.shared.AlphaSubtle
+import com.android.systemui.axdynamicbar.shared.AlertStillGlass
+import com.android.systemui.axdynamicbar.shared.AlertStillGlassEffect
 import com.android.systemui.axdynamicbar.shared.islandBlur
 import com.android.systemui.axdynamicbar.shared.CardBg
 import com.android.systemui.axdynamicbar.shared.CardBorderBrush
@@ -223,6 +225,8 @@ private fun NotificationAlertCardContent(
     DisposableEffect(interactor, notification.id) {
         onDispose { interactor.onNotificationAlertInteractionEnd(notification.id) }
     }
+    // A call stays for long, the screen behind it changes: it keeps the live blur.
+    AlertStillGlassEffect(key = notification.sbn.key, active = !isCall && !showReply)
 
     MagneticSwipeToDismiss(
         onDismiss = {
@@ -243,7 +247,7 @@ private fun NotificationAlertCardContent(
                 .clip(ShapeCard)
                 .border(1.dp, CardBorderBrush, ShapeCard)
                 // Frosted surface; falls back to the opaque card colour where blur is unavailable.
-                .islandBlur(RadiusCard, CardBg),
+                .islandBlur(RadiusCard, CardBg, AlertStillGlass.picture),
         ) {
           Box {
             SceneTransitionLayout(state = stlState) {

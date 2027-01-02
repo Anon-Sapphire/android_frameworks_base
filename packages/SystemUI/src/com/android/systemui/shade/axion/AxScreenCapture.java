@@ -75,6 +75,32 @@ public final class AxScreenCapture {
         return sSetCaptureBlurRadius != null && sSetCaptureBlends != null;
     }
 
+    /** Captures a part of the display without the given layers. Returns null if that failed. */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static Bitmap captureWithout(IWindowManager wm, Rect bounds, float frameScale,
+            SurfaceControl[] without) {
+        try {
+            final ScreenCaptureInternal.CaptureArgs.Builder builder =
+                    new ScreenCaptureInternal.CaptureArgs.Builder();
+            builder.setSourceCrop(bounds);
+            builder.setSecureContentPolicy(
+                    ScreenCapture.ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE);
+            builder.setProtectedContentPolicy(
+                    ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_CAPTURE);
+            builder.setFrameScale(frameScale);
+            builder.setExcludeLayers(without);
+            final ScreenCaptureInternal.CaptureArgs args = builder.build();
+            final ScreenCaptureInternal.SynchronousScreenCaptureListener listener =
+                    ScreenCaptureInternal.createSyncCaptureListener();
+            wm.captureDisplay(0, args, listener);
+            final ScreenCaptureInternal.ScreenshotHardwareBuffer buffer = listener.getBuffer();
+            return buffer == null ? null : buffer.asBitmap();
+        } catch (RemoteException | RuntimeException e) {
+            Log.e(TAG, "capture without layers failed.", e);
+            return null;
+        }
+    }
+
     /**
      * Captures the display. Returns null if the capture failed.
      *
