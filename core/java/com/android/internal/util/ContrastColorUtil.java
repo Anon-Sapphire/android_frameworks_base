@@ -811,16 +811,24 @@ public class ContrastColorUtil {
         }
 
         /**
+         * Opaque colour a glass surface is seen as. What is behind it is not known here, so light
+         * glass counts as 78 % of its colour over a mid grey. Dark glass counts as its own colour.
+         */
+        private static int flattenGlass(@ColorInt int surface) {
+            if (calculateLuminance(surface) <= 0.5) return setAlphaComponent(surface, 0xFF);
+            return compositeColors(setAlphaComponent(surface, 0xC7), 0xFF808080);
+        }
+
+        /**
          * Returns the contrast ratio between {@code foreground} and {@code background}.
-         * {@code background} must be opaque.
+         * A translucent {@code background} is the surface colour of a glass notification.
          * <p>
          * Formula defined
          * <a href="http://www.w3.org/TR/2008/REC-WCAG20-20081211/#contrast-ratiodef">here</a>.
          */
         public static double calculateContrast(@ColorInt int foreground, @ColorInt int background) {
             if (Color.alpha(background) != 255) {
-                Log.wtf(TAG, "background can not be translucent: #"
-                        + Integer.toHexString(background));
+                background = flattenGlass(background);
             }
             if (Color.alpha(foreground) < 255) {
                 // If the foreground is translucent, composite the foreground over the background
