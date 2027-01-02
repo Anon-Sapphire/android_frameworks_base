@@ -205,6 +205,18 @@ internal class HomeClockFlight(private val window: HomeClockTransitionOverlay) {
         draw(shape)
     }
 
+    /**
+     * How far a picture on its way has turned into the home clock, 0 to 1. Only this is drawn here,
+     * the flying thread takes care of place and size.
+     */
+    fun dissolve(finished: Boolean): Float {
+        if (finished) return 1f
+        val current = synchronized(lock) { course } ?: return 0f
+        val seconds = current.secondsAt(SystemClock.uptimeMillis())
+        val part = ((seconds - DISSOLVE_START) / DISSOLVE_SECONDS).coerceIn(0f, 1f)
+        return part * part * (3f - 2f * part)
+    }
+
     /** From here on the clock is drawn on its way. */
     fun refuse() {
         land()
@@ -236,6 +248,9 @@ internal class HomeClockFlight(private val window: HomeClockTransitionOverlay) {
         /** The drop is over by then: the home clock takes over at 0.8. */
         private const val SWAP_AMOUNT = 0.78f
         private const val BLEND_SECONDS = 0.3f
+        /** Two different clocks are seen at once while they dissolve, so this is short. */
+        private const val DISSOLVE_START = 0.03f
+        private const val DISSOLVE_SECONDS = 0.16f
         /** Lift and bounce were made for a clock this wide. */
         private const val DESIGN_WIDTH = 1092f
         private const val RESPONSE_SECONDS = 0.42

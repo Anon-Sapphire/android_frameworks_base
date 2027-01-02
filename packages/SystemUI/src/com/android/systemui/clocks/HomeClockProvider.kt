@@ -465,6 +465,9 @@ class HomeClockProvider : ContentProvider() {
         private var originCaptured = false
         private var overlayTarget: ClockTransform? = null
         private var overlayMorphs = false
+        private var fliesAsPicture = false
+        private var dissolved = 0f
+        private val shape = RectF()
         private var morphsLayouts = false
         private var dynamicSourceIsTaller = true
         private var bridgePicture: HomeClockPicture? = picture
@@ -626,6 +629,51 @@ class HomeClockProvider : ContentProvider() {
             return turnsIntoOtherDesign || shape in 0.98f..1.02f
         }
 
+        /**
+         * Whether the picture of the lock clock can be moved, for a home clock with another font or
+         * style. Drawn in new places instead, it stood still whenever the lock screen was busy.
+         */
+        private fun canFlyAsPicture(layer: HomeClockTransitionOverlay): Boolean {
+            if (overlayMorphs || bridgeIsHome || bridgePicture == null || source.alpha < 0.99f) {
+                return false
+            }
+            if (source.view.get()?.hasGlassEffects != false || layer.clock.hasGlassEffects) return false
+            return !layer.bounds.isEmpty && destination?.isEmpty == false
+        }
+
+        /**
+         * Where the home clock is when the picture leaves: in its own proportions around the same
+         * middle, and as large as the picture. At the same width a narrow clock would be far taller.
+         */
+        private fun placeOverPicture(picture: RectF, to: RectF) {
+            val halfWidth =
+                sqrt(picture.width() * picture.height() * to.width() / to.height()) / 2f
+            val halfHeight = halfWidth * to.height() / to.width()
+            shape.set(
+                picture.centerX() - halfWidth, picture.centerY() - halfHeight,
+                picture.centerX() + halfWidth, picture.centerY() + halfHeight,
+            )
+        }
+
+        /** Fades the picture into the home clock, drawn where [placeOverPicture] put it. */
+        private fun dissolvePicture(
+            layer: HomeClockTransitionOverlay,
+            target: ClockTransform,
+            finished: Boolean,
+        ) {
+            val amount = layer.flight.dissolve(finished)
+            if (amount <= dissolved) return
+            dissolved = amount
+            if (!target.apply(shape, amount) || target.contentBounds.isEmpty) return
+            layer.useAdditiveBlend = true
+            layer.pictureAlpha = 1f - amount
+            // The layer for blending has to hold the part that is taller than the picture, too.
+            layer.clockPadding = maxOf(0f, shape.height() - layer.bounds.height()) / 2f +
+                layer.clock.transitionPadding *
+                maxOf(1f, shape.width() / target.contentBounds.width())
+            layer.invalidate()
+        }
+
         /** Before the unlock starts, once the window shows the clock. */
         private fun prepareFlight(layer: HomeClockTransitionOverlay) {
             val target = overlayTarget ?: return
@@ -650,19 +698,26 @@ class HomeClockProvider : ContentProvider() {
                     flight.dropParts()
                     return false
                 }
-                if (!canFly(target)) {
+                if (canFly(target)) {
+                    flight.begin(target.lastBounds)
+                } else if (canFlyAsPicture(layer)) {
+                    destination?.let { placeOverPicture(layer.bounds, it) }
+                    fliesAsPicture = true
+                    flight.begin(shape)
+                } else {
                     flight.refuse()
                     return false
                 }
-                flight.begin(target.lastBounds)
             }
-            val to = layoutDestination
+            val to = if (fliesAsPicture) destination else layoutDestination
             if (request.manual || target == null || to == null) {
                 flight.refuse()
                 return false
             }
             val animation = animator
-            if (turnsIntoOtherDesign) {
+            if (fliesAsPicture) {
+                dissolvePicture(layer, target, finished = animation == null)
+            } else if (turnsIntoOtherDesign) {
                 flight.blend(finished = animation == null) {
                     target.onDesignChanged()
                     target.apply(it, 1f, true)
@@ -847,6 +902,8 @@ class HomeClockProvider : ContentProvider() {
         }
 
         fun closeOverlay() {
+            fliesAsPicture = false
+            dissolved = 0f
             overlay?.clock?.resetHomeClockTransition()
             overlay?.deactivate()
             overlay = null
