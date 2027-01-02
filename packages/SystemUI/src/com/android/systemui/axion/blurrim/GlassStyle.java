@@ -30,9 +30,9 @@ import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
  * <p>Main thread only.
  */
 public final class GlassStyle {
-    /** Settings.Global: percent of white under a tint in light mode, for the dark text on it. */
+    /** Settings.Global: percent of white in place of the tint in light mode. */
     private static final String KEY_LIGHT_WHITE = "ax_blur_light_white";
-    private static final int DEFAULT_LIGHT_WHITE = 40;
+    private static final int DEFAULT_LIGHT_WHITE = 78;
 
     /** The Lunaris in-window lens (axion-sdk 52f8ab28d36f), unchanged. */
     private static final String LENS = """
@@ -182,13 +182,12 @@ public final class GlassStyle {
         return state(context).resolveTint(sContext, original);
     }
 
+    /** White without the tint: a dark tint over it makes dark text unreadable. */
     private static int tintUnderDarkText(Context context, int original) {
-        final AxBlurCustomization.State state = state(context);
-        if (!state.tintEnabled) return original;
-        final int white = ColorUtils.setAlphaComponent(
+        if (!hasTint(context)) return original;
+        return ColorUtils.setAlphaComponent(
                 sContext.getColor(android.R.color.system_neutral1_50),
                 Math.round(sLightWhite * 2.55f));
-        return ColorUtils.compositeColors(state.resolveTint(sContext, original), white);
     }
 
     /** Tint for a surface that brings its own colour: the brightness tells which text is on it. */
