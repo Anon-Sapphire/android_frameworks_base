@@ -3792,6 +3792,15 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         return true;
     }
 
+    /**
+     * Whether this row is drawn as a heads up right now, so the lock screen cannot put it in its
+     * card stack. A notification that arrived on the always-on display keeps its heads up state
+     * for some seconds after waking, but the lock screen already draws it as a normal card.
+     */
+    public boolean blocksLockscreenStack() {
+        return showingPulsing() || isPinned() || (isHeadsUpState() && canShowHeadsUp());
+    }
+
     private boolean isBypassEnabled() {
         return mBypassController == null || mBypassController.getBypassEnabled();
     }

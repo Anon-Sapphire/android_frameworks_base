@@ -452,7 +452,7 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
                 }
                 continue;
             }
-            if (row.isHeadsUpState() || row.isHeadsUpAnimatingAway() || row.showingPulsing()) {
+            if (row.blocksLockscreenStack()) {
                 return;
             }
             if (!mExpanded && (row.isExpandAnimationRunning() || row.hasExpandingChild()
